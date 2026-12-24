@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI Agents SDK dissected</title>
+<meta name="claude:search" content="An architecture teardown of the OpenAI Agents SDK: its Runner loop, handoffs, guardrails, sessions, tracing and the v1 alpha that embeds Codex Core. Covers how lock-in sits in the Responses API data format, pros, cons, use cases and lessons for a model-agnostic AI harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>OpenAI Agents SDK</h1>
+   <p class="lede">OpenAI's open-source Python framework (with a TypeScript sibling) for building agents from a few primitives: agents, a Runner loop, tools, handoffs, guardrails, sessions and built-in tracing. In December 2026 it is splitting into two runtimes: the classic v0.28 Python runner and a v1.0 alpha that embeds OpenAI's Codex Core engine.</p>
+   <p class="verdict">The loop is thin and easy to read, but its type system is OpenAI's Responses API. Messages, tool calls and model inputs are Responses items. That data format, not the model name, is where the lock-in lives. Every non-OpenAI model goes through a translating adapter that OpenAI calls "best-effort, beta".</p>
+   <div class="facts">
+    <div><b>31.4k</b><span>GitHub stars, Python repo (21 Dec 2026)</span></div>
+    <div><b>18.9M</b><span>PyPI downloads / month (to 19 Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python</b><span>Also openai-agents-js (TypeScript, 4.1k stars)</span></div>
+    <div><b>OpenAI</b><span>Maker; first commit Mar 2025</span></div>
+    <div><b>v0.28.0</b><span>Stable, 18 Dec 2026; v1.0.0-alpha.7 on 14 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 450" role="img" aria-label="The Runner loop drives an Agent, sends every model turn through a Model interface whose input is Responses-format items, and adapters translate those items for non-OpenAI backends.">
+    <defs>
+     <marker id="oa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="ob" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="20" y="20" width="130" height="44" rx="6"/>
+     <rect x="20" y="84" width="130" height="50" rx="6"/>
+     <rect x="20" y="152" width="130" height="54" rx="6"/>
+     <rect x="190" y="20" width="220" height="100" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="450" y="20" width="170" height="100" rx="6"/>
+     <rect x="190" y="152" width="220" height="54" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="450" y="152" width="170" height="54" rx="6"/>
+     <rect x="20" y="256" width="180" height="50" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="230" y="256" width="180" height="50" rx="6"/>
+     <rect x="440" y="256" width="180" height="50" rx="6" stroke-dasharray="5 4"/>
+     <rect x="20" y="350" width="180" height="50" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="230" y="350" width="180" height="50" rx="6"/>
+     <rect x="440" y="350" width="180" height="50" rx="6"/>
+     <line x1="150" y1="42" x2="188" y2="42" marker-end="url(#oa)"/>
+     <line x1="410" y1="45" x2="448" y2="45" marker-end="url(#oa)"/>
+     <line x1="448" y1="95" x2="412" y2="95" marker-end="url(#oa)"/>
+     <line x1="190" y1="108" x2="152" y2="108" marker-end="url(#oa)"/>
+     <line x1="200" y1="120" x2="152" y2="170" marker-end="url(#oa)"/>
+     <line x1="410" y1="110" x2="452" y2="152" marker-end="url(#oa)"/>
+     <line x1="320" y1="206" x2="320" y2="254" marker-end="url(#oa)"/>
+     <line x1="360" y1="206" x2="520" y2="254" marker-end="url(#oa)" stroke-dasharray="5 4"/>
+     <line x1="320" y1="306" x2="320" y2="348" marker-end="url(#oa)"/>
+     <line x1="530" y1="306" x2="530" y2="348" marker-end="url(#oa)" stroke-dasharray="5 4"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2">
+     <line x1="300" y1="120" x2="300" y2="150" marker-end="url(#ob)"/>
+     <line x1="250" y1="206" x2="120" y2="254" marker-end="url(#ob)"/>
+     <line x1="110" y1="306" x2="110" y2="348" marker-end="url(#ob)"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+     <text x="85" y="39" font-weight="600">Your app</text>
+     <text x="85" y="55" font-size="11">Runner.run()</text>
+     <text x="85" y="104" font-weight="600">Session</text>
+     <text x="85" y="122" font-size="11">SQLite · SQLAlchemy</text>
+     <text x="85" y="172" font-weight="600">Trace processors</text>
+     <text x="85" y="190" font-size="11">→ OpenAI by default</text>
+     <text x="300" y="40" font-weight="600">Runner loop (classic v0)</text>
+     <text x="300" y="60" font-size="11">1. call model for current agent</text>
+     <text x="300" y="77" font-size="11">2. final output, handoff, or tools?</text>
+     <text x="300" y="94" font-size="11">3. run tools / swap agent, repeat</text>
+     <text x="300" y="111" font-size="11">input guardrails · output guardrails</text>
+     <text x="535" y="42" font-weight="600">Agent</text>
+     <text x="535" y="62" font-size="11">instructions · model</text>
+     <text x="535" y="78" font-size="11">tools · handoffs</text>
+     <text x="535" y="94" font-size="11">guardrails · output_type</text>
+     <text x="300" y="172" font-weight="600">Model interface</text>
+     <text x="300" y="190" font-size="11">input = Responses-format items</text>
+     <text x="535" y="172" font-weight="600">Tools</text>
+     <text x="535" y="190" font-size="11">function · MCP · hosted · shell</text>
+     <text x="110" y="276" font-weight="600">OpenAIResponsesModel</text>
+     <text x="110" y="294" font-size="11">default; all features</text>
+     <text x="320" y="276" font-weight="600" font-size="11.5">OpenAIChatCompletionsModel</text>
+     <text x="320" y="294" font-size="11">any compatible base_url</text>
+     <text x="530" y="276" font-weight="600">LitellmModel · AnyLLMModel</text>
+     <text x="530" y="294" font-size="11">extras; "best-effort, beta"</text>
+     <text x="110" y="370" font-weight="600">OpenAI Responses API</text>
+     <text x="110" y="388" font-size="11">hosted tools · stored state</text>
+     <text x="320" y="370" font-weight="600">OpenAI-compatible servers</text>
+     <text x="320" y="388" font-size="11">Chat Completions wire format</text>
+     <text x="530" y="370" font-weight="600">Other providers</text>
+     <text x="530" y="388" font-size="11">Anthropic, Gemini, Bedrock…</text>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+     <text x="430" y="40" text-anchor="middle">reads</text>
+     <text x="430" y="90" text-anchor="middle">handoff</text>
+     <text x="171" y="102" text-anchor="middle">history</text>
+     <text x="168" y="146" text-anchor="end">spans</text>
+     <text x="448" y="134">runs</text>
+     <text x="306" y="140" style="fill:var(--acc)">each turn</text>
+     <text x="452" y="222">translated</text>
+     <text x="540" y="332">features drop off</text>
+     <text x="320" y="430" text-anchor="middle">v1.0 alpha: import openai_agents → Codex Core (Rust, embedded via PyO3); old runner → openai_agents.classic</text>
+    </g>
+   </svg>
+   <figcaption>The key path (orange) is Runner → Model interface → Responses API. Every other backend sits behind a translator from Responses items.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: an in-process loop over Responses items, with state wherever you choose to put it</h2>
+ <p>The classic SDK is a plain async Python library. There is no server, daemon or subprocess. <code>Runner.run()</code> runs the whole loop inside your process and returns a <code>RunResult</code>. The source layout shows the layers: <code>agent.py</code> and <code>tool.py</code> hold configuration; <code>run_internal/</code> holds the loop (<code>run_loop.py</code>, <code>turn_preparation.py</code>, <code>turn_resolution.py</code>, <code>tool_execution.py</code>, <code>approvals.py</code>); <code>models/</code> holds the model interface and OpenAI implementations; <code>memory/</code> holds sessions; <code>tracing/</code>, <code>sandbox/</code>, <code>realtime/</code> and <code>voice/</code> are optional subsystems.</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Role</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td><code>Agent</code></td><td>Configuration: instructions, model, tools, handoffs, guardrails, <code>output_type</code></td><td>Holds no run state. One agent can serve many concurrent runs.</td></tr>
+   <tr><td><code>Runner</code></td><td>Entry points <code>run</code>, <code>run_sync</code>, <code>run_streamed</code></td><td>Accepts a string, a list of Responses input items, or a <code>RunState</code> to resume.</td></tr>
+   <tr><td><code>RunConfig</code></td><td>Per-run overrides</td><td>Model provider, guardrails, handoff filters, tracing, tool concurrency, error handlers.</td></tr>
+   <tr><td><code>Model</code> / <code>ModelProvider</code></td><td>The model seam</td><td><code>get_response()</code> and <code>stream_response()</code> take <code>input: list[TResponseInputItem]</code> plus tools, handoffs, <code>previous_response_id</code> and <code>conversation_id</code>.</td></tr>
+   <tr><td>Tools</td><td>Function tools, hosted tools, MCP servers, shell and apply-patch, computer use, agents-as-tools</td><td>Function schemas come from type hints, validated with Pydantic.</td></tr>
+   <tr><td>Handoffs</td><td>Transfer control to another agent</td><td>Shown to the model as a tool named <code>transfer_to_&lt;agent&gt;</code>.</td></tr>
+   <tr><td>Guardrails</td><td>Input, output and tool checks with a tripwire</td><td>Input guardrails run in parallel with the first model call by default.</td></tr>
+   <tr><td><code>Session</code></td><td>Conversation history store</td><td>A protocol of four methods: <code>get_items</code>, <code>add_items</code>, <code>pop_item</code>, <code>clear_session</code>.</td></tr>
+   <tr><td><code>RunState</code></td><td>Serializable snapshot of a paused run</td><td><code>to_json()</code> / <code>from_json()</code>; used for approvals and cancel-after-turn.</td></tr>
+   <tr><td>Tracing</td><td>Traces and typed spans for every step</td><td>Batched to OpenAI's trace backend unless you replace the processors.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One run, end to end</h3>
+ <figure>
+  <svg viewBox="0 0 760 320" role="img" aria-label="Run lifecycle: input passes guardrails to a model call, the output is classified as final output, handoff or tool calls; tool calls that need approval pause the run as a serializable RunState.">
+   <defs>
+    <marker id="oc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="od" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="20" y="125" width="140" height="50" rx="6"/>
+    <rect x="200" y="125" width="120" height="50" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="360" y="125" width="120" height="50" rx="6"/>
+    <rect x="530" y="20" width="210" height="44" rx="6"/>
+    <rect x="530" y="128" width="210" height="44" rx="6"/>
+    <rect x="530" y="236" width="210" height="44" rx="6"/>
+    <rect x="260" y="226" width="180" height="54" rx="6" stroke-dasharray="5 4"/>
+    <line x1="320" y1="150" x2="358" y2="150" marker-end="url(#oc)"/>
+    <path d="M440 125 V42 H528" marker-end="url(#oc)"/>
+    <line x1="480" y1="150" x2="528" y2="150" marker-end="url(#oc)"/>
+    <path d="M470 175 L528 238" marker-end="url(#oc)"/>
+    <path d="M600 128 V100 H280 V123" marker-end="url(#oc)"/>
+    <path d="M635 280 V305 H230 V177" marker-end="url(#oc)"/>
+    <path d="M530 250 H442" marker-end="url(#oc)"/>
+    <path d="M442 268 H528" marker-end="url(#oc)"/>
+   </g>
+   <line x1="160" y1="150" x2="198" y2="150" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#od)"/>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+    <text x="90" y="146" font-weight="600">input items</text>
+    <text x="90" y="163" font-size="11">+ session history</text>
+    <text x="260" y="146" font-weight="600">model call</text>
+    <text x="260" y="163" font-size="11">current agent</text>
+    <text x="420" y="146" font-weight="600">classify</text>
+    <text x="420" y="163" font-size="11">response items</text>
+    <text x="635" y="39" font-weight="600">final output</text>
+    <text x="635" y="55" font-size="11">output guardrails → RunResult</text>
+    <text x="635" y="147" font-weight="600">handoff</text>
+    <text x="635" y="163" font-size="11">swap agent, filter history</text>
+    <text x="635" y="255" font-weight="600">tool calls</text>
+    <text x="635" y="271" font-size="11">run tools, append results</text>
+    <text x="350" y="247" font-weight="600">paused: interruptions</text>
+    <text x="350" y="264" font-size="11">RunState → JSON → resume</text>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+    <text x="180" y="118" text-anchor="middle">guardrails</text>
+    <text x="360" y="94" text-anchor="middle">next agent</text>
+    <text x="430" y="318" text-anchor="middle">results appended, next turn</text>
+    <text x="240" y="200">max_turns → MaxTurnsExceeded</text>
+    <text x="484" y="244" text-anchor="middle">approval?</text>
+    <text x="484" y="284" text-anchor="middle">decided</text>
+   </g>
+  </svg>
+  <figcaption>The run is a loop of model calls. It ends on final output, raises at <code>max_turns</code>, or pauses on a tool that needs approval.</figcaption>
+ </figure>
+ <p>A run starts with input items plus any history the session loads. Input guardrails run alongside the first model call. The Runner calls the current agent's model and sorts the response. Text of the expected <code>output_type</code> with no tool calls is the final output: output guardrails run and the loop returns. A handoff swaps the current agent, optionally filters the history, and loops. Tool calls run (function tools concurrently, up to <code>max_function_tool_concurrency</code>), their results are appended, and the loop runs again. A tool with <code>needs_approval</code> stops the run instead. <code>result.interruptions</code> lists the pending calls, and <code>result.to_state()</code> gives a <code>RunState</code> you can store and resume later, even in another process. Going past <code>max_turns</code> raises <code>MaxTurnsExceeded</code>, unless an <code>error_handlers</code> entry supplies a fallback.</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Location</th><th>Portable?</th></tr></thead>
+  <tbody>
+   <tr><td>In-flight run</td><td>Process memory (<code>RunResult</code>, <code>RunContextWrapper</code>)</td><td>Lost on crash unless snapshotted</td></tr>
+   <tr><td>Conversation history</td><td>Choose one: client-side <code>to_input_list()</code>; a <code>Session</code> (SQLite, SQLAlchemy, encrypted, Dapr, OpenAI Conversations); or server-side <code>previous_response_id</code> / <code>conversation_id</code></td><td>Server-side options live at OpenAI and only work with the Responses API</td></tr>
+   <tr><td>Paused approvals</td><td><code>RunState</code> JSON that you store</td><td>Yes, but unauthenticated and version-sensitive</td></tr>
+   <tr><td>Traces</td><td>OpenAI's trace backend by default</td><td>Only if you add or replace processors</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Two runtimes under one package name (December 2026)</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Aspect</th><th>Classic v0.28 (stable)</th><th>v1.0.0-alpha.7 (pre-release)</th></tr></thead>
+  <tbody>
+   <tr><td>Import</td><td><code>agents</code></td><td><code>openai_agents</code>; classic runner under <code>openai_agents.classic</code></td></tr>
+   <tr><td>Loop engine</td><td>Pure Python <code>run_internal</code></td><td>Codex Core (Rust) embedded through PyO3, pinned to Codex 0.173.0; no <code>codex app-server</code> or JSON-RPC</td></tr>
+   <tr><td>Distribution</td><td>PyPI <code>openai-agents</code></td><td>Same name. Wheels only on GitHub Releases: Linux x86-64 and ARM64, macOS Apple silicon, Windows x64. No Intel Mac wheel.</td></tr>
+   <tr><td>Turn limit</td><td>Default 10 turns</td><td>No default limit since alpha.6</td></tr>
+   <tr><td>History</td><td>Sessions or server state</td><td>Stored Responses own history; Chat Completions and callback providers need client-managed history</td></tr>
+   <tr><td>New features</td><td>A2A client, MCP approvals (v0.28)</td><td>Code Mode, POSIX sandbox gateway, per-attempt approval IDs, experimental Temporal adapter with <code>run_with_subagents</code></td></tr>
+   <tr><td>Compatibility</td><td>—</td><td>Saved sessions break between alphas. OpenAI says to keep v0 in a separate environment.</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: few primitives, OpenAI-native data, durability left to others</h2>
+ <div class="dec"><h3>A handful of primitives instead of a graph or workflow engine</h3><p>Agents, a Runner loop, tools, handoffs and guardrails. Orchestration beyond that is ordinary Python.</p><p class="why">Why: it is fast to learn and easy to debug, and you can read <code>run_loop.py</code> in an afternoon. Cost: there are no deterministic graphs, branches, joins or schedules. Multi-step processes become your own code, or you delegate them to the model through handoffs.</p></div>
+ <div class="dec"><h3>Responses API items as the internal data model</h3><p><code>Model.get_response()</code> takes <code>TResponseInputItem</code> lists. Sessions store the same items, and <code>RunState</code> serializes them.</p><p class="why">Why: OpenAI's native format carries reasoning items, hosted tool calls and server-side state without translation. Cost: every other provider goes through a converter (<code>chatcmpl_converter.py</code>, LiteLLM, any-llm). Tool search, programmatic tool calling and deferred loading are rejected on non-Responses backends, and only <code>reasoning.effort</code> maps across. The format shapes every input as an LLM prompt, which is the same flaw mononest had.</p></div>
+ <div class="dec"><h3>Handoffs are tool calls</h3><p>Each handoff becomes a <code>transfer_to_&lt;agent&gt;</code> tool. By default the receiving agent sees the full history.</p><p class="why">Why: routing reuses native tool calling, so no separate router is needed. Cost: the model decides the route. <code>is_enabled</code> is checked before the model chooses arguments, so to stop a transfer based on its arguments you must raise inside <code>on_handoff</code>. History nesting is an opt-in beta that summarizes but does not redact.</p></div>
+ <div class="dec"><h3>Input guardrails run in parallel by default</h3><p>Guardrails run alongside the first model call and fire a tripwire exception.</p><p class="why">Why: lower latency on the common path. Cost: tokens may be spent, and tools may run, before the tripwire fires. You need <code>run_in_parallel=False</code> to block first.</p></div>
+ <div class="dec"><h3>Tracing on by default, exported to OpenAI</h3><p>A <code>BatchTraceProcessor</code> sends traces and spans to OpenAI's dashboard. <code>trace_include_sensitive_data</code> defaults to true.</p><p class="why">Why: you get a debugger with zero setup. Cost: non-OpenAI setups need an OpenAI key or replacement processors, tracing is unavailable under Zero Data Retention, and a redaction step only works inside the exporter that sends the data.</p></div>
+ <div class="dec"><h3>Durability through a serializable snapshot and outside engines</h3><p><code>RunState</code> JSON for pauses. Temporal's plugin makes each model call an Activity and runs the loop in a Workflow.</p><p class="why">Why: the library stays lightweight, and the durable engine does what it does best. Cost: OpenAI's docs say snapshots are not authenticated, approval does not guarantee exactly-once tool execution, and you must version checkpoints yourself. Under Temporal, <code>SQLiteSession</code>, <code>LocalShellTool</code> and <code>ComputerTool</code> are unsupported.</p></div>
+ <div class="dec"><h3>v1: embed Codex Core rather than grow the Python loop</h3><p>The v1 alpha links OpenAI's Rust coding-agent engine into the wheel through PyO3.</p><p class="why">Why: it reuses a production engine for sandboxing, approvals, compaction and Code Mode, without running a separate app-server process. Cost: native wheels only from GitHub Releases, a package name shared with v0, saved state that breaks between alphas, and a loop you can no longer read or patch in Python.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on tools, approvals and tracing; weak on portability and non-LLM models</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Has <code>OpenAIChatCompletionsModel</code> for any compatible <code>base_url</code>, plus <code>LitellmModel</code>, <code>AnyLLMModel</code>, <code>MultiProvider</code> prefixes and per-agent models. Responses-only features, hosted tools, some structured output and usage metrics are lost off OpenAI. OpenAI calls the adapters beta.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Guardrails can call an external classifier directly, and the docs link a Decisions API client example. Otherwise classifiers enter only as tools or guardrails. The <code>Model</code> interface accepts only prompt-shaped Responses input.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>On its own: <code>RunState</code> snapshots resume across processes, and sessions persist history. With Temporal (<code>temporalio-openai-agents</code>): model calls retry as Activities and agents survive worker restarts. The v1 Temporal adapter is experimental.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>needs_approval</code> (a bool or an async predicate that fails closed) on function tools, agents-as-tools, shell, apply-patch and MCP. Approvals from nested agents surface on the outer run. Sticky <code>always_approve</code> and <code>always_reject</code> decisions are stored in <code>RunState</code>.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Handoffs, and agents-as-tools via <code>Agent.as_tool()</code>. There is no graph, supervisor or parallel fan-out primitive in classic. v0.28 adds a typed A2A client.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Function tools with generated schemas, hosted tools (web search, file search and others), local and hosted MCP with per-agent approval, shell and apply-patch, computer use, tool timeouts, and policies for tool-name collisions.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Several session backends and a Responses compaction session. Handoff history filters and nesting. Sandbox agents add memory and compaction capabilities. There is no first-party long-term semantic memory.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Spans cover agents, generations, function calls, guardrails, handoffs and speech. There are 30+ third-party processors. The default destination is OpenAI, and turning tracing off takes one environment variable.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The SDK has no evaluation framework. Teams export traces to external eval tools through processors.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>run_streamed()</code> gives typed events, from raw model deltas up to run items. Separate realtime and voice pipelines exist. Approval resumes work in streaming mode too.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Sandbox agents get a manifest-defined workspace on Unix-local ("not isolated for untrusted commands"), Docker or hosted clients. v1 adds a POSIX sandbox gateway.</p></div>
+ <div class="cap"><b>API stability</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Still 0.x after 21 months. v1 changes the import path, the engine and the saved-state format, and breaks things between alphas.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: dataclass agents, a static Runner, and a pause object you persist</h2>
+ <p>An <code>Agent</code> is a typed configuration object, generic over your context type. <code>Runner</code> is a set of static entry points. Tools are decorated functions. A run returns a result object that can turn itself into a resumable <code>RunState</code>. To bring another model, implement <code>Model</code> (or plug in an adapter) and hand it to an agent or a <code>RunConfig</code>.</p>
+<pre><code>import os
+from agents import Agent, Runner, RunState, SQLiteSession, function_tool
+from agents.extensions.models.litellm_model import LitellmModel
+
+@function_tool(needs_approval=True)          # pauses the run until approved
+async def issue_refund(order_id: str, amount: float) -&gt; str:
+    return f"refunded {amount} on {order_id}"
+
+refunds = Agent(name="Refunds", instructions="Handle refunds.",
+                tools=[issue_refund])
+triage = Agent(
+    name="Triage",
+    instructions="Route the customer to the right specialist.",
+    handoffs=[refunds],                      # exposed as transfer_to_refunds
+    model=LitellmModel(model=os.environ["TRIAGE_MODEL"]),  # non-OpenAI, beta
+)
+
+session = SQLiteSession("customer-42", "sessions.db")
+result = await Runner.run(triage, "Refund order 881", session=session)
+
+if result.interruptions:                     # e.g. issue_refund awaiting approval
+    saved = result.to_state().to_json()      # store it; resume in any process
+    state = await RunState.from_json(triage, saved)
+    for item in state.get_interruptions():
+        state.approve(item)
+    result = await Runner.run(triage, state, session=session)
+
+print(result.final_output)</code></pre>
+ <p class="meta">Pattern taken from the OpenAI Agents SDK human-in-the-loop and models docs, and from <code>run_state.py</code> (classic v0 import paths). Runs inside an async function. In v1 the same names come from <code>openai_agents.classic</code>.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>A small, readable loop. Agent, Runner, tool, handoff and guardrail cover most single-agent and triage designs.</li>
+  <li>Approvals are well engineered: predicate approvals fail closed, nested approvals surface on the outer run, sticky decisions are kept, and state can be resumed across processes.</li>
+  <li>Rich tracing with typed spans and 30+ third-party exporters, available from the first run.</li>
+  <li>A production durability path already exists: the Temporal plugin runs model calls and MCP operations as Activities.</li>
+  <li>A pluggable <code>Session</code> protocol of four methods is easy to back with any store.</li>
+  <li>Breadth: hosted tools, MCP, shell, apply-patch, computer use, sandbox agents, voice and realtime, and an A2A client.</li>
+  <li>Unusually frank docs about failure modes (unauthenticated snapshots, no exactly-once execution, fallback limits).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>The data model is OpenAI's Responses format, so portability depends on translators that OpenAI calls beta.</li>
+  <li>Server-side history (<code>previous_response_id</code>, <code>conversation_id</code>) puts state outside your checkpoint and outside your vendor control.</li>
+  <li>Tracing needs an OpenAI key by default and is unavailable under ZDR. Leaving OpenAI's backend takes explicit setup.</li>
+  <li>The v0/v1 split shares a package name, breaks saved sessions between alphas, and ships v1 only as native wheels from GitHub Releases.</li>
+  <li>No graph or workflow layer, so deterministic routing and parallel fan-out are your own code.</li>
+  <li>Parallel input guardrails can let tokens and tools run before a tripwire stops them.</li>
+  <li>No first-party evals and no first-class slot for decision models or classifiers.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Customer-support triage</h3><p>A triage agent with handoffs to refund, billing and technical specialists, using guardrails on input. This is the design the SDK was built around.</p></div>
+  <div><h3>Approval-gated back-office actions</h3><p>Refunds, account changes and deployments, where <code>needs_approval</code> plus a stored <code>RunState</code> lets a reviewer approve hours later.</p></div>
+  <div><h3>Long-running agents on Temporal</h3><p>Teams already on Temporal get retried model calls and crash-safe loops with little new code.</p></div>
+  <div><h3>Voice and realtime assistants</h3><p>Realtime agents and voice pipelines share the same agent and tool definitions.</p></div>
+  <div><h3>Coding and repo agents (v1)</h3><p>Codex Core brings sandboxed shell, approvals and Code Mode, for teams willing to run an alpha.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> OpenAI-first products that want hosted tools, approvals and tracing with little code. &nbsp; <span class="nofit">Poor fit:</span> a vendor-neutral harness core, non-LLM decision steps, or teams that need a stable saved-state format through 2027.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Avoid</span> Using Responses items (<code>TResponseInputItem</code>) as vian's canonical message, event or checkpoint schema. This is the root of mononest's first two flaws: an LLM-prompt-shaped interface that only works fully on one vendor. vian should own its own typed step and event schema, and translate into Responses items only inside an OpenAI adapter.</li>
+  <li><span class="tag">Avoid</span> Server-side conversation state (<code>previous_response_id</code>, <code>conversation_id</code>, stored Responses in v1) as the source of truth. A vian checkpoint must contain everything needed to resume on a different vendor.</li>
+  <li><span class="tag">Avoid</span> Pinning to "openai-agents" without an upper bound. If vian keeps an OpenAI runtime adapter, pin <code>openai-agents&lt;1</code> or target <code>openai_agents.classic</code> explicitly, and keep saved state in vian's format so the v1 migration cannot strand open runs.</li>
+  <li><span class="tag">Adopt</span> The <code>RunState</code> idea: a pause object listing pending approvals, serialized and resumable in another process. Fix the three flaws OpenAI documents: sign snapshots, version them, and require idempotency keys on side-effecting tools. That directly addresses mononest's third flaw, approvals that could not survive a restart.</li>
+  <li><span class="tag">Adopt</span> Fail-closed approval predicates and approvals that bubble up from nested agents to the outer run.</li>
+  <li><span class="tag">Adopt</span> The span taxonomy (agent, generation, function, guardrail, handoff), but export through OpenTelemetry by default rather than to a vendor backend.</li>
+  <li><span class="tag">Consider</span> Temporal's integration shape as vian's durability reference: the loop runs as deterministic workflow code, and each model call, I/O tool and MCP operation is a retried Activity.</li>
+  <li><span class="tag">Consider</span> Making guardrails a typed hook that can call a decision model, and making routing a decision-model node, instead of relying only on handoffs that the LLM chooses.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/openai/openai-agents-python">openai/openai-agents-python repository, source tree and GitHub API metadata</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/openai/openai-agents-python/releases/tag/v0.28.0">Release v0.28.0</a> (18 Dec 2026)</li>
+  <li><a href="https://github.com/openai/openai-agents-python/releases/tag/v1.0.0-alpha.7">Release v1.0.0-alpha.7</a> (14 Dec 2026)</li>
+  <li><a href="https://github.com/openai/openai-agents-python/releases/tag/v1.0.0-alpha.1">Release v1.0.0-alpha.1: Codex Core via PyO3</a> (20 Nov 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/running_agents/">Running agents</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/handoffs/">Handoffs</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/human_in_the_loop/">Human-in-the-loop</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/tracing/">Tracing</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/models/">Models</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/guardrails/">Guardrails</a> (read 21 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-python/sandbox_agents/">Sandbox agents</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/develop/python/integrations/openai-agents">Temporal docs: OpenAI Agents SDK integration</a> (read 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/announcing-openai-agents-sdk-integration">Temporal blog: integration announcement</a> (30 Jul 2025)</li>
+  <li><a href="https://pypistats.org/api/packages/openai-agents/recent">pypistats: openai-agents</a> (window to 19 Dec 2026)</li>
+  <li><a href="https://openai.github.io/openai-agents-js/extensions/ai-sdk/">OpenAI Agents JS: AI SDK adapter</a> (read 21 Dec 2026)</li>
+  <li>vian research notes: <code>research_notes/Agent harnesses and orchestrators/vendor_and_ts_sdks.md</code> (21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

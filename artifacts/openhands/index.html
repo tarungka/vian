@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenHands dissected</title>
+<meta name="claude:search" content="A teardown of OpenHands, the open-source software-agent platform from All Hands AI: its V1 Software Agent SDK, Agent Server, workspaces and event-sourced conversation state. The page covers architecture, design decisions, AI capabilities, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>OpenHands</h1>
+   <p class="lede">OpenHands is an open-source platform for software agents from All Hands AI. Since the V1 rewrite, its core is the Software Agent SDK, a Python library with three main parts: a stateless agent that steps over an event-sourced conversation, a FastAPI Agent Server, and pluggable workspaces that run anywhere from a local process to Docker, Kubernetes or the cloud. The OpenHands/OpenHands repository now hosts Agent Canvas, a React control center that talks to one or more agent servers.</p>
+   <p class="verdict">It is the most complete open, model-agnostic agent harness in this group. All mutable state sits in one ConversationState plus an append-only event log stored as one JSON file per event, so resume, pause and waiting for approval are durable by default. It is built for LLM tool-calling agents. Non-LLM models get in through a side door (DecisionModel), not as first-class agents.</p>
+   <div class="facts">
+    <div><b>95,962</b><span>GitHub stars, OpenHands/OpenHands (2026-12-21)</span></div>
+    <div><b>1,543</b><span>Stars, software-agent-sdk (2026-12-21)</span></div>
+    <div><b>MIT</b><span>License (SDK and Agent Canvas)</span></div>
+    <div><b>Python + TS</b><span>SDK and server in Python; Agent Canvas and client in TypeScript</span></div>
+    <div><b>v1.73.1</b><span>SDK release (2026-12-18); Agent Canvas v1.57.0 (2026-12-18)</span></div>
+    <div><b>MLSys 2026</b><span>SDK paper, arXiv 2511.03690</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 452" role="img" aria-label="OpenHands V1 architecture: Agent Canvas, the CLI or SDK scripts, and the automation service reach an optional Agent Server over REST and WebSocket. The server hosts Conversations. A Conversation owns the ConversationState, which persists to an event log on disk. The Conversation calls the stateless Agent's step. The Agent asks the LLM through LiteLLM, emits ActionEvents, which pass a security analyzer and confirmation policy, and the tools then execute in the configured workspace. Their ObservationEvents are appended to the log.">
+    <defs>
+     <marker id="oh-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="oh-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <rect x="10" y="92" width="620" height="330" rx="10" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 5"/>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="10" width="170" height="44" rx="6"/>
+     <rect x="235" y="10" width="170" height="44" rx="6"/>
+     <rect x="450" y="10" width="170" height="44" rx="6"/>
+     <rect x="20" y="104" width="385" height="40" rx="6"/>
+     <rect x="20" y="190" width="170" height="44" rx="6"/>
+     <rect x="235" y="190" width="170" height="44" rx="6"/>
+     <rect x="450" y="190" width="170" height="44" rx="6"/>
+     <rect x="20" y="280" width="170" height="44" rx="6"/>
+     <rect x="235" y="280" width="170" height="44" rx="6"/>
+     <rect x="450" y="280" width="170" height="44" rx="6"/>
+     <rect x="20" y="370" width="170" height="44" rx="6"/>
+     <rect x="235" y="370" width="385" height="44" rx="6"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="105" y="29" font-weight="600">Agent Canvas</text>
+     <text x="105" y="45" font-size="11">React UI, many backends</text>
+     <text x="320" y="29" font-weight="600">CLI or Python script</text>
+     <text x="320" y="45" font-size="11">openhands.sdk in-process</text>
+     <text x="535" y="29" font-weight="600">Automation service</text>
+     <text x="535" y="45" font-size="11">cron, webhooks</text>
+     <text x="212" y="122" font-weight="600">Agent Server (FastAPI)</text>
+     <text x="212" y="137" font-size="11">REST + WebSocket, one EventService per conversation</text>
+     <text x="105" y="209" font-weight="600">Conversation</text>
+     <text x="105" y="225" font-size="11">run loop, pause, stuck check</text>
+     <text x="320" y="209" font-weight="600">ConversationState</text>
+     <text x="320" y="225" font-size="11">status, stats, policy, FIFO lock</text>
+     <text x="535" y="209" font-weight="600">EventLog on disk</text>
+     <text x="535" y="225" font-size="11">base_state.json + event files</text>
+     <text x="105" y="299" font-weight="600">Agent (stateless)</text>
+     <text x="105" y="315" font-size="11">step(): view → LLM → actions</text>
+     <text x="320" y="299" font-weight="600">Security analyzer</text>
+     <text x="320" y="315" font-size="11">risk → confirmation policy</text>
+     <text x="535" y="299" font-weight="600">Tools + MCP</text>
+     <text x="535" y="315" font-size="11">terminal, editor, browser</text>
+     <text x="105" y="389" font-weight="600">LLM client</text>
+     <text x="105" y="405" font-size="11">LiteLLM, 100+ providers</text>
+     <text x="427" y="389" font-weight="600">Workspace</text>
+     <text x="427" y="405" font-size="11">Local · Docker · Apptainer · K8s sandbox · API remote · Cloud</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#oh-a)">
+     <path d="M105 54V102" marker-start="url(#oh-a)"/>
+     <path d="M320 54V102"/>
+     <path d="M535 54V124H407"/>
+     <path d="M105 144V188"/>
+     <path d="M190 212H233"/>
+     <path d="M105 324V368" marker-start="url(#oh-a)"/>
+     <path d="M535 324V368"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#oh-k)">
+     <path d="M405 212H448"/>
+     <path d="M150 234V278"/>
+     <path d="M190 302H233"/>
+     <path d="M405 302H448"/>
+     <path d="M580 280V236"/>
+    </g>
+    <g fill="currentColor" font-size="11">
+     <text x="111" y="82">REST + WS events</text>
+     <text x="326" y="82">or remote API</text>
+     <text x="541" y="82">dispatches runs</text>
+     <text x="111" y="170">hosts</text>
+     <text x="212" y="184" text-anchor="middle">owns</text>
+     <text x="427" y="184" text-anchor="middle">persist</text>
+     <text x="156" y="262">step()</text>
+     <text x="212" y="274" text-anchor="middle">Action</text>
+     <text x="427" y="274" text-anchor="middle">allowed</text>
+     <text x="574" y="262" text-anchor="end">Observation</text>
+     <text x="111" y="352">messages, tool calls</text>
+     <text x="541" y="352">executes in</text>
+     <text x="320" y="440" text-anchor="middle">dashed line: one process placed by the workspace; no Agent Server in pure local mode</text>
+    </g>
+   </svg>
+   <figcaption>The agent decides and the conversation remembers. The orange path is the event-sourced core: every action and observation becomes an immutable event that is written to disk before the loop continues.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a stateless agent stepping over one event-sourced ConversationState, in-process or behind an Agent Server</h2>
+ <p>OpenHands split in two during 2025 and 2026. The V0 monolith (OpenDevin's lineage, started March 2024) was rewritten as the Software Agent SDK, described in arXiv 2511.03690 (v1 November 2025, v2 April 2026). On 2026-07-27 the old code was moved to the archived <code>OpenHands/legacy</code> repo, and <code>OpenHands/OpenHands</code> became Agent Canvas, the TypeScript frontend. The repo's 96k stars therefore count the project's whole history, not the current frontend alone. The ownership chain is SDK and Agent Server, then an OpenAPI contract, then <code>clients/typescript</code>, then Agent Canvas. Scheduling and webhooks live in a separate <code>OpenHands/automation</code> service.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Package</th><th>Contains</th><th>Required?</th></tr></thead>
+  <tbody>
+   <tr><td><code>openhands-sdk</code></td><td>LLM and DecisionModel, Agent, Conversation (Local and Remote), ConversationState, events, Tool base classes, condensers, security analyzers and policies, skills, hooks, MCP client, base workspace</td><td>Yes</td></tr>
+   <tr><td><code>openhands-tools</code></td><td>Terminal, file editor, apply_patch, browser, glob and grep, task tracker, delegate, task set, ask_user and more, all following the Action, Observation, Executor pattern</td><td>Optional</td></tr>
+   <tr><td><code>openhands-workspace</code></td><td><code>DockerWorkspace</code>, <code>DockerDevWorkspace</code>, <code>ApptainerWorkspace</code>, <code>AgentSandboxWorkspace</code> (Kubernetes), <code>APIRemoteWorkspace</code>, <code>OpenHandsCloudWorkspace</code></td><td>Optional</td></tr>
+   <tr><td><code>openhands-agent-server</code></td><td>FastAPI REST and WebSocket server: conversations, events, bash, files, git, MCP OAuth, profiles, skills, webhooks, VS Code, leases</td><td>Optional</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One run, end to end</h3>
+ <ol>
+  <li><code>send_message()</code> appends a user <code>MessageEvent</code>. With persistence on, each event is written to its own file, <code>events/event-00042-&lt;uuid&gt;.json</code>, and <code>base_state.json</code> is rewritten whenever the metadata changes.</li>
+  <li><code>run()</code> loops under the state's FIFO lock. It stops when the status is <code>PAUSED</code> or <code>STUCK</code>, runs stop hooks on <code>FINISHED</code> (a hook can refuse to stop), and runs the stuck detector. Then it calls <code>agent.step(conversation, on_event, on_token)</code>.</li>
+  <li>The agent builds the LLM's view from the events. A condenser may replace older events with a summary; the default <code>LLMSummarizingCondenser</code> has <code>max_size</code> 240. The agent then calls the LLM through LiteLLM's Chat Completions or Responses API and turns each tool call into an <code>ActionEvent</code>.</li>
+  <li>The security analyzer rates each action LOW, MEDIUM, HIGH or UNKNOWN. The confirmation policy (<code>AlwaysConfirm</code>, <code>NeverConfirm</code>, <code>ConfirmRisky</code>) may set <code>WAITING_FOR_CONFIRMATION</code>, which ends the run. Calling <code>run()</code> again approves the actions. <code>reject_pending_actions()</code> records a rejection observation instead.</li>
+  <li>Tools execute in the workspace, and each result is appended as an <code>ObservationEvent</code>. Tools can run in parallel.</li>
+  <li>The loop continues until <code>FINISHED</code>, <code>max_iteration_per_run</code>, a budget cap or an error. None of these raise in local mode: the status records the outcome.</li>
+ </ol>
+ <p>In remote mode, <code>Conversation(agent, workspace=DockerWorkspace(...))</code> returns a <code>RemoteConversation</code> with the same API. The agent configuration is serialized to the server, the loop runs there, and events stream back over WebSocket, with optional webhooks.</p>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 300" role="img" aria-label="OpenHands conversation status machine. IDLE goes to RUNNING on run. RUNNING goes to WAITING_FOR_CONFIRMATION when the policy requires approval, and back to RUNNING when run is called again or actions are rejected. RUNNING can also go to PAUSED, FINISHED, STUCK or ERROR. A new message moves FINISHED back to IDLE. A server restart with RUNNING on disk becomes ERROR, with interrupted tool calls marked and not re-run.">
+   <defs>
+    <marker id="oh-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="oh-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="120" width="110" height="40" rx="20"/>
+    <rect x="220" y="120" width="130" height="40" rx="20"/>
+    <rect x="170" y="14" width="230" height="40" rx="20"/>
+    <rect x="470" y="14" width="140" height="40" rx="20"/>
+    <rect x="470" y="120" width="140" height="40" rx="20"/>
+    <rect x="470" y="226" width="140" height="40" rx="20"/>
+    <rect x="220" y="226" width="130" height="40" rx="20"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="75" y="144">IDLE</text>
+    <text x="285" y="144">RUNNING</text>
+    <text x="285" y="38">WAITING_FOR_CONFIRMATION</text>
+    <text x="540" y="38">PAUSED</text>
+    <text x="540" y="144">FINISHED</text>
+    <text x="540" y="250">STUCK</text>
+    <text x="285" y="250">ERROR</text>
+   </g>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#oh-c)">
+    <path d="M130 140H218"/>
+    <path d="M255 56V118"/>
+    <path d="M315 120V56"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#oh-b)">
+    <path d="M350 128L468 46"/>
+    <path d="M350 140H468"/>
+    <path d="M350 152L468 236"/>
+    <path d="M285 160V224"/>
+    <path d="M540 160V196H75V162"/>
+    <path d="M110 246H218" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="currentColor" font-size="11">
+    <text x="174" y="134" text-anchor="middle">run()</text>
+    <text x="321" y="92">policy asks</text>
+    <text x="249" y="86" text-anchor="end">run() again = approve,</text>
+    <text x="249" y="100" text-anchor="end">or reject_pending_actions()</text>
+    <text x="420" y="68" text-anchor="middle">pause()</text>
+    <text x="409" y="134" text-anchor="middle">agent finishes</text>
+    <text x="291" y="214">limits, LLM auth</text>
+    <text x="430" y="228" text-anchor="middle">stuck detector</text>
+    <text x="160" y="190" text-anchor="middle">send_message()</text>
+    <text x="20" y="242">server</text>
+    <text x="20" y="256">restart</text>
+    <text x="20" y="282">restart while RUNNING on disk: interrupted tool calls get an</text>
+    <text x="20" y="296">AgentErrorEvent (recovery_reason "server_restart"), never re-run</text>
+   </g>
+  </svg>
+  <figcaption>Waiting for a human is a persisted status, not a blocked thread. A restarted process loads base_state.json and is still waiting. Approving the actions just means calling run() again.</figcaption>
+ </figure>
+
+ <h3>Where state lives, and what survives</h3>
+ <p>Under <code>persistence_dir/&lt;conversation_id&gt;/</code> the SDK writes <code>base_state.json</code> (agent config, status, stats, confirmation policy, encrypted secrets), an <code>events/</code> directory with one file per event, an <code>observations/</code> directory, a <code>.eventlog.lock</code>, and a length marker file. Without a <code>persistence_dir</code> it falls back to an in-memory store and logs a warning. A restored conversation must use an agent whose tools match the persisted ones. The Agent Server adds <code>owner_lease.json</code> with a 45 s TTL, so only one server instance runs a conversation. At startup the server finds conversations recorded as <code>RUNNING</code> and marks each unfinished tool call with an <code>AgentErrorEvent</code> saying "A restart occurred before the tool result was recorded". It then sets the status to <code>ERROR</code>. Interrupted work is never replayed. The paper measured this design on 433 SWE-Bench Verified conversations (39,870 events): 0.20 ms median per-event persist, 4.1 ms median full replay, 7.4 ms median crash recovery (32.1 ms at the maximum of 358 events), and 380 KB median storage per conversation.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: V1 undid V0's always-sandboxed monolith</h2>
+ <div class="dec"><h3>Event sourcing with exactly one mutable object</h3><p><code>ConversationState</code> holds mutable metadata and an append-only <code>EventLog</code>. Everything else is derived from them.</p><p class="why">Why: resume, replay, fork and visualization all fall out of the log, and the measured overhead is negligible. Cost: storage is files with <code>flock()</code>, which the code itself says is unreliable on NFS. Every event schema becomes a permanent compatibility promise, and the loader carries repair code for lost event files and lagging HEAD pointers.</p></div>
+ <div class="dec"><h3>Stateless, immutable agents, tools and LLMs</h3><p>Components are Pydantic models validated at construction, with discriminated unions for polymorphism.</p><p class="why">Why: they serialize cleanly, so an agent built in a Python script can run on a remote server, and a restore can check that the persisted agent matches. Cost: changing the agent mid-conversation needs dedicated mechanisms (a <code>switch_llm</code> tool, model-switching APIs), and tool mismatches block a restore.</p></div>
+ <div class="dec"><h3>Optional isolation instead of universal sandboxing</h3><p>The default is local execution. Sandboxing comes from swapping the workspace.</p><p class="why">Why: in V0 every tool call ran in Docker. Agent and sandbox state diverged, one heavy user could crash others, and MCP had to be implemented twice. Cost: the easy path gives the agent full access to your filesystem, and the README warns about exactly that.</p></div>
+ <div class="dec"><h3>LiteLLM as the provider layer</h3><p>The LLM class wraps LiteLLM's Chat Completions and Responses transports. It adds routing (<code>RouterLLM</code>), fallbacks, profiles, and prompt-based tool calling for models without native function calling.</p><p class="why">Why: over 100 providers come for free, including native reasoning fields. Cost: the semantics depend on LiteLLM releases. DecisionModel also uses a LiteLLM endpoint, though a subclass can override <code>send</code> to bypass it.</p></div>
+ <div class="dec"><h3>Risk analysis separated from approval policy</h3><p><code>SecurityAnalyzerBase</code> (LLM self-rating, rules, ensemble, defense-in-depth, GraySwan) produces a risk level. <code>ConfirmationPolicyBase</code> decides whether to ask.</p><p class="why">Why: either half can be swapped or changed mid-session. Cost: the default LLM analyzer relies on the model rating its own actions. It is a speed bump, not a sandbox.</p></div>
+ <div class="dec"><h3>The Agent Server as the only remote contract</h3><p>The CLI, Cloud, Agent Canvas and automations all use the same REST and WebSocket API, published as OpenAPI with a generated TypeScript client.</p><p class="why">Why: one backend works for every environment, and the frontend can switch between several servers. Cost: a large surface (over 60 modules) and an extra process. Without an API key it binds only to loopback.</p></div>
+ <div class="dec"><h3>Host foreign agents through ACP</h3><p><code>ACPAgent</code> runs Claude Code, Codex, Gemini CLI, Pi or OpenCode as the agent behind a conversation.</p><p class="why">Why: users keep the subscriptions they already have, and Agent Canvas can supervise mixed fleets. Cost: the inner loop belongs to the external agent, so OpenHands sees its tool calls through ACP but does not run the step itself.</p></div>
+ <div class="dec"><h3>Never re-run an interrupted tool call</h3><p>On restart, unfinished actions get error events and the status becomes <code>ERROR</code>.</p><p class="why">Why: tool calls such as shell commands and git pushes are not idempotent. Cost: a crash in the middle of an action needs a human or a new message to continue.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: broad and deep for LLM agents, thin for anything else</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>LiteLLM with over 100 providers, Chat and Responses APIs, routing, fallbacks, profiles, in-conversation model switching, and prompt-based tool calling for models without function calling.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>DecisionModel</code> asks typed questions (<code>Noul</code> for a yes probability, <code>Choice</code>, <code>Score</code>) about a state and returns probabilities and confidence. The examples use it as a gate in front of agents. It sits beside the LLM, not inside the agent loop, and there is no support for RL policies or classifiers as agents.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-event persistence, resume by conversation id, persisted waiting-for-confirmation status, leases and restart repair. It is not a workflow engine: interrupted steps end in <code>ERROR</code> and are not continued automatically, and storage is file-based.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Confirmation policies driven by risk, pause, reject with a reason, an <code>ask_user</code> tool, messages sent while the agent works, and stop hooks.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A delegate tool, a task tool set, subagents defined in files, child conversations, conversation fork, and ACP agents. There is no cross-server scheduler.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Typed Action, Observation and Executor tools, MCP with OAuth, client-defined tools, browser use, parallel execution, and a plugin and skill marketplace.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Pipelines of condensers (summarizing by default), <code>AgentContext</code> with skills and public skill loading, a persistent-memory example, and project memory on the server.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OpenTelemetry spans (OTLP or Laminar) for each LLM and decision call, cost and token metrics, trajectory capture, and a stuck detector.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A separate <code>OpenHands/benchmarks</code> harness. The paper reports 72.8% on SWE-Bench Verified with Claude Sonnet 4.5 on V1 (64.6% on V0), and best results of 76.6% on SWE-Bench Verified and 80.0% on GAIA. A critic module supports iterative refinement.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Token streaming through <code>on_token</code>, event streams over WebSocket, and webhooks.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Docker, Apptainer, Kubernetes agent-sandbox, a remote API and Cloud workspaces, all through one interface. The default is the unsandboxed host.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: LLM, Agent, Tool, Conversation, Workspace, and nothing hidden</h2>
+ <p>Core types: <code>LLM</code> and <code>DecisionModel</code>; <code>AgentBase</code> with its implementations <code>Agent</code> and <code>ACPAgent</code>; <code>ToolDefinition[Action, Observation]</code> with a <code>ToolExecutor</code>; events (<code>MessageEvent</code>, <code>ActionEvent</code>, <code>ObservationEvent</code>, <code>AgentErrorEvent</code>, condensation and state-update events); <code>Conversation</code>, a factory that returns <code>LocalConversation</code> or <code>RemoteConversation</code>; <code>ConversationState</code> with <code>ConversationExecutionStatus</code>; <code>BaseWorkspace</code> and its subclasses; <code>CondenserBase</code>; <code>SecurityAnalyzerBase</code> and <code>ConfirmationPolicyBase</code>; <code>AgentContext</code> and skills. The sample below combines two documented examples, persistence and risk-based confirmation.</p>
+<pre><code>import os, uuid
+from pydantic import SecretStr
+from openhands.sdk import LLM, Agent, Conversation, Tool
+from openhands.sdk.conversation.state import ConversationExecutionStatus
+from openhands.sdk.security.confirmation_policy import ConfirmRisky
+from openhands.sdk.security.llm_analyzer import LLMSecurityAnalyzer
+from openhands.tools.file_editor import FileEditorTool
+from openhands.tools.terminal import TerminalTool
+
+llm = LLM(usage_id="agent", model="gpt-5.5",
+          api_key=SecretStr(os.environ["LLM_API_KEY"]))
+agent = Agent(llm=llm, tools=[Tool(name=TerminalTool.name),
+                              Tool(name=FileEditorTool.name)])
+
+# Same id + same persistence_dir after a restart = resume from disk
+conversation = Conversation(
+    agent=agent,
+    workspace=os.getcwd(),          # or DockerWorkspace(...) for a sandbox
+    persistence_dir="./.conversations",
+    conversation_id=uuid.UUID("6f1c2d4e-0000-4000-8000-000000000001"),
+)
+conversation.set_security_analyzer(LLMSecurityAnalyzer())
+conversation.set_confirmation_policy(ConfirmRisky())   # ask only on HIGH risk
+
+conversation.send_message("Upgrade the test dependencies and run the suite.")
+conversation.run()   # returns early if a risky action needs approval
+
+status = conversation.state.execution_status
+if status == ConversationExecutionStatus.WAITING_FOR_CONFIRMATION:
+    if input("Run the pending actions? [y/N] ") == "y":
+        conversation.run()   # running again approves them
+    else:
+        conversation.reject_pending_actions("User declined")</code></pre>
+<pre><code># Sandboxed: the same agent, a different workspace (returns a RemoteConversation)
+from openhands.workspace import DockerWorkspace
+
+with DockerWorkspace(server_image="ghcr.io/openhands/agent-server:latest-python") as ws:
+    conversation = Conversation(agent=agent, workspace=ws)
+    conversation.send_message("Write 3 facts about this repo into FACTS.txt.")
+    conversation.run()</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Durable by default, with measured costs: 0.20 ms median per-event persist and 7.4 ms median crash recovery (paper, 2026).</li>
+  <li>The same agent code runs locally, in Docker, on Kubernetes or in the cloud. Only the workspace object changes.</li>
+  <li>Genuinely model-agnostic, including models without native function calling, plus routing and fallbacks.</li>
+  <li>Waiting for approval is a persisted status, so approvals survive restarts. Rejections are recorded as events.</li>
+  <li>Honest restart semantics: interrupted tool calls are marked, never replayed, and leases prevent two owners.</li>
+  <li>Strong evaluation culture: a benchmarks harness, a peer-reviewed paper and published V0 versus V1 failure data (78.0 down to 30.0 system-attributable errors per 1k conversations).</li>
+  <li>MIT license and very active development, with SDK releases v1.72.0 to v1.73.1 between 2026-12-16 and 2026-12-18.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>A huge, fast-moving surface. Releases come almost daily, there are 62 standalone examples, and the server has over 60 modules. Expect API churn.</li>
+  <li>File-per-event storage with <code>flock()</code> that the code says is unsafe on NFS. Multi-node setups need care.</li>
+  <li>The easiest mode (local workspace, no sandbox) gives the agent your whole filesystem.</li>
+  <li>The agent loop assumes an LLM with tools. DecisionModel is a side API, not a pluggable decision-maker for the loop.</li>
+  <li>The LLM security analyzer is model self-assessment, not enforcement.</li>
+  <li>The 2026 repo reshuffle (V0 moved to <code>OpenHands/legacy</code>, Agent Canvas moved in) makes star counts and older docs misleading.</li>
+  <li>Two stacks to operate: a Python SDK and server, and a TypeScript UI, plus an automation service in another repo.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Build your own agent product</h3><p>The SDK plus the Agent Server is the engine behind the OpenHands CLI and OpenHands Cloud. You embed it and supply the UI.</p></div>
+  <div><h3>CI and repo automation</h3><p>GitHub workflows run agents on issues and PRs. A DecisionModel gate decides which issues are worth an agent run.</p></div>
+  <div><h3>Multi-tenant hosted agents</h3><p>A sandbox per conversation (Docker, Kubernetes, Apptainer) behind one API, with leases and retention.</p></div>
+  <div><h3>Agent research and benchmarks</h3><p>SWE-Bench, GAIA, Commit0 and others through <code>OpenHands/benchmarks</code>, with model-matched comparisons.</p></div>
+  <div><h3>Mixed-agent control center</h3><p>Agent Canvas supervises OpenHands and ACP agents (Claude Code, Codex, Gemini) across local and remote backends, with scheduled automations.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams building durable, model-agnostic coding or tool-using LLM agents that need sandboxes and approvals. &nbsp; <span class="nofit">Poor fit:</span> pipelines whose core decision-maker is a classifier, RL policy or rules engine, or a tiny embedded agent where four packages are too much.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> One mutable state object plus an append-only event log, with a snapshot (<code>base_state.json</code>) and resume by run id. This is the direct cure for mononest's in-memory state, and the paper shows the cost is milliseconds.</li>
+  <li><span class="tag">Adopt</span> "Waiting for approval" as a persisted run status. Approve by resuming, and record rejection as an observation event. That makes approvals survive restarts, which was mononest's second durability failure.</li>
+  <li><span class="tag">Adopt</span> Restart semantics: mark interrupted actions with error events, never re-run them, and use TTL leases so exactly one worker owns a run.</li>
+  <li><span class="tag">Adopt</span> The workspace abstraction. Where a run executes (host, container, pod, VM) is a swappable object, and the agent code does not change.</li>
+  <li><span class="tag">Adopt</span> Risk analysis and approval policy as two separate pluggable parts.</li>
+  <li><span class="tag">Consider</span> DecisionModel's interface, <code>decide(state, questions)</code>, which returns typed probabilities. It is a model contract not shaped like a prompt. vian should make that kind of contract first-class, so a decision model, classifier or rules engine can be the step function, and not only a gate in front of an LLM.</li>
+  <li><span class="tag">Avoid</span> Letting a single library (LiteLLM here) be the model boundary. Keep vian's own model interface and treat vendor SDKs as adapters behind it. That fixes mononest's single-vendor flaw without importing a new one.</li>
+  <li><span class="tag">Avoid</span> File locks on shared filesystems for multi-node runs. Put the event log in a transactional store once more than one worker exists.</li>
+  <li><span class="tag">Consider</span> ACP for hosting foreign agents, and an OpenAPI contract with a generated client so UIs never bypass the server.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/OpenHands/OpenHands">OpenHands/OpenHands (Agent Canvas) repository, README and docs/architecture.md</a> (GitHub API read 2026-12-21; commit 2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk">OpenHands/software-agent-sdk repository and README</a> (read 2026-12-21; release v1.73.1, 2026-12-18)</li>
+  <li><a href="https://arxiv.org/abs/2511.03690">Wang et al., "The OpenHands Software Agent SDK", arXiv 2511.03690</a> (v1 2025-11-05, v2 2026-04-22; MLSys 2026)</li>
+  <li><a href="https://docs.openhands.dev/sdk/arch/overview">OpenHands SDK architecture overview</a> (read 2026-12-21)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py">local_conversation.py</a>: the run loop (commit 2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/event_store.py">event_store.py</a> and <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/state.py">state.py</a>: EventLog, statuses, persistence (2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py">event_service.py</a>, <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/conversation_service.py">conversation_service.py</a> and <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/conversation_lease.py">conversation_lease.py</a>: restart recovery and leases (2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk/tree/main/examples/01_standalone_sdk">SDK examples</a>: 04 confirmation, 10 persistence, 16 security analyzer, 60 and 61 decision model; <a href="https://github.com/OpenHands/software-agent-sdk/tree/main/examples/02_remote_agent_server">remote examples</a> (2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/README.md">Agent Server README</a>: lifecycle, archive, retention, binding (2026-12-20)</li>
+  <li><a href="https://github.com/OpenHands/legacy">OpenHands/legacy</a>: archived V0 code (created 2026-07-27)</li>
+  <li><a href="https://github.com/OpenHands/benchmarks">OpenHands/benchmarks</a>: V1 evaluation harness (read 2026-12-21)</li>
+  <li><a href="https://docs.openhands.dev/openhands/usage/agent-canvas/release-notes/v1.17.0">Agent Canvas release notes</a> (2026)</li>
+  <li>vian research notes: rex_herdr_and_agent_supervisors.md (2026-12-21)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

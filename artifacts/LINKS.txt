@@ -1,0 +1,46 @@
+herdr|Agent supervisors|https://claude.ai/artifact/VJw4N2V8Cf9gmDTXz6U8RX
+Rex|Agent supervisors|https://claude.ai/artifact/EgzHCCLKnhGY8Ly8twzyv6
+Apache KIE|Decision models & other model types|https://claude.ai/artifact/YGcvpS8M1TDaCfs5fTLgxG
+Seldon Core|Decision models & other model types|https://claude.ai/artifact/J8ihSPiALNL57n6RAsQsxC
+AGNTCY|Decision models & other model types|https://claude.ai/artifact/MrEV4MJMsX4PvfKrSU7A4e
+Temporal|Durable execution|https://claude.ai/artifact/5yoEBYTNpdWcQzL7pAZS8r
+Restate|Durable execution|https://claude.ai/artifact/95FSi3QwtK4b4kMYPjN4TW
+MCP|Protocols & standards|https://claude.ai/artifact/C6gBw16dGGA3G7H2sDvzBL
+A2A|Protocols & standards|https://claude.ai/artifact/Ff2BbCzCg9kyA7Tv3h5UEt
+OpenAI Agents SDK|Vendor & TypeScript SDKs|https://claude.ai/artifact/MFq3eKpJUjMRMV1LoB5Knk
+Claude Agent SDK|Vendor & TypeScript SDKs|https://claude.ai/artifact/UHd8s7HbCe4BJSz3T35w1m
+OTel GenAI conventions|Observability & evals|https://claude.ai/artifact/JVH8Vy4SPjiW4g8ALKQZhC
+Langfuse|Observability & evals|https://claude.ai/artifact/W7kkqgjbQ6Mf3Rp4LUUVf3
+Arize Phoenix|Observability & evals|https://claude.ai/artifact/TvcvqVjMJjmBZYyg9awUZC
+cmux|Agent supervisors|https://claude.ai/artifact/XMEHWKWkBEnXLkkcvF12Wf
+OpenAI Symphony|Agent supervisors|https://claude.ai/artifact/GqEYk8CyA83JY64q259WYb
+Gas Town|Agent supervisors|https://claude.ai/artifact/5vyuf6Txt8u48T8R6v1F1d
+Microsoft Agent Framework|Python agent frameworks|https://claude.ai/artifact/94aqxvbedNSqJutE3Cteu4
+Google ADK|Python agent frameworks|https://claude.ai/artifact/8aia98CmoEQ46AqFxXS3yr
+LangGraph|Python agent frameworks|https://claude.ai/artifact/38JPrDiDHci5UKpfEqafbV
+Deep Agents|Python agent frameworks|https://claude.ai/artifact/6TC1obzR179ha3fDnytodM
+Strands Agents|Vendor & TypeScript SDKs|https://claude.ai/artifact/TGPmJdhUR87AEJbojqsGRh
+Bedrock AgentCore|Vendor & TypeScript SDKs|https://claude.ai/artifact/FtXroHp6xEhBPn1aqYQtmh
+KServe|Model serving|https://claude.ai/artifact/Rg27mKtDzgJxZ7UVHhRVo1
+NVIDIA Dynamo|Model serving|https://claude.ai/artifact/9zP1BVoXB52pQrfFewakxS
+BentoML|Model serving|https://claude.ai/artifact/WzGmCZdEff3pT4qwJRQ6eJ
+Inngest|Durable execution|https://claude.ai/artifact/L44djXD1w1i8PZCLompve6
+DBOS|Durable execution|https://claude.ai/artifact/RHXwG5cAbBB5RSov8eJCnm
+Hatchet|Durable execution|https://claude.ai/artifact/XQcXNFiWVvUYXC4oAFvR9J
+CrewAI|Python agent frameworks|https://claude.ai/artifact/1NyCPJeYy7ZLiZFvv71erS
+Agno|Python agent frameworks|https://claude.ai/artifact/QnZ3c9EC49sweeQ6TUVDQA
+smolagents|Python agent frameworks|https://claude.ai/artifact/DaEBBFWvBtBjgfSt9sHhMK
+Vercel AI SDK|Vendor & TypeScript SDKs|https://claude.ai/artifact/1Ne1xzc38a3pRLkYoY5ptz
+Mastra|Vendor & TypeScript SDKs|https://claude.ai/artifact/JcKDA7oUi79NAfpPXE8HmF
+OpenHands|Agent supervisors|https://claude.ai/artifact/TDGqdY328sU2HSRV37PEDP
+Vibe Kanban|Agent supervisors|https://claude.ai/artifact/KtQ4SCxGqD4csF58LJN8gt
+Claude Squad|Agent supervisors|https://claude.ai/artifact/CNVXcLCywoEqTPNEA7x1TE
+LiteLLM|Model routing|https://claude.ai/artifact/LbSEojdERgZpPMLTWsQXpb
+OpenRouter|Model routing|https://claude.ai/artifact/Y8PjfDDgZCfTv5gW2CaNTK
+Vercel AI Gateway|Model routing|https://claude.ai/artifact/VY2vDBqx133tSbgymxUofk
+Pydantic AI|Python agent frameworks|https://claude.ai/artifact/Pqd8XfUzy8ggo6BwcMBASB
+DSPy|Python agent frameworks|https://claude.ai/artifact/YXArkySeSnnc2utogzmbfF
+LlamaIndex|Python agent frameworks|https://claude.ai/artifact/CtcrDxrHcE7XjnjpCkYCQc
+Ray|Durable execution|https://claude.ai/artifact/QgkAvCUeFgYrYPQgmNiHUH
+Trigger.dev|Durable execution|https://claude.ai/artifact/RhT7Fk3x5X7E6buxVAuY1t
+Prefect|Durable execution|https://claude.ai/artifact/2S5kKyez8LjWN3LHvbqxmb

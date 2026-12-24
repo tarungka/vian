@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Agent Development Kit (ADK) dissected</title>
+<meta name="claude:search" content="An architecture teardown of Google&#x27;s Agent Development Kit (ADK) 2.0, the multi-language agent framework built around a graph of nodes and an event-sourced session log. It covers the Runner, Workflow graphs, ClassifierNode and BaseClassifier decision models, resume, sessions, A2A and Agent Engine. It rates its AI capabilities and lists pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Google Agent Development Kit (ADK)</h1>
+   <p class="lede">Google&#39;s open-source, code-first framework for building, evaluating and deploying agents. It exists in Python, TypeScript, Go, Java and Kotlin. Version 2.0 rebuilt it around a graph engine where agents, functions, tools and sub-workflows are all nodes. Every step is recorded as an event in a session.</p>
+   <p class="verdict">ADK is the only major framework with a typed decision-model node: <code>ClassifierNode</code> over <code>BaseClassifier</code> returns probability distributions instead of text, and the routes it emits are validated against the graph at build time. It is still experimental labs code, and durability comes from replaying session events rather than from checkpoints.</p>
+   <div class="facts">
+    <div><b>12.0M / mo</b><span>google-adk PyPI downloads, 30 days to 21 Dec 2026</span></div>
+    <div><b>22,747</b><span>GitHub stars, adk-python (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>5 languages</b><span>Python · TS · Go · Java · Kotlin</span></div>
+    <div><b>Google</b><span>Maker. Google Cloud and Gemini teams</span></div>
+    <div><b>v2.17.1</b><span>2.0 GA 19 May 2026; latest 17 Dec 2026 (1.x line still patched: v1.40.0)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 450" role="img" aria-label="ADK architecture: a Runner binds an App to session, memory and artifact services; the root Workflow schedules nodes such as a ClassifierNode, an LlmAgent and function nodes; every non-partial event is appended to the session, which is what resume replays; models are either BaseLlm for generation or BaseClassifier for decisions.">
+    <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+     <rect x="10" y="10" width="400" height="50" rx="6"/>
+     <rect x="430" y="10" width="200" height="50" rx="6" stroke-dasharray="5 4"/>
+     <rect x="10" y="88" width="400" height="190" rx="8"/>
+     <rect x="24" y="128" width="54" height="30" rx="15"/>
+     <rect x="98" y="122" width="120" height="44" rx="5" stroke="var(--acc)" stroke-width="1.8"/>
+     <rect x="238" y="104" width="160" height="36" rx="5"/>
+     <rect x="238" y="152" width="160" height="36" rx="5"/>
+     <rect x="238" y="214" width="160" height="36" rx="5"/>
+     <rect x="430" y="88" width="200" height="190" rx="8" stroke="var(--acc)" stroke-width="1.8"/>
+     <rect x="10" y="308" width="300" height="130" rx="8"/>
+     <rect x="330" y="308" width="300" height="130" rx="8" stroke="var(--acc)" stroke-width="1.8"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <path d="M78 143 H92"/>
+     <path d="M218 136 L232 126"/><path d="M218 152 L232 166"/>
+     <path d="M318 188 V208"/>
+     <path d="M140 60 V82"/>
+     <path d="M410 35 H424"/>
+     <path d="M120 278 V302"/>
+     <path d="M360 278 V302"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="1.8">
+     <path d="M410 180 H424"/>
+     <path d="M430 240 H416" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="currentColor">
+     <path d="M92 139 l6 4 -6 4z"/>
+     <path d="M230 120 l7 2 -4 6z"/><path d="M229 170 l8 0 -4 -6z"/>
+     <path d="M314 208 l4 6 4 -6z"/>
+     <path d="M136 82 l4 6 4 -6z"/>
+     <path d="M424 31 l6 4 -6 4z"/>
+     <path d="M116 302 l4 6 4 -6z"/>
+     <path d="M356 302 l4 6 4 -6z"/>
+    </g>
+    <g fill="var(--acc)"><path d="M424 176 l6 4 -6 4z"/><path d="M416 236 l-6 4 6 4z"/></g>
+    <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+     <text x="22" y="31" font-weight="600">Runner (run_async · run_live · rewind_async)</text>
+     <text x="22" y="49" font-size="11">App: root node · plugins · ResumabilityConfig · compaction</text>
+     <text x="440" y="31" font-weight="600">Expose and deploy</text>
+     <text x="440" y="49" font-size="11">to_a2a · to_mcp_server · adk deploy</text>
+     <text x="22" y="108" font-weight="600">Workflow: everything is a node</text>
+     <text x="32" y="147" font-size="11">START</text>
+     <text x="106" y="140">ClassifierNode</text><text x="106" y="157" font-size="11">labs: typed question</text>
+     <text x="246" y="127">"billing" → LlmAgent</text>
+     <text x="246" y="175">"technical" → FunctionNode</text>
+     <text x="246" y="237">JoinNode / next node</text>
+     <text x="22" y="200" font-size="11">routes checked</text>
+     <text x="22" y="214" font-size="11">at build time</text>
+     <text x="22" y="244" font-size="11">RetryConfig · timeout per node</text>
+     <text x="22" y="260" font-size="11">RequestInput pauses for a human</text>
+     <text x="440" y="108" font-weight="600">Session service</text>
+     <text x="440" y="126" font-size="11">InMemory · SQLite · Database</text>
+     <text x="440" y="141" font-size="11">VertexAi (Agent Engine)</text>
+     <text x="440" y="162" font-size="11">events[] + state (app: user: temp:)</text>
+     <text x="440" y="200" font-size="11" fill="var(--acc)">append_event for every</text>
+     <text x="440" y="214" font-size="11" fill="var(--acc)">non-partial event</text>
+     <text x="440" y="252" font-size="11" fill="var(--acc)">resume: rebuild progress</text>
+     <text x="440" y="266" font-size="11" fill="var(--acc)">from events</text>
+     <text x="440" y="178" font-size="11">+ memory · artifacts</text>
+     <text x="22" y="328" font-weight="600">BaseLlm: generates text, streams, calls tools</text>
+     <text x="22" y="350" font-size="11">registry strings: Gemini · Claude · Vertex endpoints</text>
+     <text x="22" y="368" font-size="11">wrappers: LiteLlm · Ollama · vLLM · Apigee · LiteRT-LM</text>
+     <text x="22" y="386" font-size="11">fallback and router models</text>
+     <text x="22" y="404" font-size="11">used by LlmAgent nodes</text>
+     <text x="126" y="297" font-size="11">LlmAgent nodes call</text>
+     <text x="354" y="297" font-size="11" text-anchor="end">ClassifierNode calls</text>
+     <text x="342" y="328" font-weight="600">BaseClassifier: answers typed questions</text>
+     <text x="342" y="350" font-size="11">Choice · Binary · Score → probabilities</text>
+     <text x="342" y="368" font-size="11">GeminiDecisionsClassifier (gemini-decision-2)</text>
+     <text x="342" y="386" font-size="11">LlmClassifier over any BaseLlm</text>
+     <text x="342" y="404" font-size="11">your own subclass (any model)</text>
+     <text x="342" y="426" font-size="11">experimental: google.adk.labs</text>
+    </g>
+   </svg>
+   <figcaption>One graph mixes LLM agents, functions and a decision-model node. The session event log on the right is the source of truth for streaming, persistence and resume (orange path).</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a Runner drives a graph of nodes, and every step becomes an event in a session</h2>
+ <p>ADK Python is one package, <code>google-adk</code>, with optional extras. The source tree maps directly to its concepts: <code>agents</code>, <code>workflow</code>, <code>models</code>, <code>tools</code>, <code>sessions</code>, <code>memory</code>, <code>artifacts</code>, <code>events</code>, <code>plugins</code>, <code>evaluation</code>, <code>optimization</code>, <code>telemetry</code>, <code>a2a</code> and <code>labs</code>. A <code>labs</code> README warns that everything in that folder is &quot;experimental and subject to change or deletion at any time&quot;. The top-level package exports only <code>Agent</code>, <code>Context</code>, <code>Event</code>, <code>Runner</code> and <code>Workflow</code>.</p>
+
+ <h3>Components</h3>
+ <ul>
+  <li><b>Runner and App.</b> <code>Runner</code> is &quot;the execution boundary between external callers and internal ADK agent trees&quot;. It binds an <code>App</code> (root node, plugins, resumability, compaction and context-cache config) to session, memory, artifact and credential services. <code>InMemoryRunner</code> wires in-memory versions for development.</li>
+  <li><b>Nodes.</b> In 2.0, <code>BaseAgent</code> subclasses <code>BaseNode</code>. A graph can hold functions (wrapped as <code>FunctionNode</code>), <code>LlmAgent</code>s, tools, nested <code>Workflow</code>s, <code>JoinNode</code> barriers, parallel workers and labs <code>ClassifierNode</code>s. Each node can set <code>timeout</code>, <code>retry_config</code>, <code>input_schema</code>, <code>output_schema</code>, <code>rerun_on_resume</code> and <code>require_confirmation</code>.</li>
+  <li><b>Workflow.</b> Edges are tuples, and route dictionaries handle branching. <code>Workflow(...)</code> validates the graph when it is constructed: it catches duplicate names, unconditional cycles and route mismatches. A node runs as soon as all its predecessors have finished, so independent branches run in parallel without extra code. <code>ctx.run_node()</code> can also start nodes dynamically, outside the static edges.</li>
+  <li><b>Legacy workflow agents.</b> <code>SequentialAgent</code>, <code>ParallelAgent</code> and <code>LoopAgent</code> from 1.x still exist. LLM agents can also transfer control to sub-agents.</li>
+  <li><b>Models.</b> <code>BaseLlm</code> implements <code>generate_content_async</code> and, for live audio and video, <code>connect</code>. <code>BaseClassifier</code> is a separate, non-generative model type with one method, <code>classify(input, questions)</code>.</li>
+  <li><b>Services.</b> <code>BaseSessionService</code> (InMemory, SQLite, Database via SQLAlchemy, and VertexAi). <code>BaseMemoryService</code> (InMemory, SQLite, Vertex AI Memory Bank, and Vertex AI RAG). Artifact services, including GCS through fsspec. A credential service for tool auth.</li>
+ </ul>
+
+ <h3>How one run flows</h3>
+ <figure style="max-width:860px;margin:24px 0">
+  <svg viewBox="0 0 640 330" role="img" aria-label="ADK run lifecycle: the caller calls run_async; the Runner loads the session, appends the user event and runs plugins; the workflow schedules ready nodes; each yielded event passes plugins, is appended to the session unless partial, and is yielded to the caller; a RequestInput pauses the run, and a function response with the invocation id resumes it by rebuilding completed nodes from the events.">
+   <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+    <rect x="10" y="20" width="130" height="54" rx="6"/>
+    <rect x="160" y="20" width="150" height="54" rx="6"/>
+    <rect x="330" y="20" width="140" height="54" rx="6"/>
+    <rect x="490" y="20" width="140" height="54" rx="6"/>
+    <rect x="490" y="110" width="140" height="54" rx="6" stroke="var(--acc)" stroke-width="1.8"/>
+    <rect x="330" y="110" width="140" height="54" rx="6"/>
+    <rect x="160" y="110" width="150" height="54" rx="6"/>
+    <rect x="160" y="210" width="150" height="54" rx="6"/>
+    <rect x="330" y="210" width="300" height="54" rx="6" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M140 47 H154"/><path d="M310 47 H324"/><path d="M470 47 H484"/>
+    <path d="M560 74 V104"/>
+    <path d="M490 137 H476"/><path d="M330 137 H316"/>
+    <path d="M235 164 V204"/>
+    <path d="M235 110 V94 H520 V80" stroke-dasharray="3 3"/>
+    <path d="M310 237 H324"/>
+   </g>
+   <path d="M480 264 V300 H75 V80" fill="none" stroke="var(--acc)" stroke-width="1.8" stroke-dasharray="5 4"/>
+   <g fill="currentColor">
+    <path d="M154 43 l6 4 -6 4z"/><path d="M324 43 l6 4 -6 4z"/><path d="M484 43 l6 4 -6 4z"/>
+    <path d="M556 104 l4 6 4 -6z"/>
+    <path d="M476 133 l-6 4 6 4z"/><path d="M316 133 l-6 4 6 4z"/>
+    <path d="M231 204 l4 6 4 -6z"/>
+    <path d="M516 80 l4 -6 4 6z"/>
+    <path d="M324 233 l6 4 -6 4z"/>
+   </g>
+   <path d="M71 80 l4 -6 4 6z" fill="var(--acc)"/>
+   <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+    <text x="20" y="42">caller</text><text x="20" y="60" font-size="11">run_async(...)</text>
+    <text x="170" y="42">load session</text><text x="170" y="60" font-size="11">append user event</text>
+    <text x="340" y="42">plugins</text><text x="340" y="60" font-size="11">before_run</text>
+    <text x="500" y="42">Workflow</text><text x="500" y="60" font-size="11">start ready nodes</text>
+    <text x="500" y="132">node yields Event</text><text x="500" y="150" font-size="11">output · route · state</text>
+    <text x="340" y="132">plugins</text><text x="340" y="150" font-size="11">on_event</text>
+    <text x="170" y="132">append_event</text><text x="170" y="150" font-size="11">(skip if partial), yield</text>
+    <text x="250" y="89" font-size="11">loop until no ready nodes</text>
+    <text x="170" y="232">RequestInput</text><text x="170" y="250" font-size="11">run pauses</text>
+    <text x="340" y="232">client returns FunctionResponse adk_request_input</text>
+    <text x="340" y="250" font-size="11">same session, plus invocation_id</text>
+    <text x="85" y="292" font-size="11" fill="var(--acc)">resume: completed nodes are rebuilt from session events and not re-run</text>
+   </g>
+  </svg>
+  <figcaption>Every step of a run goes through the session event log. Resume replays that log; there is no separate checkpoint store.</figcaption>
+ </figure>
+ <p>Step by step: <code>run_async</code> resolves the session, appends the user message as an <code>Event</code>, runs plugin <code>before_run</code> hooks, and starts the root node. Each event a node yields passes through <code>on_event</code> plugins. It is appended to the session unless it is a partial streaming chunk, and then it is yielded to the caller. 2.0 events carry <code>node_info</code> (path, output routing) and an <code>output</code> field, so the graph&#39;s progress can be rebuilt from the log. <code>max_llm_calls</code> defaults to 500 per run. <code>abort_signal</code> cancels the run cooperatively and seals any pending tool calls.</p>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>Session.</b> An append-only <code>events</code> list plus a <code>state</code> dict with scope prefixes (<code>app:</code>, <code>user:</code>, <code>temp:</code>). Nodes change state through event actions (state deltas). They should never mutate it in place: the 2.0 migration guide says that &quot;manually appending to the session list circumvents the graph engine and breaks determinism&quot;.</li>
+  <li><b>Resume.</b> With <code>ResumabilityConfig(is_resumable=True)</code> on the <code>App</code>, calling <code>run_async(invocation_id=...)</code> rebuilds which agents and nodes have finished from the events, then continues. Tools run &quot;at least once&quot;.</li>
+  <li><b>Long-term memory and files.</b> These live in the memory and artifact services, outside the session.</li>
+  <li><b>Managed hosting.</b> <code>adk deploy agent_engine</code>, <code>cloud_run</code> or <code>gke</code>. On Google Cloud, Agent Engine provides the runtime, Sessions, Memory Bank and a code-execution sandbox. Current Google docs are moving these to &quot;Agent Runtime&quot; and &quot;Agent Platform&quot; names.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: Google chose a uniform node model and an event log as the single source of truth</h2>
+ <div class="dec"><h3>&quot;Everything is a node&quot; (2.0)</h3><p>Agents, functions, tools and workflows share one <code>BaseNode</code> contract, and a <code>Workflow</code> is itself a node.</p><p class="why">Why: Google&#39;s &quot;Why we built ADK 2.0&quot; post (July 2026) says 1.x workflow agents &quot;were limited in capability&quot; and production needs &quot;full deterministic control over your application flow&quot;. A uniform node makes LLM steps one option among many. Cost: a breaking change. Overrides of <code>_run_async_impl()</code> are now silently bypassed, and custom session stores with rigid schemas fail on the new event fields.</p></div>
+ <div class="dec"><h3>The event log as the durability mechanism (event sourcing)</h3><p>No separate checkpoint store. Progress is rebuilt from session events, and resume reinstates completed work.</p><p class="why">Why: one log serves streaming, audit, evals, UI replay and resume, and it is stored by session services teams already run. Cost: tools run at least once, an interrupted node starts again from the top, and a workflow can&#39;t be changed while a run is paused. Custom agents need hand-written state checkpoints, and resume isn&#39;t supported from the Web UI or CLI.</p></div>
+ <div class="dec"><h3>Ready-when-predecessors-finish scheduling, not supersteps</h3><p>A node starts as soon as every node pointing into it has completed. Parallelism follows from the graph, and <code>max_concurrency</code> bounds it.</p><p class="why">Why: no barrier delays, and the code needs no explicit fan-out. Cost: parallel terminal nodes that each produce an output make the workflow fail unless a <code>JoinNode</code> merges them. There is also no consistent global cut like MAF&#39;s superstep checkpoint.</p></div>
+ <div class="dec"><h3>Decisions as typed questions, separate from text generation</h3><p><code>BaseClassifier</code> is a different model type from <code>BaseLlm</code>. It takes <code>Choice</code>, <code>Binary</code> or <code>Score</code> questions and returns distributions, or a <code>RefusalAnswer</code>.</p><p class="why">Why: the docs say &quot;a dedicated decision model can answer without generating text&quot;. Labels come from the question, so the route is always one the graph knows, and <code>ClassifierNode</code> validates edges at construction time. Cost: it is still experimental labs code. The bundled backends are Gemini-centric (<code>GeminiDecisionsClassifier</code>, or <code>LlmClassifier</code> over any LLM). The docs warn that LLM-stated probabilities are not calibrated.</p></div>
+ <div class="dec"><h3>Fail rather than guess a route</h3><p>If a classifier refuses, returns a label outside the question or no answer, <code>ClassifierNode</code> raises <code>WorkflowDataError</code>.</p><p class="why">Why: &quot;Failing is safer than guessing a route, because a wrong route sends the input to a node that was not meant to handle it.&quot; Cost: callers must handle refusals explicitly with <code>route_fn</code> or <code>DEFAULT_ROUTE</code>.</p></div>
+ <div class="dec"><h3>Gemini-first, model-agnostic by adapter</h3><p>Gemini and Claude resolve from registry strings. Other providers go through wrapper classes such as <code>LiteLlm</code>, Ollama, vLLM and Apigee. Live bidirectional audio and video targets Gemini Live.</p><p class="why">Why: deep features (context caching, live API, Decisions API, Agent Engine) ship first for Google&#39;s stack. Cost: the most capable paths and all managed services are tied to Google Cloud. Through LiteLLM, other providers get a lowest-common-denominator surface.</p></div>
+ <div class="dec"><h3>Evaluation and optimization built into the framework</h3><p><code>adk eval</code>, eval sets, trajectory, rubric and hallucination metrics, user simulation, and <code>adk optimize</code> (GEPA, grid search) ship in the core package.</p><p class="why">Why: the same events that drive runs are used to score them. Cost: more surface area and dependencies in one package, and some metrics call Vertex AI services.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: the broadest feature set of any framework, with a real (experimental) decision-model hook</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Gemini and Claude are native. Other providers go through LiteLLM, Ollama, vLLM, Apigee and LiteRT-LM wrappers. Fallback and router models are available, and custom <code>BaseLlm</code> subclasses are supported. The framework is Gemini-first, and its managed pieces are Google Cloud only.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A <code>BaseClassifier</code> returns typed distributions, and <code>ClassifierNode</code> routes on them with thresholds and build-time edge checks. Any function can be a node. Missing: regressors, rankers, RL policies, model versioning and batch inference. Classifiers are in labs.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Event-sourced sessions in SQLite, SQL databases or Vertex. Resume by invocation ID, per-node <code>RetryConfig</code> and timeouts, <code>rewind_async</code>, and <code>adk migrate session</code>. Gaps: at-least-once tools, no fork or time-travel API, custom agents need manual state, and resume does not work in the Web UI or CLI.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Nodes yield <code>RequestInput</code> with a JSON-schema <code>response_schema</code>. Tools and nodes can set <code>require_confirmation</code>. There are long-running tools and OAuth credential requests. Resume is validated against the schema.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Graph, dynamic and collaborative workflows; Sequential, Parallel and Loop agents; sub-agent transfer. Native A2A both ways (<code>to_a2a</code>, <code>RemoteA2aAgent</code>), and a LangGraph agent wrapper.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Function tools, <code>McpToolset</code>, and tools as graph nodes. <code>to_mcp_server</code> exports a whole <code>App</code> (2.17). Code executors include Agent Engine sandbox and GKE sandbox. Skills are supported.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Scoped session state, memory services (including Vertex Memory Bank), event compaction through LLM summarizers, and Gemini context caching.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OpenTelemetry traces, metrics and logs with GenAI semantic conventions, and node-level tracing. Exports to Cloud Trace and third parties. A BigQuery agent analytics plugin and a local dev web UI are included.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Eval sets, trajectory and tool-use metrics, rubric-based and hallucination scoring, multi-turn user simulation, multi-run aggregation, and <code>adk eval</code> and <code>adk optimize</code> (GEPA).</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Event streams over SSE (<code>/run_sse</code>) and <code>run_live</code> for bidirectional audio and video through Gemini Live. Context updates are applied without reconnecting (2.17).</p></div>
+ <div class="cap"><b>Deployment</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>One-command deploys to Agent Engine, Cloud Run and GKE, plus Docker and an API server. Managed targets are Google Cloud only.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: edges as tuples, routes as dict keys, and a classifier as a routing node</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td><code>Runner</code> / <code>InMemoryRunner</code></td><td>Execution boundary: <code>run_async</code>, <code>run_live</code>, <code>rewind_async</code>.</td></tr>
+   <tr><td><code>App</code></td><td>Root node plus plugins, resumability, compaction and cache config.</td></tr>
+   <tr><td><code>BaseNode</code> / <code>@node</code> / <code>Node</code></td><td>The unit of execution, with timeout, retry, schemas and HITL flags.</td></tr>
+   <tr><td><code>Workflow</code>, <code>JoinNode</code>, <code>START</code>, <code>DEFAULT_ROUTE</code></td><td>The graph, validated at construction.</td></tr>
+   <tr><td><code>LlmAgent</code> (<code>Agent</code>)</td><td>An LLM node with instructions, tools and sub-agents.</td></tr>
+   <tr><td><code>BaseLlm</code> vs <code>BaseClassifier</code></td><td>Generative model vs decision model (labs).</td></tr>
+   <tr><td><code>Event</code>, <code>RequestInput</code></td><td>The log entry, and a human-input interrupt.</td></tr>
+   <tr><td><code>BaseSessionService</code>, <code>BaseMemoryService</code></td><td>Persistence backends.</td></tr>
+  </tbody>
+ </table></div>
+ <p>The sample below is taken from the <code>ClassifierNode</code> guide in the repo (ADK 2.17). A decision model triages tickets, and an urgency check sets a threshold and stores the probability for later nodes.</p>
+<pre><code>from google.adk import Agent, Context, Event, Workflow
+from google.adk.labs.classifiers import Binary, Choice, ClassifierNode, GeminiDecisionsClassifier
+from google.adk.workflow import DEFAULT_ROUTE
+
+classifier = GeminiDecisionsClassifier()          # any BaseClassifier subclass works
+
+triage = ClassifierNode(
+    name="triage", classifier=classifier,
+    question=Choice(
+        instructions="Which team should handle this support ticket?",
+        criteria={"billing": "Invoices, refunds, or subscription charges",
+                  "technical": "Bugs, errors, outages, or API problems"}))
+
+is_urgent = ClassifierNode(
+    name="is_urgent", classifier=classifier,
+    question=Binary(instructions="Does this ticket describe an outage?"),
+    threshold=0.7, answer_key="urgency_answer")
+
+def page_oncall(node_input: str, ctx: Context):
+    p = ctx.state["urgency_answer"]["probability"]
+    yield Event(message=f"Paged on-call (urgency {p:.0%}): {node_input}")
+
+billing_agent = Agent(name="billing_agent", instruction="You are a billing specialist.")
+
+root_agent = Workflow(
+    name="root_agent",
+    edges=[
+        ("START", triage),
+        (triage, {"billing": billing_agent, "technical": is_urgent}),
+        (is_urgent, {True: page_oncall, False: eng_queue}),   # eng_queue: another node
+    ],
+)   # a misspelled route or an unhandled label raises at construction</code></pre>
+ <p>Run it with <code>Runner(app=App(name=..., root_agent=root_agent, resumability_config=ResumabilityConfig(is_resumable=True)), session_service=DatabaseSessionService(db_url=...))</code>, then iterate <code>runner.run_async(user_id=..., session_id=..., new_message=...)</code>.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The only framework with a typed, non-generative decision-model interface: distributions, refusals, thresholds and a recorded model version.</li>
+  <li>Build-time graph validation catches misspelled routes, unhandled labels, duplicate names and unconditional cycles.</li>
+  <li>One event log drives streaming, persistence, UI, evals and resume, so there are fewer moving parts.</li>
+  <li>Per-node <code>RetryConfig</code>, timeouts and schemas, with retries only when exceptions propagate.</li>
+  <li>The most complete eval and optimization tooling of any framework, in the box.</li>
+  <li>A2A and MCP in both directions. A whole <code>App</code> can be exported as an MCP server.</li>
+  <li>Heavy real use (12.0M downloads a month, Dec 2026), five language SDKs, and releases about every week.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Classifiers are experimental labs code, and their bundled backends are Gemini models.</li>
+  <li>Durability is at-least-once replay. An interrupted node starts from the top, and there is no checkpoint fork or time travel.</li>
+  <li>A paused run cannot survive a graph change. Custom agents need manual resumability, and resume does not work from the Web UI or CLI.</li>
+  <li>Managed memory, sessions, sandboxing and one-command deploy all depend on Google Cloud.</li>
+  <li>The 2.0 break was real: bypassed run overrides, new event fields and changed error semantics. The 1.x line is still patched alongside.</li>
+  <li>The API surface is large, and some imports are surprising (<code>START</code> only from <code>google.adk.workflow</code>).</li>
+  <li>Session state must stay serializable. Session services use a restricted pickle in places.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Triage and routing</h3><p>A decision model picks the branch, and LLM agents handle only the chosen path.</p></div>
+  <div><h3>Gemini and Vertex AI products</h3><p>Context caching, live audio and video, Memory Bank and Agent Engine with little glue code.</p></div>
+  <div><h3>Deterministic business processes</h3><p>Refunds, claims and onboarding as graphs with retries, timeouts and human approval nodes.</p></div>
+  <div><h3>Agent quality programs</h3><p>Eval sets, user simulation and GEPA prompt optimization in one toolchain.</p></div>
+  <div><h3>Cross-vendor agent meshes</h3><p>Expose or consume agents over A2A, and export apps as MCP servers.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Google Cloud teams, and anyone who wants decision-model routing plus strong evals. &nbsp; <span class="nofit">Poor fit:</span> strict exactly-once side effects, cloud-neutral managed hosting, or teams that cannot accept labs APIs on the critical path.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Split model types by I/O contract. <code>BaseLlm</code> (generate, stream, tools) and <code>BaseClassifier</code> (typed questions in, distributions out) are separate types. This is the clearest existing fix for mononest&#39;s prompt-shaped model interface. Extend the family to regressor, ranker, policy and rules.</li>
+  <li><span class="tag">Adopt</span> Decision nodes whose output labels are checked against graph edges at build time, plus explicit refusal handling (fail, or <code>DEFAULT_ROUTE</code>).</li>
+  <li><span class="tag">Adopt</span> Uniform nodes with per-node <code>RetryConfig</code>, timeouts and input and output schemas, with LLM agents as one node kind.</li>
+  <li><span class="tag">Adopt</span> Schema-typed HITL interrupts (<code>RequestInput</code> plus <code>response_schema</code>) with deterministic interrupt IDs, so approvals survive restarts and are validated on resume.</li>
+  <li><span class="tag">Avoid</span> Relying on event replay alone, with at-least-once tools and node restarts. Pair the event log with idempotency keys and checkpoints inside nodes.</li>
+  <li><span class="tag">Avoid</span> Tying memory, sessions or deploy to one cloud. Keep ADK-style service interfaces, but ship neutral backends first (SQLite, Postgres).</li>
+  <li><span class="tag">Consider</span> An event schema that carries node path and output (as 2.0 added), so the log alone can rebuild graph progress. Version that schema from day one.</li>
+  <li><span class="tag">Consider</span> Recording <code>model_version</code> and calibration with every decision answer, and checking thresholds against an eval set, as the ADK docs advise.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/google/adk-python">google/adk-python on GitHub</a>: source, <code>docs/guides</code> and the labs README (main branch at v2.17.1, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/google/adk-python/blob/main/docs/guides/labs/classifiers/classifier_node/index.md">ClassifierNode guide</a> and <a href="https://github.com/google/adk-python/blob/main/src/google/adk/labs/classifiers/_base_classifier.py">_base_classifier.py</a> (Dec 2026)</li>
+  <li><a href="https://github.com/google/adk-python/blob/main/docs/guides/workflow/workflow/index.md">Workflow guide</a>, <a href="https://github.com/google/adk-python/blob/main/docs/guides/workflow/node/index.md">Node guide</a>, <a href="https://github.com/google/adk-python/blob/main/docs/guides/runners/runner/index.md">Runner guide</a>, <a href="https://github.com/google/adk-python/blob/main/docs/guides/events/request_input/index.md">RequestInput guide</a> (Dec 2026)</li>
+  <li><a href="https://github.com/google/adk-python/releases/tag/v2.0.0">ADK v2.0.0 release notes</a> (19 May 2026)</li>
+  <li><a href="https://github.com/google/adk-python/releases/tag/v2.17.0">ADK v2.17.0 release notes</a> (Dec 2026)</li>
+  <li><a href="https://developers.googleblog.com/en/why-we-built-adk-20/">Why we built ADK 2.0</a>, Google Developers Blog (1 Jul 2026)</li>
+  <li><a href="https://adk.dev/2.0/adk-python/">ADK 2.0 for Python: migration and incompatibilities</a> (read Dec 2026)</li>
+  <li><a href="https://adk.dev/runtime/resume/">ADK docs: Resume stopped agents</a> (read Dec 2026)</li>
+  <li><a href="https://adk.dev/agents/models/">ADK docs: Models</a> (read Dec 2026)</li>
+  <li><a href="https://developers.googleblog.com/announcing-adk-for-java-20-graph-based-workflows-for-production-jvm-agents/">Announcing ADK for Java 2.0</a> (16 Dec 2026)</li>
+  <li><a href="https://docs.cloud.google.com/agent-builder/agent-engine/overview">Google Cloud: Agent Engine / Agent Runtime overview</a> (read Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/google-adk">pypistats: google-adk</a> (30 days to 21 Dec 2026)</li>
+  <li><a href="https://www.speakeasy.com/blog/ai-agent-framework-comparison">Speakeasy: AI agent framework comparison</a> (2026; on Google Cloud dependence)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

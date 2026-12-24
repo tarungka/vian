@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vercel AI Gateway dissected</title>
+<meta name="claude:search" content="An architecture teardown of Vercel AI Gateway, Vercel's hosted multi-provider gateway for text, decision, embedding and media models reachable from the AI SDK and OpenAI- and Anthropic-compatible APIs. Covers provider ordering, model and decision fallbacks, virtual models, BYOK, budgets and automatic prompt caching, with pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Vercel AI Gateway</h1>
+   <p class="lede">Vercel's hosted gateway at <code>ai-gateway.vercel.sh</code>: one key for text, image, video, speech, embedding, reranking and decision models across providers, reachable through the AI SDK, OpenAI Chat Completions and Responses, Anthropic Messages and a Decisions API, from any cloud.</p>
+   <p class="verdict">AI Gateway is the most policy-driven of the hosted routers: routing, fallbacks, caching and compliance can live in a named server-side "virtual model" that any client, including coding agents, picks by slug. It also treats decision models as a first-class modality with confidence-based escalation, which no other gateway here does.</p>
+   <div class="facts">
+    <div><b>199.7M</b><span>npm downloads of <code>@ai-sdk/gateway</code>, 20 Nov–19 Dec 2026 (mostly via <code>ai</code>)</span></div>
+    <div><b>Proprietary</b><span>Hosted service; <code>@ai-sdk/gateway</code> client is Apache-2.0</span></div>
+    <div><b>Any language</b><span>AI SDK (TS, Python beta), OpenAI and Anthropic SDKs, REST</span></div>
+    <div><b>Vercel</b><span>Maker; needs a Vercel account, not a Vercel deployment</span></div>
+    <div><b>GA</b><span>Since Aug 2025; docs updated 16 Dec 2026</span></div>
+    <div><b>$0 markup</b><span>On tokens, including BYOK; add-ons billed separately</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 440" role="img" aria-label="Vercel AI Gateway request path: AI SDK apps, OpenAI or Anthropic SDK clients and coding agents send requests to the hosted gateway, which authenticates by API key or OIDC, checks budgets and team policy, resolves a virtual model into a model fallback chain, orders providers per model with health and session affinity, picks BYOK or Vercel credentials, adds cache markers, and calls the provider. Every attempt is recorded in request logs and response metadata, and traces can be drained over OpenTelemetry.">
+    <defs>
+     <marker id="va" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="vb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="10" y="90" width="140" height="44" rx="6"/>
+     <rect x="10" y="150" width="140" height="44" rx="6"/>
+     <rect x="10" y="210" width="140" height="44" rx="6"/>
+     <rect x="190" y="10" width="280" height="350" rx="10" stroke-dasharray="6 4"/>
+     <rect x="206" y="44" width="248" height="40" rx="5"/>
+     <rect x="206" y="98" width="248" height="54" rx="5"/>
+     <rect x="206" y="166" width="248" height="40" rx="5"/>
+     <rect x="206" y="220" width="248" height="54" rx="5" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="206" y="288" width="248" height="54" rx="5"/>
+     <rect x="505" y="110" width="125" height="28" rx="5"/>
+     <rect x="505" y="146" width="125" height="28" rx="5"/>
+     <rect x="505" y="182" width="125" height="28" rx="5"/>
+     <rect x="505" y="218" width="125" height="28" rx="5"/>
+     <rect x="505" y="254" width="125" height="28" rx="5"/>
+     <rect x="190" y="382" width="135" height="50" rx="5"/>
+     <rect x="335" y="382" width="135" height="50" rx="5"/>
+    </g>
+    <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+     <path d="M150 172H188" marker-end="url(#vb)"/>
+     <path d="M330 84V96" marker-end="url(#vb)"/>
+     <path d="M330 152V164" marker-end="url(#vb)"/>
+     <path d="M330 206V218" marker-end="url(#vb)"/>
+     <path d="M330 274V286" marker-end="url(#vb)"/>
+     <path d="M454 315H484V232H503" marker-end="url(#vb)"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <path d="M150 112L188 160" marker-end="url(#va)"/>
+     <path d="M150 232L188 184" marker-end="url(#va)"/>
+     <path d="M257 360V380" stroke-dasharray="4 3" marker-end="url(#va)"/>
+     <path d="M402 360V380" stroke-dasharray="4 3" marker-end="url(#va)"/>
+    </g>
+    <g fill="currentColor" font-size="12">
+     <text x="80" y="109" text-anchor="middle" font-weight="600">AI SDK</text>
+     <text x="80" y="125" text-anchor="middle" font-size="11">'anthropic/claude-…'</text>
+     <text x="80" y="169" text-anchor="middle" font-weight="600">OpenAI / Anthropic</text>
+     <text x="80" y="185" text-anchor="middle" font-size="11">SDK, new base URL</text>
+     <text x="80" y="229" text-anchor="middle" font-weight="600">Coding agents</text>
+     <text x="80" y="245" text-anchor="middle" font-size="11">model = vmc/&lt;slug&gt;</text>
+     <text x="204" y="32" font-weight="600">ai-gateway.vercel.sh · hosted</text>
+     <text x="216" y="61">1 API key or Vercel OIDC</text>
+     <text x="216" y="76" font-size="11">team, project, key, user scope</text>
+     <text x="216" y="115">2 Budgets and team policy</text>
+     <text x="216" y="130" font-size="11">soft cap → HTTP 402 · allowlists</text>
+     <text x="216" y="144" font-size="11">ZDR · region · routing rules</text>
+     <text x="216" y="183">3 Resolve the model chain</text>
+     <text x="216" y="198" font-size="11">vmc/ slug → model + models[]</text>
+     <text x="216" y="238" font-weight="600">4 Order providers per model</text>
+     <text x="216" y="253" font-size="11">order · only · sort (cost/ttft/tps)</text>
+     <text x="216" y="267" font-size="11">health penalties · session affinity</text>
+     <text x="216" y="306">5 Credentials and cache markers</text>
+     <text x="216" y="321" font-size="11">BYOK first, then Vercel keys</text>
+     <text x="216" y="335" font-size="11">caching: 'auto' adds breakpoints</text>
+     <text x="567" y="129" text-anchor="middle">Anthropic</text>
+     <text x="567" y="165" text-anchor="middle">Amazon Bedrock</text>
+     <text x="567" y="201" text-anchor="middle">Google Vertex</text>
+     <text x="567" y="237" text-anchor="middle">OpenAI / Azure</text>
+     <text x="567" y="273" text-anchor="middle">TypeSafe (Jev)</text>
+     <text x="567" y="302" text-anchor="middle" font-size="11">… and more</text>
+     <text x="257" y="403" text-anchor="middle" font-weight="600">Logs + metadata</text>
+     <text x="257" y="420" text-anchor="middle" font-size="11">each attempt and its cost</text>
+     <text x="402" y="403" text-anchor="middle" font-weight="600">Trace drains</text>
+     <text x="402" y="420" text-anchor="middle" font-size="11">OpenTelemetry, per trace</text>
+    </g>
+   </svg>
+   <figcaption>Three kinds of client converge on one policy pipeline. The key step is 4, where each model in the chain is tried across its providers in a computed order.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a hosted policy pipeline with server-side named configurations</h2>
+ <p>AI Gateway is a closed, hosted service; Vercel documents its behaviour, not its implementation. It records each request's model, provider attempts, latency, tokens, status and cost, and states that it does not retain prompt or response content after a request completes.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>What it does</th><th>Controlled by</th></tr></thead>
+  <tbody>
+   <tr><td>API surfaces</td><td>AI SDK provider (default when a model is a plain string), OpenAI Chat Completions and Responses (<code>/v1</code>), OpenResponses, Anthropic Messages (base URL without <code>/v1</code>), <code>/v1/decisions</code> (OpenAI-compatible), a TypeSafe-compatible <code>/typesafe/v1/systemone</code>, embeddings, images, <code>/v2/rerank</code>, speech, transcription, realtime, video, batches, REST model listing.</td><td>Base URL plus API key; Vercel deployments can use OIDC tokens instead.</td></tr>
+   <tr><td>Model chain</td><td>The primary model, then each string in <code>models</code> once every provider of the previous model has failed. For decision requests the first entry can be a conditional object that reruns the decision on a stronger model when an answer is uncertain.</td><td><code>providerOptions.gateway.models</code>, or a virtual model's <code>models</code>.</td></tr>
+   <tr><td>Provider ordering</td><td>By default, providers are chosen dynamically from recent uptime and latency. <code>order</code> promotes providers, <code>only</code> restricts them (and removes fallback beyond the list), <code>sort</code> ranks by <code>cost</code>, <code>ttft</code> or <code>tps</code>. Degraded providers get a penalty; down providers go last.</td><td><code>providerOptions.gateway.order</code> / <code>only</code> / <code>sort</code>; team provider allowlist.</td></tr>
+   <tr><td>Virtual models</td><td>A saved configuration with its own ID, <code>vmc/&lt;slug&gt;</code>: model, provider order and restriction, fallbacks, fast mode, service tier, caching, region, ZDR, required capabilities, provider options, observability tags. Its settings win over the request's; compliance settings only tighten. Edits apply to new requests within minutes.</td><td>Dashboard or <code>vercel ai-gateway virtual-models</code> CLI.</td></tr>
+   <tr><td>Credentials</td><td>System (Vercel's provider keys) or BYOK. A failed BYOK attempt falls back to Vercel's keys by default; turning that off costs $0.20 per 1,000 BYOK requests.</td><td>Team BYOK settings; <code>credentialType</code> appears in each attempt.</td></tr>
+   <tr><td>Caching</td><td><code>caching: 'auto'</code> inserts <code>cache_control</code> breakpoints for Anthropic (direct, Vertex, Bedrock), MiniMax and Alibaba (on the last message and before the last user message) and a breakpoint for OpenAI GPT-5.6+. <code>cache_ttl</code> (<code>5m</code> or <code>1h</code>) and <code>cache_anchor_items</code> help agents that rewrite the middle of their prompt. No response caching.</td><td>Request option or virtual model; <code>x-session-affinity</code> header for cache locality.</td></tr>
+   <tr><td>Spend controls</td><td>Budgets per team, project, API key, user and app, refreshing daily, weekly, monthly or never. Checked at the start of each request (a soft cap), rejected with HTTP 402 <code>quota_for_entity_exceeded</code>. BYOK token spend is excluded.</td><td>Dashboard, CLI, REST.</td></tr>
+   <tr><td>Observability</td><td>Request logs with every routing attempt; response metadata (<code>routing.modelAttempts</code>, <code>providerAttempts</code>, <code>cost</code>, <code>generationId</code>); Custom Reporting by tag, user or quota entity; trace drains over OpenTelemetry.</td><td>Request tags, virtual model tags, drain settings.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One request, end to end</h3>
+ <ol>
+  <li>The client authenticates with an AI Gateway API key or an OIDC token. The credential decides which budgets apply.</li>
+  <li>The gateway checks every budget in scope and applies team policy: model and provider allowlists, team-wide ZDR, region pinning and routing rules (deny or rewrite).</li>
+  <li>A <code>vmc/</code> slug is resolved into its stored configuration, merged with the request's options.</li>
+  <li>For the first model in the chain, providers are filtered and ordered. Each attempt picks credentials (BYOK first if configured), adds cache markers if caching is on, translates the request, and calls the provider.</li>
+  <li>On failure it tries the next provider, then the next model. For decisions, a matched condition reruns the whole decision on the fallback model.</li>
+  <li>The response returns in the client's format with gateway metadata listing each attempt, its credential type, status and timing, and the cost.</li>
+ </ol>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 260" role="img" aria-label="Decision fallback lifecycle: the primary decision model answers all questions; the gateway checks the condition against the answers; if it does not match, the primary result is returned; if it matches, the whole decision is rerun on the fallback model and that result is returned with both stages billed; if the fallback fails, the request fails and the primary stage is still billed.">
+   <defs>
+    <marker id="vc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="vd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="100" width="140" height="54" rx="6"/>
+    <rect x="185" y="100" width="140" height="54" rx="6"/>
+    <rect x="360" y="20" width="130" height="54" rx="6"/>
+    <rect x="360" y="180" width="130" height="54" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="515" y="20" width="115" height="54" rx="6"/>
+    <rect x="515" y="140" width="115" height="44" rx="6"/>
+    <rect x="515" y="200" width="115" height="44" rx="6"/>
+   </g>
+   <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+    <path d="M150 127H183" marker-end="url(#vd)"/>
+    <path d="M300 154V207H358" marker-end="url(#vd)"/>
+    <path d="M490 200H502V162H513" marker-end="url(#vd)"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M300 100V47H358" marker-end="url(#vc)"/>
+    <path d="M490 47H513" marker-end="url(#vc)"/>
+    <path d="M490 222H513" marker-end="url(#vc)"/>
+   </g>
+   <g fill="currentColor" font-size="12">
+    <text x="80" y="122" text-anchor="middle" font-weight="600">Primary decision</text>
+    <text x="80" y="138" text-anchor="middle" font-size="11">e.g. typesafe-ai/jev</text>
+    <text x="255" y="122" text-anchor="middle" font-weight="600">Check when</text>
+    <text x="255" y="138" text-anchor="middle" font-size="11">confidenceBelow</text>
+    <text x="255" y="150" text-anchor="middle" font-size="11">probabilityBetween</text>
+    <text x="425" y="43" text-anchor="middle" font-weight="600">No match</text>
+    <text x="425" y="59" text-anchor="middle" font-size="11">keep primary</text>
+    <text x="425" y="201" text-anchor="middle" font-weight="600">Match: rerun all</text>
+    <text x="425" y="217" text-anchor="middle" font-size="11">on fallback model</text>
+    <text x="572" y="43" text-anchor="middle" font-weight="600">Return</text>
+    <text x="572" y="59" text-anchor="middle" font-size="11">1 stage billed</text>
+    <text x="572" y="159" text-anchor="middle" font-weight="600">Return fallback</text>
+    <text x="572" y="174" text-anchor="middle" font-size="11">2 stages billed</text>
+    <text x="572" y="219" text-anchor="middle" font-weight="600">Fail</text>
+    <text x="572" y="234" text-anchor="middle" font-size="11">primary still billed</text>
+    <text x="310" y="180" font-size="11">uncertain</text>
+    <text x="310" y="88" font-size="11">confident</text>
+   </g>
+  </svg>
+  <figcaption>Decision fallbacks escalate on uncertainty, not on errors: at most two stages run, answers are never merged, and the response's <code>triggeredBy</code> says which questions caused the rerun.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: policy lives on the server, attempts are always visible</h2>
+ <div class="dec"><h3>Virtual models as named, server-side policy</h3><p>A <code>vmc/&lt;slug&gt;</code> bundles model, routing, fallbacks, caching, compliance and tags. Its values override the request's, except provider options, which merge per key, and compliance flags, which only tighten.</p><p class="why">Why: coding agents and chat apps cannot send gateway options per request, and teams want one approved configuration they can change without redeploying. Cost: behaviour can change under a running app when someone edits the slug, and the precedence rules (wins, merges, <code>@default</code>, cleared) are a new thing to learn.</p></div>
+ <div class="dec"><h3>Provider order is a preference, <code>only</code> is a wall</h3><p><code>order</code> promotes providers but keeps the rest as fallbacks; <code>only</code> removes fallback outside the list. The docs steer compliance needs to ZDR, no-training and region filters instead.</p><p class="why">Why: most "restrict providers" requests are really data-handling requirements, and expressing them as filters keeps every qualifying provider available for failover. Cost: understanding which knob removes failover is essential; get it wrong and either reliability or compliance suffers.</p></div>
+ <div class="dec"><h3>Every attempt is reported back in the response</h3><p>Metadata lists each model attempt and each provider attempt, with credential type, status code, timing and error.</p><p class="why">Why: a caller can verify which provider and which key served a request, which matters for BYOK credit use and compliance. Cost: the metadata lives in provider-specific fields that upstream OpenAI and Anthropic SDK types do not declare, and the Python beta can omit routing details.</p></div>
+ <div class="dec"><h3>BYOK falls back to Vercel's keys by default</h3><p>If your provider key fails, the gateway retries with Vercel's keys and charges your credits.</p><p class="why">Why: reliability by default. Cost: traffic you meant to bill to your own provider account can land on Vercel's, which matters for data agreements and committed-spend deals; strict BYOK is an opt-in that costs $0.20 per 1,000 requests.</p></div>
+ <div class="dec"><h3>Budgets are soft caps checked before each request</h3><p>The check runs at request start; the request that crosses the limit completes.</p><p class="why">Why: no reservation or metering inside the stream, so no added latency. Cost: spend can overshoot, especially with long or parallel requests, and BYOK token spend is invisible to budgets.</p></div>
+ <div class="dec"><h3>Prompt caching automated, response caching left to you</h3><p><code>caching: 'auto'</code> places provider-specific breakpoints; the gateway stores no prompts or responses, so identical-request caching belongs in your app.</p><p class="why">Why: cross-provider cache markers are tedious and error-prone, while storing responses would contradict the no-retention stance. Cost: one-shot traffic pays the Anthropic cache-write premium for nothing, and there is no shared semantic cache.</p></div>
+ <div class="dec"><h3>Decisions as a modality, with confidence-based escalation</h3><p>Decision models get their own API, fallback semantics (<code>confidenceBelow</code>, <code>probabilityBetween</code>, <code>any</code>, <code>all</code>, <code>atLeast</code>) and response headers.</p><p class="why">Why: a calibrated classifier is cheap and fast; escalating only uncertain cases to an LLM gives most of the quality for a fraction of the cost. Cost: two sequential stages when triggered, both billed, and language-model fallbacks return no confidence values.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: the strongest gateway for typed decisions and governed routing</h2>
+ <p>Ratings describe what AI Gateway enables for a harness built on it.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Hundreds of models across providers, through AI SDK, OpenAI Chat Completions, Responses and Anthropic Messages formats. Private models are supported as a security option; self-hosting the gateway is not.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Decisions, embeddings, reranking, image, video, speech, transcription and realtime are modalities, and virtual models work for all of them. Decision fallbacks escalate on confidence or probability bands, with <code>triggeredBy</code> reasons (<code>confidence_below</code>, <code>confidence_unavailable</code>, <code>probability_between</code>, <code>refused</code>).</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Per-request model and provider failover, batches, and a generation lookup by <code>generationId</code>. No run state; durability belongs to the harness (Vercel's own answer is the separate Workflow DevKit).</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None at the gateway.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Per-agent virtual models and tags give attribution and policy per agent; orchestration lives in the AI SDK or your harness.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Tool calls and files pass through where the model supports them, and <code>has</code> filters can require tool use. The gateway can run some tools itself (its cost field includes web search). I found no MCP gateway in the docs.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Automatic prompt caching with <code>cache_ttl</code>, <code>cache_anchor_items</code> for compacting agents, and session affinity. No stored memory and no response cache.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Request logs with every attempt, per-request cost, tags, Custom Reporting by user or tag, and OpenTelemetry trace drains (Pro and Enterprise, billed per trace and per GB).</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No eval runner. Decision fallbacks expose per-stage usage, which helps tune thresholds against your own labelled errors.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Streaming on every text format, plus realtime. Decisions do not stream; warnings for ignored hints arrive on the terminal event.</p></div>
+ <div class="cap"><b>Cost &amp; access governance</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Budgets for team, project, key, user and app with defaults and alerts, model and provider allowlists, routing rules, ZDR, regional inference and hosting. Soft caps and BYOK exclusion keep it below a hard limit.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one options object, the same in every wire format</h2>
+ <p>The core abstractions are a <b>model ID</b> (<code>creator/model</code> or <code>vmc/&lt;slug&gt;</code>), the <b><code>providerOptions.gateway</code></b> object (<code>order</code>, <code>only</code>, <code>sort</code>, <code>models</code>, <code>caching</code>, <code>zeroDataRetention</code>, tags), and <b>gateway metadata</b> on every result. The same object is accepted in AI SDK calls and in the body of Chat Completions, Responses and Messages requests.</p>
+<pre><code>import { generateText } from 'ai';
+
+const result = await generateText({
+  model: 'anthropic/claude-sonnet-5',        // routed via AI Gateway
+  prompt: 'Review this diff for bugs.',
+  providerOptions: {
+    gateway: {
+      order: ['bedrock', 'anthropic'],        // provider preference per model
+      models: ['anthropic/claude-opus-5', 'google/gemini-3.1-pro-preview'],
+      caching: 'auto',                        // provider-specific cache markers
+    },
+  },
+});
+
+const gw = result.providerMetadata?.gateway as
+  | { routing?: { finalProvider?: string }; cost?: string }
+  | undefined;
+console.log(gw?.routing?.finalProvider, gw?.cost);</code></pre>
+ <p class="meta">Field names and model IDs from the AI Gateway provider-ordering, model-fallback and caching docs (December 2026, AI SDK 7).</p>
+ <h3>What a harness sees</h3>
+ <ul>
+  <li><b>Fallback order is models outer, providers inner.</b> With the options above, Sonnet is tried on Bedrock then Anthropic, then Opus, then Gemini.</li>
+  <li><b>Decisions use the same shape.</b> <code>experimental_decide</code> (AI SDK) or <code>POST /v1/decisions</code> take typed questions; a conditional first entry in <code>models</code>, for example <code>{ model: 'openai/gpt-6-astra', when: { question: 'intent', confidenceBelow: 0.6 } }</code>, escalates uncertain answers.</li>
+  <li><b>Budget errors can masquerade.</b> A 402 can surface as <code>GatewayInternalServerError</code> in AI SDK 7, so check the error type before retrying.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Zero token markup, including on BYOK, with no platform fee.</li>
+  <li>Virtual models let teams change model, routing and compliance for every client, including coding agents, without code changes.</li>
+  <li>The only gateway here with confidence-based decision fallbacks and a TypeSafe-compatible API.</li>
+  <li>Full attempt history on every response: model, provider, credential type, status, timing, cost.</li>
+  <li>Automatic, provider-aware prompt caching, with TTL and anchor controls built for agents that compact their context.</li>
+  <li>Works from any cloud and any language; the AI SDK uses it by default for string model IDs.</li>
+  <li>Compliance expressed as filters (ZDR, no-training, region) that keep failover working.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Hosted only, and you need a Vercel account and billing relationship.</li>
+  <li>BYOK silently falls back to Vercel's keys unless you pay to turn that off.</li>
+  <li>Budgets are soft caps and ignore BYOK token spend.</li>
+  <li>Several governance features are paid add-ons: team-wide allowlists and ZDR ($0.10 per 1,000 requests), regional hosting (5% of inference), Custom Reporting, trace drains.</li>
+  <li>No response cache and no MCP gateway.</li>
+  <li>Gateway options are extension fields outside upstream OpenAI and Anthropic SDK types; the Python AI SDK is beta.</li>
+  <li>Decision APIs in the AI SDK are <code>experimental_</code> and may change in patch releases.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Triage with escalation</h3><p>Classify support or moderation traffic with a decision model and escalate only low-confidence cases to an LLM.</p></div>
+  <div><h3>Team-wide coding-agent policy</h3><p>Point Claude Code, Codex or Cursor at a <code>vmc/</code> slug pinned to EU providers with ZDR and per-user budgets.</p></div>
+  <div><h3>AI SDK apps that need failover</h3><p>Model and provider fallbacks with no extra code in a Next.js or Node service.</p></div>
+  <div><h3>Long-running agents</h3><p><code>caching: 'auto'</code> with <code>cache_ttl: '1h'</code> and cache anchors keeps compacting agents cheap.</p></div>
+  <div><h3>Verifiable BYOK usage</h3><p>Use provider credits and confirm from <code>credentialType</code> which key served each request.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> TypeScript and Python teams that want governed multi-provider access and typed decisions without running a gateway. &nbsp; <span class="nofit">Poor fit:</span> air-gapped or self-hosted requirements, hard spend ceilings, or teams that need an MCP gateway or shared response cache.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Decision fallbacks as a pattern for vian's decision-model nodes: a typed question set, a calibrated primary model, and an escalation condition (<code>confidenceBelow</code>, <code>probabilityBetween</code>, <code>any</code>/<code>all</code>/<code>atLeast</code>) that reruns on a stronger model. This directly answers mononest's LLM-only interface.</li>
+  <li><span class="tag">Adopt</span> Named model configurations, like virtual models, as vian's unit of model selection. A step references <code>triage-v3</code>, not a vendor model; swapping vendors becomes a config change.</li>
+  <li><span class="tag">Adopt</span> Store the attempt history (<code>modelAttempts</code>, <code>providerAttempts</code>, credential type) in vian's durable step record, so a resumed run knows what was already paid for and by which key.</li>
+  <li><span class="tag">Adopt</span> Precedence rules where compliance flags only tighten. vian's approvals and data policies should merge the same way across run, step and model config.</li>
+  <li><span class="tag">Avoid</span> Fail-open defaults like BYOK falling back to another key. vian should default to failing closed on credential and compliance boundaries, and make fallbacks explicit.</li>
+  <li><span class="tag">Avoid</span> Soft budgets as the only spend guard for long agent runs. vian needs its own per-run budget that stops the loop between steps.</li>
+  <li><span class="tag">Consider</span> Aligning vian's decision interface with the OpenAI-compatible <code>/v1/decisions</code> wire format the gateway serves, so AI Gateway, OpenRouter and self-hosted classifiers are interchangeable adapters.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://vercel.com/docs/ai-gateway">Vercel AI Gateway overview</a> (last updated 16 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/models-and-providers/provider-filtering-and-ordering">Provider filtering, ordering and sorting</a> (8 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/models-and-providers/model-fallbacks">Model fallbacks</a> (8 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/models-and-providers/decision-fallbacks">Decision fallbacks</a> (4 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/models-and-providers/virtual-models">Virtual models</a> (4 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching">Prompt caching and response caching</a> (16 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/observability-and-spend/budgets">Budgets and spend limits</a> (8 Dec 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway/pricing">AI Gateway pricing</a> (16 Dec 2026)</li>
+  <li><a href="https://vercel.com/changelog/ai-gateway-is-now-generally-available">Vercel changelog: AI Gateway is now generally available</a> (Aug 2025)</li>
+  <li><a href="https://infoq.com/news/2025/09/vercel-ai-gateway">InfoQ: Vercel AI Gateway</a> (Sep 2025)</li>
+  <li><a href="https://ai-sdk.dev/docs/ai-sdk-core/decisions">AI SDK: decisions (<code>experimental_decide</code>)</a> (Dec 2026, via research notes)</li>
+  <li><a href="https://registry.npmjs.org/@ai-sdk/gateway">npm registry: @ai-sdk/gateway</a>, v4.0.177, Apache-2.0 (read 21 Dec 2026)</li>
+  <li><a href="https://api.npmjs.org/downloads/point/last-month/@ai-sdk/gateway">npm downloads: @ai-sdk/gateway</a> (20 Nov–19 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. Vercel does not publish AI Gateway's internal implementation; the diagrams reflect documented behaviour.</p>
+</div></section>
+
+</body>
+
+</html>

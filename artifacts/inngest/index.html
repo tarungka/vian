@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inngest dissected</title>
+<meta name="claude:search" content="An architecture teardown of Inngest, the event-driven durable execution platform with step functions, the AgentKit TypeScript agent library and an SSPL-licensed server. Covers how the executor calls your HTTP endpoint and memoizes steps, its queue and state store, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Inngest</h1>
+   <p class="lede">An event-driven durable execution platform from Inngest, Inc. You write ordinary functions made of <code>step.*</code> calls. The Inngest server calls your app over HTTP (or a WebSocket), saves each step's result, and calls the function again until it finishes. AgentKit is the company's separate TypeScript library for agent networks.</p>
+   <p class="verdict">The engine owns the queue and the step state. Your code is a stateless endpoint that Inngest re-invokes and replays from saved step results. That makes it the easiest durable layer for serverless TypeScript. In exchange you get a hosted control plane, hard limits on payload sizes, and an SSPL server licence.</p>
+   <div class="facts">
+    <div><b>6,144</b><span>GitHub stars, inngest/inngest (21 Dec 2026)</span></div>
+    <div><b>SSPL + Apache-2.0</b><span>Server: SSPL, which converts to Apache-2.0 three years after each release. SDKs: Apache-2.0</span></div>
+    <div><b>Go / TS</b><span>Server in Go. SDKs for TS, Python, Go and Kotlin</span></div>
+    <div><b>Inngest, Inc.</b><span>$21M Series A (Sep 2025)</span></div>
+    <div><b>v1.58.0</b><span>Server release, 18 Dec 2026. TS SDK 4.28.1</span></div>
+    <div><b>983</b><span>AgentKit stars. Last commit 29 Apr 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Inngest architecture: events enter the Event API, the Runner schedules runs into a multi-tenant queue, and the Executor calls your function endpoint over HTTP one step at a time while saving each step result in the state store.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="40" width="180" height="52" rx="6"/>
+     <rect x="20" y="170" width="180" height="150" rx="6"/>
+     <rect x="240" y="20" width="385" height="395" rx="10" stroke-dasharray="6 5"/>
+     <rect x="460" y="48" width="150" height="44" rx="6"/>
+     <rect x="460" y="138" width="150" height="44" rx="6"/>
+     <rect x="460" y="228" width="150" height="52" rx="6"/>
+     <rect x="260" y="228" width="150" height="52" rx="6" stroke="var(--acc)" stroke-width="2"/>
+     <rect x="260" y="340" width="150" height="52" rx="6"/>
+     <rect x="460" y="340" width="150" height="52" rx="6"/>
+     <path d="M200 66 H452"/>
+     <path d="M535 92 V130"/>
+     <path d="M535 182 V220"/>
+     <path d="M335 280 V332" stroke="var(--acc)" stroke-width="2"/>
+     <path d="M410 255 H452" stroke-dasharray="4 3"/>
+     <path d="M535 280 V332" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2">
+     <path d="M460 242 H418"/>
+     <path d="M260 238 H208"/>
+     <path d="M200 270 H252"/>
+    </g>
+    <g fill="currentColor">
+     <path d="M452 62 l8 4 -8 4z"/>
+     <path d="M531 130 l4 8 4-8z"/>
+     <path d="M531 220 l4 8 4-8z"/>
+     <path d="M452 251 l8 4 -8 4z"/>
+     <path d="M531 332 l4 8 4-8z"/>
+    </g>
+    <g fill="var(--acc)">
+     <path d="M418 238 l-8 4 8 4z"/>
+     <path d="M208 234 l-8 4 8 4z"/>
+     <path d="M252 266 l8 4 -8 4z"/>
+     <path d="M331 332 l4 8 4-8z"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="110" y="62" text-anchor="middle" font-weight="600">Your app / webhooks</text>
+     <text x="110" y="80" text-anchor="middle">inngest.send(event)</text>
+     <text x="110" y="190" text-anchor="middle" font-weight="600">Function endpoint</text>
+     <text x="110" y="206" text-anchor="middle">serve() or Connect worker</text>
+     <text x="34" y="236">step.run("a")  saved</text>
+     <text x="34" y="256">step.run("b")  runs now</text>
+     <text x="34" y="276">step.waitForEvent</text>
+     <text x="34" y="296">code outside steps</text>
+     <text x="34" y="311">re-runs on each call</text>
+     <text x="535" y="68" text-anchor="middle" font-weight="600">Event API</text>
+     <text x="535" y="84" text-anchor="middle">event keys</text>
+     <text x="535" y="158" text-anchor="middle" font-weight="600">Runner</text>
+     <text x="535" y="174" text-anchor="middle">triggers, waits</text>
+     <text x="535" y="248" text-anchor="middle" font-weight="600">Queue</text>
+     <text x="535" y="266" text-anchor="middle">flow control</text>
+     <text x="335" y="248" text-anchor="middle" font-weight="600">Executor</text>
+     <text x="335" y="266" text-anchor="middle">one step per call</text>
+     <text x="335" y="360" text-anchor="middle" font-weight="600">State store</text>
+     <text x="335" y="378" text-anchor="middle">event + step outputs</text>
+     <text x="535" y="360" text-anchor="middle" font-weight="600">Database</text>
+     <text x="535" y="378" text-anchor="middle">apps, runs, history</text>
+     <text x="330" y="58" text-anchor="middle">event (HTTP)</text>
+     <text x="541" y="114">event stream</text>
+     <text x="541" y="204">schedules run</text>
+     <text x="430" y="234" text-anchor="middle">dequeue</text>
+     <text x="231" y="226" text-anchor="middle">calls with</text>
+     <text x="231" y="290" text-anchor="middle">step result</text>
+     <text x="341" y="312">memoizes output</text>
+     <text x="431" y="274" text-anchor="middle">next</text>
+     <text x="420" y="406" text-anchor="middle" fill="var(--mute)">Inngest server (Cloud or self-hosted)</text>
+    </g>
+   </svg>
+   <figcaption>Inngest owns the queue and all run state. Your function is an endpoint it calls back, step by step, sending the saved results each time (orange path).</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: an orchestration server that calls your stateless function back once per step</h2>
+ <p>Inngest splits responsibilities. The platform holds the events, the queue and the state of every run. Your code holds only the logic. Its <code>serve()</code> handler is mounted on Next.js, Express, Lambda, Cloudflare and similar hosts. Since June 2025 a worker can instead dial out over a persistent WebSocket through <em>Connect</em>. The platform does not run your code. It calls it.</p>
+
+ <h3>Server components (from the repository README and self-hosting docs)</h3>
+ <ul>
+  <li><b>Event API</b>: accepts events over HTTP, authenticates them with event keys, and publishes them to an internal stream.</li>
+  <li><b>Runner</b>: consumes the stream. It starts runs for matching triggers, resumes runs paused on <code>waitForEvent</code>, cancels runs that match <code>cancelOn</code> expressions, and stores events for history and replay.</li>
+  <li><b>Queue</b>: a multi-tenant, multi-tier queue. It implements concurrency, throttling, prioritisation, debouncing, rate limiting and batching.</li>
+  <li><b>Executor</b>: calls the function, runs one step at a time, writes step output to the state store, and handles retries.</li>
+  <li><b>State store</b>: holds pending and running runs, meaning the trigger event plus each step's output or error. <b>Database</b>: apps, functions, events and run history. <b>API and dashboard</b>: GraphQL and REST, plus the UI.</li>
+ </ul>
+ <p>Self-hosting ships all of these as one binary, <code>inngest start</code>. By default it uses SQLite (single node only) and an in-process Redis with snapshots. Postgres and an external Redis are optional. The self-hosted server does not delete old rows, and Inngest does not guarantee support for self-hosted instances.</p>
+
+ <h3>What Inngest Cloud runs underneath</h3>
+ <p>Engineering posts describe the production stack. Each function gets its own queue, plus a shared index of each queue's earliest job. Workers pick functions in a weighted random order, so one noisy tenant cannot starve the others (Jan 2024). The queue runs on Valkey. On 24 Aug 2026 Inngest described its move to FoundationDB: one cluster per billing tier plus a metadata cluster. The reason was that "When a Valkey cluster runs out of memory, the whole cluster goes down," and an in-memory queue can lose runs on hard failures. That migration was complete in code but not yet live for customers. The state store is a sharded Redis cluster. A gRPC state proxy uses consistent hashing on the run ID and caches immutable step data in PebbleDB. It cut Redis reads from about 42k/s to about 14k/s (Mar 2026).</p>
+
+ <h3>How one run flows</h3>
+ <figure style="max-width:780px">
+  <svg viewBox="0 0 640 400" role="img" aria-label="Sequence of one Inngest run: the executor calls the endpoint three times; each call replays saved steps, runs one new step, and returns its result for storage; a waitForEvent pauses the run with no compute held.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="30" y="14" width="150" height="34" rx="6"/>
+    <rect x="245" y="14" width="150" height="34" rx="6"/>
+    <rect x="460" y="14" width="150" height="34" rx="6"/>
+    <path d="M105 48 V390" stroke-dasharray="3 4"/>
+    <path d="M320 48 V390" stroke-dasharray="3 4"/>
+    <path d="M535 48 V390" stroke-dasharray="3 4"/>
+    <path d="M320 84 H535"/>
+    <path d="M320 164 H113"/>
+    <path d="M320 264 H113"/>
+    <path d="M105 348 H312"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2">
+    <path d="M320 70 H113"/>
+    <path d="M105 110 H312"/>
+    <path d="M320 124 H527"/>
+    <path d="M105 196 H312"/>
+    <path d="M320 210 H527"/>
+    <path d="M105 296 H312"/>
+   </g>
+   <g fill="currentColor">
+    <path d="M527 80 l8 4 -8 4z"/>
+    <path d="M113 160 l-8 4 8 4z"/>
+    <path d="M113 260 l-8 4 8 4z"/>
+    <path d="M312 344 l8 4 -8 4z"/>
+   </g>
+   <g fill="var(--acc)">
+    <path d="M113 66 l-8 4 8 4z"/>
+    <path d="M312 106 l8 4 -8 4z"/>
+    <path d="M527 120 l8 4 -8 4z"/>
+    <path d="M312 192 l8 4 -8 4z"/>
+    <path d="M527 206 l8 4 -8 4z"/>
+    <path d="M312 292 l8 4 -8 4z"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="105" y="36" text-anchor="middle" font-weight="600">Your endpoint</text>
+    <text x="320" y="36" text-anchor="middle" font-weight="600">Executor + queue</text>
+    <text x="535" y="36" text-anchor="middle" font-weight="600">State store</text>
+    <text x="427" y="78" text-anchor="middle">create run state</text>
+    <text x="212" y="64" text-anchor="middle">call 1: event only</text>
+    <text x="212" y="104" text-anchor="middle">run step "think", stop</text>
+    <text x="427" y="118" text-anchor="middle">save output by step-ID hash</text>
+    <text x="212" y="158" text-anchor="middle">call 2: event + saved steps</text>
+    <text x="212" y="182" text-anchor="middle">"think" returns saved value</text>
+        <text x="212" y="214" text-anchor="middle" fill="var(--mute)">runs "tool-x", returns result</text>
+    <text x="427" y="204" text-anchor="middle">save output</text>
+    <text x="212" y="238" text-anchor="middle" fill="var(--mute)">run paused on waitForEvent</text>
+    <text x="212" y="258" text-anchor="middle">call 3 when event matches</text>
+    <text x="212" y="314" text-anchor="middle" fill="var(--mute)">replays saved steps, continues</text>
+    <text x="212" y="340" text-anchor="middle">final return value</text>
+    <text x="212" y="370" text-anchor="middle" fill="var(--mute)">On a throw: only that step retries.</text>
+    <text x="212" y="386" text-anchor="middle" fill="var(--mute)">On a crash: the next call replays.</text>
+    <text x="330" y="242" fill="var(--mute)">no compute held</text>
+   </g>
+  </svg>
+  <figcaption>Standard orchestration: every call replays the function, skips steps that have saved results, runs one new step and returns its output. In TS SDK v4, "checkpointing" runs consecutive steps in one call. It falls back to this mode for retries and parallel steps.</figcaption>
+ </figure>
+ <p>State lives only in Inngest: the trigger event, every step's output (max 4 MiB each), and a run total capped at 32 MiB. Your process can die at any point. The next call can land on any machine. A function can have at most 1,000 steps and a single step can take up to 2 hours. A run lasts up to 30, 90 or 366 days depending on plan, and that time includes sleeps and waits.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: the platform owns the clock and the state, so your code can stay serverless</h2>
+ <div class="dec"><h3>Push over HTTP: Inngest calls you, you don't poll Inngest</h3><p>Functions are HTTP handlers that Inngest invokes, signing each request. Long-lived pull workers came later, as Connect.</p><p class="why">Why: it runs on Vercel, Lambda or Cloudflare with no worker fleet, and each wait costs nothing. Cost: a step is bounded by the host's request timeout, every step pays a network round trip (which checkpointing was built to reduce), and your endpoint must be reachable or connected.</p></div>
+ <div class="dec"><h3>Step memoization by ID instead of strict deterministic replay</h3><p>Results are keyed by a hash of the step ID plus an occurrence counter for steps in loops. The docs claim "standard language features, with no custom runtime rules."</p><p class="why">Why: code outside steps may change between deploys. You can add, remove or edit steps without version markers. Cost: code outside steps re-runs on every call. Renaming a step ID silently re-runs its side effect. Big rewrites need a new function ID and you have to drain the old one by hand.</p></div>
+ <div class="dec"><h3>Events as the integration bus</h3><p>Triggers, <code>waitForEvent</code> resumption, <code>cancelOn</code>, fan-out and replay all go through one event stream, matched by CEL-style expressions such as <code>async.data.approvalId == event.data.approvalId</code>.</p><p class="why">Why: approvals, webhooks and cross-function signals become one primitive with no direct coupling. Cost: correlation is by expression on payloads, so a malformed or late event can leave a run waiting until timeout. Event payloads are capped at 256 KiB on Free and 3 MiB on paid plans.</p></div>
+ <div class="dec"><h3>Flow control lives inside the queue</h3><p>Concurrency per key, throttling, rate limiting, debounce, priority, batching and singleton are function config, not user code. Each function gets its own queue and keys get virtual queues.</p><p class="why">Why: agents have to cap spend per tenant or per model provider and stop runs from racing on one conversation. Cost: the queue is now the hardest part to operate. Inngest's own posts describe two years of fixes and a migration from Valkey to FoundationDB.</p></div>
+ <div class="dec"><h3>Inference can run inside the platform (<code>step.ai.infer</code>)</h3><p>The model call goes through Inngest's infrastructure while your function is suspended. Supported providers are OpenAI-compatible APIs, Anthropic, Gemini, Grok and Azure OpenAI. <code>step.ai.wrap</code> (TS only) wraps an existing SDK call as a step.</p><p class="why">Why: on serverless you aren't billed for compute while the model is generating, and prompts and tokens appear in traces. Cost: prompts transit a third party, and only the listed adapters are supported.</p></div>
+ <div class="dec"><h3>SSPL server with a delayed Apache grant. Apache SDKs</h3><p>Each server version becomes Apache-2.0 on the third anniversary of its release. The SDKs and AgentKit are Apache-2.0.</p><p class="why">Why: it prevents a cloud provider from reselling the server while leaving self-hosting allowed. Cost: offering vian as a hosted multi-tenant product on top of a self-hosted Inngest server needs legal review under SSPL section 13.</p></div>
+ <div class="dec"><h3>AgentKit is a library above the engine, not inside it</h3><p>AgentKit adds agents, networks, routers, state, tools, MCP and history adapters. It becomes durable when it runs inside an Inngest function.</p><p class="why">Why: the engine stays framework-neutral, and Mastra and others build on it directly. Cost: AgentKit moves slowly. Its last release was 0.13.2 (Nov 2025) and its last commit 29 Apr 2026, while the core engine shipped AI features through 2026.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong at waiting, retrying and throttling; thin on agent semantics</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Any SDK call can go inside <code>step.run</code>. The durable-agents docs use the Anthropic SDK in TS and Python and go-openai in Go. <code>step.ai.infer</code> covers OpenAI-compatible APIs, Anthropic, Gemini, Grok and Azure. AgentKit supports OpenAI, Anthropic, Gemini and OpenAI-compatible models.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A classifier, rules engine or RL policy call is just another step. But each step returns at most 4 MiB, a step can run for at most 2 hours, and the engine has no GPU-aware routing. Heavy inference belongs behind an endpoint that a step calls.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Step outputs are saved outside your process. Only the failed step retries. <code>NonRetriableError</code> stops retries, and failure handlers run compensation. Inngest itself described Cloud's in-memory queue as able to lose state on hard failures, which is why it is moving to FoundationDB (Aug 2026).</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p><code>step.waitForEvent</code> matches on an expression and takes a timeout. It holds no worker or connection, and the wait can last as long as the plan's run length (up to 366 days on Business). The docs say to handle approve, reject and no-response separately.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>step.invoke</code> runs a sub-agent as a durable child function. AgentKit networks route between agents with code, an LLM router, or both. Routing agents cannot have tools.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>AgentKit's <code>createTool</code> and "MCP as tools". In the engine, a tool is just a step. A Dev Server MCP (Oct 2025) and scoped MCP access (Oct 2026) let coding agents inspect runs.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>No built-in memory store. AgentKit history adapters (<code>createThread</code>, <code>get</code>, <code>appendUserMessage</code>, <code>appendResults</code>) persist threads to your own database. Run state is capped at 32 MiB, so long contexts need storage by reference.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-step traces, an AI Overview dashboard for cost, usage and latency (Aug 2026), and Insights SQL over runs, steps and spans (May 2026). Self-hosted metrics are experimental.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Experiments (Jun 2026) compare step variants on live traffic, choosing one variant per run. Scoring (Jun 2026) attaches named quality signals to runs, steps or variants, for example LLM-as-judge scores. There is no offline dataset runner.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>First-class realtime in TS SDK v4 with a <code>useRealtime</code> hook (Mar 2026). AgentKit provides <code>useAgent</code> and <code>useChat</code> (Sep 2025). These carry progress from steps to the UI.</p></div>
+ <div class="cap"><b>Scaling &amp; flow control</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Concurrency per key, throttle, rate limit, debounce, priority, batching and fair multi-tenant queues are the product's core. Concurrent steps by plan: Free 5, Pro 100, Business 500.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>step.sandbox</code> runs isolated microVMs from inside a function. It has been a TS-only public beta since 6 Oct 2026.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a function is a trigger plus a sequence of named steps</h2>
+ <div class="two">
+  <div>
+   <h3>Core abstractions</h3>
+   <ul>
+    <li><b>Event</b>: a named JSON payload. It triggers functions and resumes waits.</li>
+    <li><b>Function</b>: <code>inngest.createFunction(config, handler)</code>. In v4 the triggers go inside config. Config also holds retries, concurrency, throttle, <code>cancelOn</code> and other options.</li>
+    <li><b>Step tools</b>: <code>step.run</code>, <code>step.sleep</code>/<code>sleepUntil</code>, <code>step.waitForEvent</code>, <code>step.invoke</code>, <code>step.sendEvent</code>, <code>step.ai.infer</code>/<code>wrap</code>, <code>step.sandbox</code> (beta).</li>
+    <li><b>Execution modes</b>: standard orchestration (one HTTP call per step) or checkpointing (several steps per call, the TS v4 default).</li>
+    <li><b>AgentKit</b>: <code>createAgent</code>, <code>createNetwork</code>, a router function or <code>createRoutingAgent</code>, <code>createTool</code>, and a <code>history</code> adapter.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Versioning rules</h3>
+   <ul>
+    <li>Completed steps match by ID. Editing a step's code but keeping its ID reuses the saved result.</li>
+    <li>New steps run when reached. Removed steps leave unused results. Reordering may log a warning.</li>
+    <li>Changing an ID runs the step again, side effects included.</li>
+    <li>"You do not need version markers for compatible changes". Incompatible rewrites need a new function ID.</li>
+   </ul>
+  </div>
+ </div>
+ <h3>A durable agent loop with an approval gate (TypeScript, from the durable-agents docs, trimmed)</h3>
+<pre><code>export const supportAgent = inngest.createFunction(
+  { id: "support-agent", triggers: { event: "agent/message.received" } },
+  async ({ event, step }) =&gt; {
+    const messages = [{ role: "user", content: event.data.message }];
+
+    for (let i = 0; i &lt; 10; i++) {
+      // Each model call is a memoized step: never re-billed on replay.
+      const response = await step.run("think", () =&gt;
+        anthropic.messages.create({ model, max_tokens: 4096, messages, tools })
+      );
+      const toolCalls = response.content.filter((b) =&gt; b.type === "tool_use");
+      if (toolCalls.length === 0) return { answer: response.content };
+
+      messages.push({ role: "assistant", content: response.content });
+      const results = [];
+      for (const call of toolCalls) {
+        const output = await step.run(`tool-${call.name}`, () =&gt;
+          executeTool(call.name, call.input)
+        );
+        results.push({ type: "tool_result", tool_use_id: call.id, content: output });
+      }
+      messages.push({ role: "user", content: results });
+    }
+
+    // Pause with no compute held until a matching event, or 24h.
+    const approval = await step.waitForEvent("wait-for-approval", {
+      event: "agent/approval.response",
+      if: "async.data.approvalId == event.data.approvalId",
+      timeout: "24h",
+    });
+    return { approved: approval !== null };
+  }
+);</code></pre>
+ <p class="meta">Steps called "think" inside the loop do not collide. The SDK adds an occurrence counter to the ID. <code>anthropic</code>, <code>model</code>, <code>tools</code> and <code>executeTool</code> are your own code.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Durability with no worker fleet. Functions stay plain HTTP handlers on any serverless host, and waits and sleeps cost no compute.</li>
+  <li>The best built-in flow control of the engines reviewed: keyed concurrency, throttling, debounce, batching, priority and fair per-tenant queues.</li>
+  <li><code>waitForEvent</code> with expression matching and a timeout is a clean approval primitive that survives restarts.</li>
+  <li>Versioning is forgiving. Steps match by ID, so most code changes need no patch markers.</li>
+  <li><code>step.ai.infer</code> suspends the function during inference, so you don't pay serverless compute while the model generates.</li>
+  <li>2026 added AI operations features: AI cost dashboard, Experiments, Scoring, Sessions, realtime and sandboxes.</li>
+  <li>SDKs in four languages (TS, Python, Go, Kotlin) and a local Dev Server with the same UI.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>The server is SSPL. A self-hosted server under a hosted multi-tenant product carries licence risk until each release's three-year Apache conversion.</li>
+  <li>Hard caps: 4 MiB per step, 32 MiB per run, 1,000 steps and 2 hours per step. Long agent transcripts must be stored externally.</li>
+  <li>Billing counts every step as an execution, so chatty agents get expensive. Pro starts at $99/month for 1M executions.</li>
+  <li>Self-hosting is second-class: SQLite single-node by default, no row cleanup, no guaranteed support.</li>
+  <li>Code outside steps re-runs on every call, and renaming a step ID quietly repeats its side effects.</li>
+  <li>AgentKit looks under-maintained (no release since Nov 2025) and is TypeScript only.</li>
+  <li>Cloud durability depends on a queue migration that is still rolling out. In Aug 2026 Inngest said the Valkey queue could lose state on hard node failures.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Serverless AI features in a TS web app</h3><p>A Next.js or Vercel app adds multi-step LLM pipelines without running workers. <code>step.ai.infer</code> keeps the function from being billed during generation.</p></div>
+  <div><h3>Approval-gated agents</h3><p>Support or ops agents that stop for a human. <code>waitForEvent</code> with a 24-hour timeout and approve, reject or expire branches.</p></div>
+  <div><h3>Per-tenant fair agent workloads</h3><p>A SaaS product where each customer's agent runs share capacity fairly and model spend is capped by a concurrency key.</p></div>
+  <div><h3>Event-driven back-office automation</h3><p>Webhooks fan out into functions, with debounce, batching and <code>cancelOn</code> when a newer event supersedes a run.</p></div>
+  <div><h3>A/B testing prompts or models in production</h3><p>Experiments plus Scoring compare step variants on live traffic and attach judge scores to each run.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> TypeScript or serverless teams who want managed durability, flow control and HITL with little operations work. &nbsp; <span class="nofit">Poor fit:</span> a self-hosted, multi-tenant product that embeds the engine; GPU-bound or large-payload model pipelines; teams that need the engine inside their own process.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Approvals as durable waits: a named wait with an expression or correlation key, a timeout, and explicit approved, rejected and expired outcomes. This fixes mononest's approvals that died on restart, and the run process need not exist while waiting.</li>
+  <li><span class="tag">Adopt</span> Memoize steps by a stable step ID plus an occurrence counter, not by position. That makes vian's journal tolerant of additive code changes without patch APIs. Pair it with a check that warns when an ID changes on a step with side effects.</li>
+  <li><span class="tag">Adopt</span> Flow control as declarative step and run attributes (concurrency key per tenant, per model provider and per session; throttle; debounce; priority). Inngest shows these matter more for agents than raw throughput.</li>
+  <li><span class="tag">Adopt</span> A model-call step type that suspends the run during inference, as <code>step.ai.infer</code> does. In vian it should be generic over any "model" (LLM, classifier, decision model), so the model interface is not shaped only for chat prompts.</li>
+  <li><span class="tag">Avoid</span> Hard-coding one hosted control plane. That would repeat mononest's single-vendor flaw at the durability layer. If vian targets Inngest, keep it behind vian's own durable-context interface.</li>
+  <li><span class="tag">Avoid</span> Putting large prompts and transcripts in step outputs. Inngest's 4 MiB and 32 MiB caps show why vian's journal should store blobs by reference (hash plus object store).</li>
+  <li><span class="tag">Consider</span> Inngest as one optional adapter for TypeScript or serverless users, after checking the SSPL terms for any hosted vian offering. Use AgentKit only as a reference for router design (code router, LLM router, hybrid), not as a dependency.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/inngest/inngest">inngest/inngest README and LICENSE.md</a> (stars, licence and release via GitHub API, 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/learn/how-functions-are-executed">How Inngest functions are executed</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/setup/checkpointing">Checkpointing</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/learn/versioning">Versioning</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/learn/durable-agents">Durable agents</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/usage-limits/inngest">Usage limits</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/self-hosting">Self-hosting</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/docs/features/inngest-functions/steps-workflows/step-ai-orchestration">step.ai orchestration</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.inngest.com/changelog">Inngest changelog</a> (2025–2026 entries)</li>
+  <li><a href="https://www.inngest.com/blog/building-the-inngest-queue-pt-i-fairness-multi-tenancy">Building the Inngest queue, part I: fairness and multi-tenancy</a> (22 Jan 2024)</li>
+  <li><a href="https://www.inngest.com/blog/redis-stateful-caching">How we cut Redis read operations by 67% with a stateful caching proxy</a> (10 Mar 2026)</li>
+  <li><a href="https://www.inngest.com/blog/migration-to-foundationdb-part-1">Migration to FoundationDB, part 1</a> (24 Aug 2026)</li>
+  <li><a href="https://agentkit.inngest.com/overview">AgentKit overview</a>, <a href="https://agentkit.inngest.com/concepts/routers">routers</a> and <a href="https://agentkit.inngest.com/concepts/history">history</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/inngest/agent-kit">inngest/agent-kit</a> (last commit 29 Apr 2026; release 0.13.2, 13 Nov 2025)</li>
+  <li><a href="https://www.inngest.com/pricing">Inngest pricing</a> (accessed Dec 2026)</li>
+  <li><a href="https://inngest.com/blog/announcing-inngest-series-a">Inngest Series A announcement</a> (Sep 2025)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

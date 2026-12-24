@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon Bedrock AgentCore dissected</title>
+<meta name="claude:search" content="An architecture teardown of Amazon Bedrock AgentCore, the AWS platform for hosting and operating agents. It covers Runtime microVM sessions, the managed Harness loop, Memory, Gateway, Identity, Policy, Observability and Evaluations. It includes pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Amazon Bedrock AgentCore</h1>
+   <p class="lede">A managed AWS platform for hosting and operating agents. Runtime gives each session its own microVM, Harness runs a Strands-based agent loop from configuration, and separate services cover memory, tool access, identity, policy, observability and evaluation.</p>
+   <p class="verdict">AgentCore is infrastructure around an agent, not an agent framework. It isolates and scales sessions well, but compute is ephemeral (15-minute idle timeout, 8-hour cap on microVMs). Durable state lives in separate services you must wire up, and nothing replays a half-finished step.</p>
+   <div class="facts">
+    <div><b>7.68M</b><span>PyPI downloads/month, <code>bedrock-agentcore</code> SDK (Dec 2026)</span></div>
+    <div><b>GA 13 Oct 2025</b><span>Preview 16 Jul 2025; Harness GA 17 Jun 2026</span></div>
+    <div><b>8 h / 15 min</b><span>microVM session max lifetime / default idle timeout</span></div>
+    <div><b>AWS</b><span>Maker; managed service, consumption pricing</span></div>
+    <div><b>Apache-2.0</b><span>SDKs (Python v1.30.0, 1 Dec 2026); service is proprietary</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 680 440" role="img" aria-label="AgentCore architecture: a client request passes inbound auth, reaches a Runtime endpoint pinned to a version, and is routed by session id to a dedicated microVM running your agent or the managed Harness loop. The session calls Gateway (with Policy) for MCP tools, Memory for events and recall, the Identity vault for tokens, and Browser or Code Interpreter; telemetry flows to Observability and on to Evaluations.">
+    <defs>
+     <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="12" y="180" width="92" height="70" rx="6"/>
+     <rect x="122" y="185" width="86" height="60" rx="6" stroke="#ff4f00" stroke-width="2"/>
+     <rect x="228" y="30" width="204" height="320" rx="10"/>
+     <rect x="243" y="62" width="174" height="28" rx="5" stroke="#ff4f00" stroke-width="2"/>
+     <rect x="243" y="110" width="174" height="104" rx="6" stroke="#ff4f00" stroke-width="2"/>
+     <rect x="243" y="226" width="174" height="52" rx="6" stroke-dasharray="5 4"/>
+     <rect x="530" y="24" width="135" height="86" rx="6" stroke="#ff4f00" stroke-width="2"/>
+     <path d="M530 84H665" stroke-dasharray="3 3"/>
+     <rect x="530" y="124" width="135" height="62" rx="6"/>
+     <rect x="530" y="200" width="135" height="52" rx="6"/>
+     <rect x="530" y="266" width="135" height="50" rx="6"/>
+     <rect x="228" y="380" width="204" height="50" rx="6"/>
+     <rect x="530" y="380" width="135" height="50" rx="6"/>
+    </g>
+    <g fill="none" stroke-width="1.5">
+     <path d="M104 215H118" stroke="#ff4f00" stroke-width="2" marker-end="url(#ab)"/>
+     <path d="M208 215C222 215 224 76 239 76" stroke="#ff4f00" stroke-width="2" marker-end="url(#ab)"/>
+     <path d="M330 90V106" stroke="#ff4f00" stroke-width="2" marker-end="url(#ab)"/>
+     <path d="M417 124H470V60H526" stroke="#ff4f00" stroke-width="2" marker-end="url(#ab)"/>
+     <path d="M417 155H526" stroke="currentColor" marker-end="url(#aa)"/>
+     <path d="M432 226H526" stroke="currentColor" marker-end="url(#aa)"/>
+     <path d="M432 291H526" stroke="currentColor" marker-end="url(#aa)"/>
+     <path d="M330 350V376" stroke="currentColor" marker-end="url(#aa)"/>
+     <path d="M432 405H526" stroke="currentColor" marker-end="url(#aa)"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+     <text x="58" y="202" text-anchor="middle" font-weight="600">Client</text>
+     <text x="58" y="218" text-anchor="middle" font-size="11">Invoke API</text>
+     <text x="58" y="234" text-anchor="middle" font-size="11">+ session id</text>
+     <text x="165" y="207" text-anchor="middle" font-weight="600">Inbound</text>
+     <text x="165" y="223" text-anchor="middle" font-size="11">IAM SigV4</text>
+     <text x="165" y="237" text-anchor="middle" font-size="11">or OAuth JWT</text>
+     <text x="330" y="50" text-anchor="middle" font-weight="600">AgentCore Runtime</text>
+     <text x="330" y="81" text-anchor="middle" font-size="11">endpoint → immutable version</text>
+     <text x="336" y="103" font-size="10.5" fill="#ff4f00">by session id</text>
+     <text x="330" y="130" text-anchor="middle" font-weight="600">microVM · session A</text>
+     <text x="330" y="148" text-anchor="middle" font-size="11">your code, any framework,</text>
+     <text x="330" y="162" text-anchor="middle" font-size="11">or managed Harness loop</text>
+     <text x="330" y="180" text-anchor="middle" font-size="11">/invocations · /ping · /ws</text>
+     <text x="330" y="200" text-anchor="middle" font-size="11">session storage mount</text>
+     <text x="330" y="247" text-anchor="middle" font-weight="600">microVM · session B</text>
+     <text x="330" y="265" text-anchor="middle" font-size="11">own CPU, memory, disk</text>
+     <text x="330" y="304" text-anchor="middle" font-size="11">idle 15 min or 8 h max →</text>
+     <text x="330" y="320" text-anchor="middle" font-size="11">VM destroyed, memory wiped</text>
+     <text x="474" y="54" font-size="11" fill="#ff4f00">MCP</text>
+     <text x="597" y="44" text-anchor="middle" font-weight="600">Gateway</text>
+     <text x="597" y="60" text-anchor="middle" font-size="11">MCP over Lambda,</text>
+     <text x="597" y="74" text-anchor="middle" font-size="11">OpenAPI, Smithy, MCP</text>
+     <text x="597" y="101" text-anchor="middle" font-size="10.5">Policy: Cedar on each call</text>
+     <text x="474" y="149" font-size="11">events</text>
+     <text x="597" y="146" text-anchor="middle" font-weight="600">Memory</text>
+     <text x="597" y="162" text-anchor="middle" font-size="11">short-term events →</text>
+     <text x="597" y="176" text-anchor="middle" font-size="11">long-term records</text>
+     <text x="474" y="220" font-size="11">tokens</text>
+     <text x="597" y="221" text-anchor="middle" font-weight="600">Identity vault</text>
+     <text x="597" y="238" text-anchor="middle" font-size="11">outbound OAuth, keys</text>
+     <text x="474" y="285" font-size="11">sandboxes</text>
+     <text x="597" y="287" text-anchor="middle" font-weight="600">Browser +</text>
+     <text x="597" y="304" text-anchor="middle" font-size="11">Code Interpreter</text>
+     <text x="338" y="370" font-size="11">OTel spans, logs</text>
+     <text x="330" y="401" text-anchor="middle" font-weight="600">Observability</text>
+     <text x="330" y="418" text-anchor="middle" font-size="11">OTel → CloudWatch</text>
+     <text x="474" y="399" font-size="11">traces</text>
+     <text x="597" y="401" text-anchor="middle" font-weight="600">Evaluations</text>
+     <text x="597" y="418" text-anchor="middle" font-size="11">+ Optimization A/B</text>
+     <text x="12" y="300" font-size="11" opacity=".75">Control plane:</text>
+     <text x="12" y="315" font-size="11" opacity=".75">CreateAgentRuntime,</text>
+     <text x="12" y="330" font-size="11" opacity=".75">CreateHarness →</text>
+     <text x="12" y="345" font-size="11" opacity=".75">versions, endpoints</text>
+    </g>
+   </svg>
+   <figcaption>The key path is client, auth, endpoint, one microVM per session, then Gateway for tools. Every other service is a separate API that the session calls. The microVM keeps no state after it ends.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: per-session microVMs, with state and governance in separate services</h2>
+ <p>AgentCore is a set of modular services &ldquo;that you can use together or independently&rdquo;. They group into three layers:</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>Service</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td>Compute</td><td>Runtime</td><td>Serverless hosting of an agent or tool container. Each session gets a dedicated microVM with isolated CPU, memory and filesystem. Protocols: HTTP, MCP, A2A and AG-UI. An &ldquo;Instances&rdquo; compute type (Sep 2026) runs on EC2 capacity providers for up to 14 days.</td></tr>
+   <tr><td>Compute</td><td>Harness</td><td>A managed agent loop &ldquo;powered by Strands Agents&rdquo;. You declare model, prompt, tools, skills, memory and limits; it runs inside Runtime. Exportable to Strands code.</td></tr>
+   <tr><td>Compute</td><td>Browser, Code Interpreter</td><td>Managed sandboxes for web automation (Playwright, Browser Use) and code execution (Python, JavaScript, TypeScript).</td></tr>
+   <tr><td>State</td><td>Memory</td><td>Short-term memory as immutable events keyed by <code>actorId</code> and <code>sessionId</code>. Strategies (semantic, summary, user preference, episodic, or your own) extract long-term records into namespaces.</td></tr>
+   <tr><td>State</td><td>Filesystems</td><td>Session storage (preview; survives stop/resume, 14-day idle expiry, reset on version update), EFS and S3 Files access points, S3 bucket mounts.</td></tr>
+   <tr><td>Access</td><td>Gateway</td><td>One endpoint that turns Lambda, OpenAPI and Smithy targets into MCP tools, fronts MCP servers and A2A agents, routes model inference across providers, and offers semantic tool search.</td></tr>
+   <tr><td>Access</td><td>Identity</td><td>Inbound auth (IAM SigV4 or OAuth/OIDC) and an outbound token vault for OAuth and API keys, in user-delegated or autonomous mode.</td></tr>
+   <tr><td>Governance</td><td>Policy</td><td>Deterministic rules in natural language or Dogwood (Cedar-compatible), enforced at Gateway on every tool call. Can also run Bedrock Guardrails checks.</td></tr>
+   <tr><td>Operate</td><td>Observability, Evaluations, Optimization, Registry</td><td>OTel-compatible tracing into CloudWatch; evaluators over sessions, traces and spans; AI-generated prompt and tool-description changes with A/B tests; a catalog of agents, MCP servers and skills.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one request flows</h3>
+ <ol>
+  <li>The client calls <code>InvokeAgentRuntime</code> (or <code>InvokeHarness</code>) with an agent ARN, a <code>runtimeSessionId</code> of at least 33 characters, and a payload.</li>
+  <li>Inbound auth checks SigV4 or a bearer token. The endpoint (for example <code>DEFAULT</code>) resolves to an immutable runtime version.</li>
+  <li>If the session id has a live microVM, the request goes there; otherwise a new microVM starts. On platform V2 (default for new runtimes since Dec 2026) it restores a prepared snapshot, so cold start does not grow with image size.</li>
+  <li>Your container serves <code>POST /invocations</code> on port 8080 and returns JSON or an SSE stream; <code>/ws</code> serves WebSocket on the same port. <code>GET /ping</code> reports <code>Healthy</code> or <code>HealthyBusy</code>; busy keeps the session alive for background work.</li>
+  <li>Inside, your code (or the Harness loop) calls models, Gateway tools, Memory and the Identity vault. Each is a separate authenticated AWS call.</li>
+  <li>Telemetry goes to CloudWatch through OpenTelemetry. Evaluations can score the resulting traces.</li>
+ </ol>
+
+ <div class="two">
+ <div>
+ <figure>
+  <svg viewBox="0 0 640 270" role="img" aria-label="Runtime session state machine: first invoke starts a microVM in Active; finished requests move it to Idle and the next invoke returns it to Active; 15 minutes idle, 8 hours lifetime or an unhealthy check terminate it; invoking the same session id again starts a fresh microVM that sees only externally persisted state.">
+   <defs>
+    <marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="10" y="90" width="100" height="50" rx="25"/>
+    <rect x="170" y="30" width="120" height="50" rx="25" stroke="#ff4f00" stroke-width="2"/>
+    <rect x="170" y="150" width="120" height="50" rx="25"/>
+    <rect x="370" y="90" width="120" height="50" rx="25"/>
+    <rect x="520" y="90" width="110" height="50" rx="25"/>
+    <rect x="10" y="222" width="620" height="38" rx="6" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="none" stroke-width="1.5">
+    <path d="M110 108C140 108 140 55 166 55" stroke="#ff4f00" stroke-width="2" marker-end="url(#ad)"/>
+    <path d="M205 80V146" stroke="currentColor" marker-end="url(#ac)"/>
+    <path d="M255 150V84" stroke="currentColor" marker-end="url(#ac)"/>
+    <path d="M290 55C330 55 340 105 366 105" stroke="currentColor" marker-end="url(#ac)"/>
+    <path d="M290 175C330 175 340 125 366 125" stroke="currentColor" marker-end="url(#ac)"/>
+    <path d="M490 115H516" stroke="#ff4f00" stroke-width="2" marker-end="url(#ad)"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+    <text x="60" y="119" text-anchor="middle">no microVM</text>
+    <text x="230" y="60" text-anchor="middle" font-weight="600">Active</text>
+    <text x="230" y="180" text-anchor="middle" font-weight="600">Idle</text>
+    <text x="430" y="120" text-anchor="middle" font-weight="600">Terminated</text>
+    <text x="575" y="112" text-anchor="middle" font-size="11">fresh microVM,</text>
+    <text x="575" y="126" text-anchor="middle" font-size="11">same session id</text>
+    <text x="22" y="70" font-size="11" fill="#ff4f00">first invoke</text>
+    <text x="199" y="118" text-anchor="end" font-size="11">done</text>
+    <text x="261" y="118" font-size="11">invoke</text>
+    <text x="318" y="44" font-size="11">8 h max</text>
+    <text x="310" y="198" font-size="11">15 min idle</text>
+    <text x="380" y="160" font-size="11">or unhealthy</text>
+    <text x="503" y="160" text-anchor="middle" font-size="11">re-invoke</text>
+    <text x="20" y="246" font-size="11">Survives termination: session storage (14-day idle expiry, reset on new version), EFS / S3 Files, Memory.</text>
+   </g>
+  </svg>
+  <figcaption>A session id outlives its microVM. Anything in process memory is lost at termination; only externally persisted data carries over.</figcaption>
+ </figure>
+ </div>
+ <div>
+ <h3>Where state lives</h3>
+ <p>Not in the runtime. The docs say session state &ldquo;is ephemeral and should not be used for long-term durability (use AgentCore Memory for context durability)&rdquo;. After termination &ldquo;the entire microVM is terminated and memory is sanitized&rdquo;. Each microVM keeps running the code version it started with until it ends.</p>
+ <p>Harness sessions are &ldquo;stateful by default&rdquo;: conversation, memories and files persist across microVM replacement through session storage and Memory. In plain Runtime you choose: Memory events for conversation, session storage or EFS/S3 for files, or a framework session manager (for example Strands with S3). <code>maxLifetime</code> for Runtime is 60 to 28,800 seconds on microVMs and up to 1,209,600 seconds (14 days) on Instances.</p>
+ </div>
+ </div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: isolate every session, keep the platform ignorant of agent logic</h2>
+ <div class="dec"><h3>One microVM per session</h3><p>Every <code>runtimeSessionId</code> gets its own microVM with isolated CPU, memory and filesystem, destroyed and sanitized at the end. V2 adds session pinning to the calling user.</p><p class="why">Why: agents run non-deterministic, model-written code and shell commands; VM-level isolation stops cross-session leaks. Cost: per-session cold starts and resources, and a hard lifetime that pushes all durable state out of the process.</p></div>
+ <div class="dec"><h3>A thin HTTP contract instead of a framework</h3><p>Runtime asks only for <code>/invocations</code>, <code>/ping</code> and optional <code>/ws</code> on port 8080 (or MCP, A2A, AG-UI contracts). Any framework or none works.</p><p class="why">Why: meet teams on LangGraph, CrewAI, ADK, OpenAI Agents SDK or Strands. Cost: the platform cannot see agent steps, so it cannot checkpoint or replay them; recovery is the framework&rsquo;s job.</p></div>
+ <div class="dec"><h3>Ephemeral compute, durable state as separate services</h3><p>Conversation goes to Memory, files to session storage or EFS/S3, credentials to the Identity vault.</p><p class="why">Why: compute can be reclaimed and scaled freely. Cost: you wire several services together, and session storage resets when you deploy a new version.</p></div>
+ <div class="dec"><h3>Composable services, each with its own API</h3><p>Memory, Gateway, Identity and Observability work with agents hosted anywhere, not only on Runtime.</p><p class="why">Why: incremental adoption and use from other frameworks. Cost: many control-plane resources, IAM roles and SDK calls; the integrated experience mostly exists in Harness.</p></div>
+ <div class="dec"><h3>A managed loop as configuration (Harness)</h3><p>Harness turns model, prompt, tools, skills and limits into config fields; model switches mid-session keep context. It runs Strands inside Runtime and can be exported to Strands code.</p><p class="why">Why: most agents are the same tool loop, so remove the code. Cost: no framework choice, no graph or workflow patterns, no bidirectional streaming, and managed defaults that &ldquo;can evolve&rdquo; unless you pin them.</p></div>
+ <div class="dec"><h3>Governance enforced outside the agent</h3><p>Policy evaluates Cedar-compatible rules at Gateway on every tool call; Identity holds outbound credentials so agent code never sees them.</p><p class="why">Why: deterministic control that a prompt injection cannot talk around. Cost: it covers only traffic that goes through Gateway; tools called directly from agent code are outside it.</p></div>
+ <div class="dec"><h3>Immutable versions and endpoints, snapshot-based start (V2)</h3><p>Each config change makes a new version; endpoints point at versions for rollout and rollback. V2 prepares and snapshots the environment, and new sessions restore it.</p><p class="why">Why: consistent cold starts, safe rollouts, images up to 10 GB. Cost: create and update take minutes, code must be snapshot-safe, and long sessions keep running old code.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent isolation and tooling, limited orchestration and durability</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Runtime hosts any model call your code makes. Harness supports Bedrock, OpenAI, Gemini and LiteLLM or OpenAI-compatible endpoints, with mid-session switching. Gateway can route inference across providers with fallback. The default Harness model is Claude on Bedrock.</p></div>
+ <div class="cap"><b>Cloud portability</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Runs only on AWS. The SDKs are open source, but Runtime, Memory, Gateway, Policy and Evaluations are proprietary AWS APIs.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Runtime can host any container, including classifiers (V2 warmup hooks load models before sessions start; GPU on Instances). Nothing in the platform treats a decision model as a first-class step; Harness is an LLM loop.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Session ids survive microVM loss; session storage, EFS/S3 and Memory persist data. No step journal or replay, an 8-hour cap on microVMs, and session storage wiped on version update. Instances extend sessions to 14 days with EBS volumes.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Harness lifecycle hooks: a Lambda can allow or deny before an invocation or tool call (timeout up to 900 s), and inline-function tools hand a pending call back to the client, which can act as an approval step. No built-in approval inbox; in Runtime it is your framework&rsquo;s job.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Hosts A2A servers, fronts A2A agents through Gateway, catalogs agents in Registry, and shares Memory across agents. No orchestration primitives of its own; Harness has no graph or workflow mode.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Gateway converts Lambda, OpenAPI and Smithy into MCP tools, proxies MCP servers, adds semantic tool search, credential injection and rate limits. Runtime hosts MCP servers. Managed Browser, Code Interpreter and Web Search.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Short-term events plus long-term extraction with built-in, override or self-managed strategies, namespaces, TTLs and per-actor scoping. Harness adds context truncation and offloading of large tool results.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OTel-compatible traces, logs and metrics into CloudWatch, with any OTel backend possible. Harness traces every action automatically; Runtime needs instrumentation in your code.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Evaluations score sessions, traces and spans (Strands, LangGraph, and since Jul 2026 more frameworks); Optimization proposes prompt and tool-description changes and A/B tests them through Gateway.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>SSE from <code>/invocations</code>, WebSocket on <code>/ws</code>, AG-UI, and a typed Harness event stream (content deltas, hook events, stop reasons).</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Per-session microVMs, memory sanitized at termination, VPC mode, session pinning to the calling user on V2.</p></div>
+ <div class="cap"><b>Identity &amp; policy</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Inbound IAM/OAuth, outbound token vault, Cedar-compatible Policy at Gateway, guardrail checks on tool inputs and streamed responses.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: an entrypoint decorator in the container, session ids at the edge</h2>
+ <p>Control-plane resources: <code>AgentRuntime</code> (versions, endpoints, <code>lifecycleConfiguration</code>, <code>filesystemConfigurations</code>), <code>Harness</code> (model, tools, hooks, environment), <code>Memory</code> (strategies), <code>Gateway</code> (targets, rules), credential providers and policies. Data-plane calls: <code>InvokeAgentRuntime</code>, <code>InvokeHarness</code>, <code>InvokeAgentRuntimeCommand</code>, Memory <code>CreateEvent</code> and retrieval. In the container, the Python SDK&rsquo;s <code>BedrockAgentCoreApp</code> implements the HTTP contract.</p>
+<pre><code># agent.py: runs inside the microVM (from the bedrock-agentcore SDK README)
+from bedrock_agentcore import BedrockAgentCoreApp
+from strands import Agent
+
+app = BedrockAgentCoreApp()
+
+@app.entrypoint
+async def handler(request):
+    prompt = request.get("prompt")
+    if not isinstance(prompt, str):
+        raise ValueError("prompt must be a string")
+    agent = Agent()
+    async for event in agent.stream_async(prompt):
+        yield event          # streamed to the caller as SSE
+
+app.run()                    # serves /invocations and /ping on :8080
+
+# caller.py: same session id reuses the same microVM until it ends
+import boto3, json, uuid
+client = boto3.client("bedrock-agentcore", region_name="us-west-2")
+session_id = str(uuid.uuid4())
+resp = client.invoke_agent_runtime(
+    agentRuntimeArn="arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/my-agent",
+    runtimeSessionId=session_id,
+    payload=json.dumps({"prompt": "Hello"}).encode(),
+)</code></pre>
+ <p class="meta">Code adapted from the AgentCore Python SDK README and the Runtime lifecycle-settings guide (Dec 2026). Deployment is usually <code>agentcore create</code> then <code>agentcore deploy</code> with the AgentCore CLI, which generates CDK.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Strong isolation by default: a microVM per session, wiped at the end.</li>
+  <li>Framework-neutral hosting with a small, documented contract, plus MCP, A2A and AG-UI.</li>
+  <li>Gateway is a capable tool layer: MCP conversion, semantic tool search, credential injection, rate limits and Policy in one place.</li>
+  <li>Identity and Policy sit outside agent code, so a manipulated model cannot bypass them.</li>
+  <li>Versioned runtimes and endpoints give real rollout and rollback.</li>
+  <li>Harness removes loop code for standard tool agents, with no separate charge.</li>
+  <li>Memory offers managed long-term extraction with pluggable strategies.</li>
+  <li>Evaluations and Optimization close the loop from traces to tested prompt changes.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>AWS only; every service is a proprietary API.</li>
+  <li>Compute is ephemeral: 15-minute idle default and an 8-hour cap on microVMs; anything in RAM is lost.</li>
+  <li>No step-level durability: a crash or timeout mid-step leaves recovery to your framework.</li>
+  <li>Session storage is in preview, expires after 14 idle days and resets on each new version.</li>
+  <li>Human approval is not a first-class platform feature; Harness hooks are allow/deny Lambdas.</li>
+  <li>Many moving parts (runtimes, endpoints, memories, gateways, roles), with fast monthly changes.</li>
+  <li>Harness trades flexibility for config: no graphs, no framework choice, shifting managed defaults.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Multi-tenant agent products</h3><p>Per-user session isolation, inbound OAuth and session pinning suit agents that run code on behalf of many customers.</p></div>
+  <div><h3>Internal agent platforms</h3><p>Gateway, Registry, Policy and Identity give a governed paved road for many teams on AWS.</p></div>
+  <div><h3>Coding and data-analysis agents</h3><p>Harness gives a shell, filesystem, Code Interpreter and persistent mounts without writing the loop.</p></div>
+  <div><h3>Exposing enterprise APIs as MCP</h3><p>Gateway converts Lambda and OpenAPI into MCP tools with auth, usable from agents hosted anywhere.</p></div>
+  <div><h3>Hosting an existing framework</h3><p>Wrap a LangGraph or Strands agent in the entrypoint and get scaling and isolation.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> AWS shops that need isolation, identity and governance for session-scoped agents. &nbsp; <span class="nofit">Poor fit:</span> multi-cloud or on-prem harnesses, multi-day workflows that must survive crashes step by step, or teams wanting orchestration semantics from the platform.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Separate the session id from the worker. A session should outlive any process or VM, and state should live in stores keyed by session id. This directly answers mononest&rsquo;s in-memory state flaw.</li>
+  <li><span class="tag">Adopt</span> Enforce tool policy at a gateway boundary, outside the model loop, with a deterministic rule language (Cedar-style), and keep credentials in a vault the agent cannot read.</li>
+  <li><span class="tag">Adopt</span> Immutable versions plus endpoints, and record which code version each run started on, so resumed runs can be routed to compatible code.</li>
+  <li><span class="tag">Adopt</span> A <code>Healthy</code> / <code>HealthyBusy</code> style liveness signal so a host knows when background work is still running.</li>
+  <li><span class="tag">Avoid</span> Relying on platform session storage for durability: AgentCore resets it on version update and expires it after 14 idle days. vian needs its own versioned checkpoint store.</li>
+  <li><span class="tag">Avoid</span> Binding vian to one cloud&rsquo;s runtime, which repeats mononest&rsquo;s single-vendor flaw. Treat AgentCore Runtime as one optional deployment target.</li>
+  <li><span class="tag">Consider</span> An AgentCore deployment adapter (implement <code>/invocations</code>, <code>/ping</code>, <code>/ws</code>) and a Gateway/MCP tool adapter, so AWS users get isolation and governance without vian depending on them.</li>
+  <li><span class="tag">Consider</span> A trace schema compatible with OpenTelemetry GenAI spans, so AgentCore Evaluations and other OTel tools can score vian runs.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html">What is Amazon Bedrock AgentCore?</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-how-it-works.html">How AgentCore Runtime works: sessions, versions, platform V2</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html">HTTP protocol contract</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-lifecycle-settings.html">Lifecycle settings</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-filesystem-configurations.html">File system configurations</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness.html">AgentCore harness</a>, <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-vs-runtime.html">harness vs. Runtime</a>, <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-get-started.html">get started</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-lifecycle-hooks.html">Harness lifecycle hooks</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-environment.html">Harness environment and filesystem</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-terminology.html">Memory terminology</a> and <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-strategies.html">memory strategies</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html">AgentCore Gateway</a> (read Dec 2026)</li>
+  <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/release-notes.html">AgentCore release notes</a> (through Dec 2026)</li>
+  <li><a href="https://aws.amazon.com/about-aws/whats-new/2025/07/amazon-bedrock-agentcore-preview">AgentCore preview announcement</a> (16 Jul 2025)</li>
+  <li><a href="https://aws.amazon.com/about-aws/whats-new/2025/10/amazon-bedrock-agentcore-available">AgentCore generally available</a> (13 Oct 2025)</li>
+  <li><a href="https://aws.amazon.com/about-aws/whats-new/2026/06/amazon-bedrock-agentcore-harness-generally-available">AgentCore harness generally available</a> (17 Jun 2026)</li>
+  <li><a href="https://github.com/aws/bedrock-agentcore-sdk-python">aws/bedrock-agentcore-sdk-python README</a> (v1.30.0, 1 Dec 2026; 789 stars)</li>
+  <li><a href="https://pypistats.org/packages/bedrock-agentcore">PyPI stats for bedrock-agentcore</a> (7.68M last month, read 21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

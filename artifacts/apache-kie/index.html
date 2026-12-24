@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apache KIE (Drools DMN) dissected</title>
+<meta name="claude:search" content="An architecture teardown of Apache KIE, the Apache home of the Drools rule and DMN 1.6 decision engine, jBPM and Kogito, seen as a deterministic decision tool that LLM agents call. Covers the DMN runtime and generated REST services, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Apache KIE (Drools DMN)</h1>
+   <p class="lede">Apache KIE is the Apache Software Foundation home of Drools, jBPM, OptaPlanner and Kogito. Its Drools decision engine executes OMG DMN 1.6 decision models, DRL rules and PMML models, and Kogito turns them into REST microservices with generated schemas. That makes it a common engine for an LLM agent to call as a deterministic decision tool.</p>
+   <p class="verdict">KIE is not an agent framework. It is a mature, standards-conformant decision engine. In the agent pattern, the LLM collects the inputs and the DMN engine makes the decision, so the result is typed, versioned and auditable.</p>
+   <div class="facts">
+    <div><b>6.35k</b><span>GitHub stars, apache/incubator-kie (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Java</b><span>Language; runs on Quarkus or Spring Boot</span></div>
+    <div><b>ASF (incubating)</b><span>Maker; donated by Red Hat, Jan 2023</span></div>
+    <div><b>10.2.0</b><span>Latest release (Apr 2026); 10.3.0 changelog in progress</span></div>
+    <div><b>3388 / 3407</b><span>DMN TCK tests passed (10.2.0, submitted 27 Apr 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 400" role="img" aria-label="An LLM agent calls a Kogito decision service over generated REST. The DMN model is compiled at build time into a REST resource, a JSON Schema and a DMN runtime, and the runtime returns a typed DMNResult with messages.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="160" height="56" rx="6"/>
+     <rect x="240" y="20" width="200" height="56" rx="6"/>
+     <rect x="20" y="168" width="130" height="72" rx="6"/>
+     <rect x="220" y="110" width="240" height="250" rx="8" stroke-dasharray="5 4"/>
+     <rect x="240" y="140" width="200" height="50" rx="6"/>
+     <rect x="240" y="216" width="200" height="50" rx="6"/>
+     <rect x="240" y="292" width="200" height="50" rx="6"/>
+     <rect x="490" y="140" width="130" height="50" rx="6"/>
+     <rect x="490" y="216" width="130" height="50" rx="6"/>
+     <rect x="490" y="292" width="130" height="50" rx="6"/>
+     <path d="M240 48 H186"/><path d="M186 48 l8 -5 M186 48 l8 5"/>
+     <path d="M85 76 V162"/><path d="M85 162 l-5 -8 M85 162 l5 -8"/>
+     <path d="M340 76 V104"/><path d="M340 104 l-5 -8 M340 104 l5 -8"/>
+     <path d="M340 190 V210"/><path d="M340 210 l-5 -8 M340 210 l5 -8"/>
+     <path d="M340 266 V286"/><path d="M340 286 l-5 -8 M340 286 l5 -8"/>
+     <path d="M440 241 H484"/><path d="M484 241 l-8 -5 M484 241 l-8 5"/>
+     <path d="M490 165 H446"/><path d="M446 165 l8 -5 M446 165 l8 5"/>
+     <path d="M440 317 H484"/><path d="M484 317 l-8 -5 M484 317 l-8 5"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+     <path d="M150 176 H234"/><path d="M234 176 l-8 -5 M234 176 l-8 5"/>
+     <path d="M240 228 H156"/><path d="M156 228 l8 -5 M156 228 l8 5"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="100" y="44" text-anchor="middle" font-weight="600">JSON Schema / OpenAPI</text>
+     <text x="100" y="62" text-anchor="middle">per model, generated</text>
+     <text x="340" y="44" text-anchor="middle" font-weight="600">DMN 1.6 model (.dmn)</text>
+     <text x="340" y="62" text-anchor="middle">decisions, tables, FEEL</text>
+     <text x="213" y="40" text-anchor="middle">types</text>
+     <text x="93" y="124">becomes the</text>
+     <text x="93" y="139">tool schema</text>
+     <text x="85" y="196" text-anchor="middle" font-weight="600">LLM agent</text>
+     <text x="85" y="214" text-anchor="middle">gathers inputs,</text>
+     <text x="85" y="230" text-anchor="middle">never decides</text>
+     <text x="348" y="96">build-time codegen</text>
+     <text x="330" y="128" text-anchor="middle">Kogito decision service</text>
+     <text x="340" y="162" text-anchor="middle" font-weight="600">REST resource</text>
+     <text x="340" y="180" text-anchor="middle">POST /{model}[/dmnresult]</text>
+     <text x="340" y="238" text-anchor="middle" font-weight="600">DMNRuntime</text>
+     <text x="340" y="256" text-anchor="middle">evaluateAll / ByName</text>
+     <text x="340" y="314" text-anchor="middle" font-weight="600">FEEL engine</text>
+     <text x="340" y="332" text-anchor="middle">compiled or interpreted</text>
+     <text x="185" y="168" text-anchor="middle">JSON inputs</text>
+     <text x="185" y="248" text-anchor="middle">DMNResult</text>
+     <text x="185" y="262" text-anchor="middle">+ messages</text>
+     <text x="555" y="162" text-anchor="middle" font-weight="600">BPMN process</text>
+     <text x="555" y="180" text-anchor="middle">chains decisions</text>
+     <text x="555" y="238" text-anchor="middle" font-weight="600">PMML / DRL</text>
+     <text x="555" y="256" text-anchor="middle">ML model, rules</text>
+     <text x="555" y="314" text-anchor="middle" font-weight="600">Events, metrics</text>
+     <text x="555" y="332" text-anchor="middle">audit per version</text>
+     <text x="320" y="388" text-anchor="middle" fill="var(--acc)">orange: the agent-to-decision tool call</text>
+    </g>
+   </svg>
+   <figcaption>One DMN file yields the REST endpoint, the JSON Schema and the compiled runtime. The agent only fills in inputs and reads back a typed result.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one asset model, compiled into an embeddable engine or a generated microservice</h2>
+ <p>Apache KIE is now one Maven monorepo, <code>apache/incubator-kie</code>. The old <code>incubator-kie-drools</code> name redirects to it. The <code>kogito-runtimes</code> repository is archived and points to it as its new home (checked 21 Dec 2026). It holds four engines that share a build and a version number:</p>
+ <ul>
+  <li><b>Drools</b>: a forward- and backward-chaining rule engine (DRL, decision tables in Excel), a DMN decision engine with a FEEL expression language, and a CEP engine for event streams.</li>
+  <li><b>jBPM</b>: a BPMN 2.0 engine for long-running processes with human tasks, timers, events and compensation. It runs inside Kogito.</li>
+  <li><b>OptaPlanner</b>: a constraint solver that uses metaheuristics (tabu search, simulated annealing, late acceptance).</li>
+  <li><b>Kogito</b>: a cloud-native runtime on Quarkus or Spring Boot. It turns DRL, DMN and BPMN assets into microservices through build-time code generation.</li>
+ </ul>
+ <h3>The DMN engine in layers</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>Module</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td>Model</td><td><code>kie-dmn-model</code>, <code>DMNMarshaller</code></td><td>Parses DMN XML into <code>Definitions</code>.</td></tr>
+   <tr><td>Compiler</td><td><code>DMNCompilerImpl</code></td><td>Turns each decision, BKM and decision service into a <code>DMNNode</code> with a <code>DMNExpressionEvaluator</code>. FEEL is compiled to Java or interpreted.</td></tr>
+   <tr><td>Validation</td><td><code>kie-dmn-validation</code></td><td>Checks the model before execution, including decision-table completeness and overlap.</td></tr>
+   <tr><td>Runtime</td><td><code>DMNRuntime</code></td><td>Evaluates the whole model, named decisions or a decision service against a <code>DMNContext</code>.</td></tr>
+   <tr><td>Schema</td><td><code>kie-dmn-openapi</code></td><td>Derives JSON Schema / OpenAPI from DMN item definitions (input and output sets).</td></tr>
+   <tr><td>Service</td><td><code>kogito-codegen-decisions</code></td><td>Generates a REST resource per model and per decision service, annotated with the schema.</td></tr>
+   <tr><td>Interop</td><td><code>kie-pmml-trusty</code>, <code>efesto</code></td><td>Lets a DMN decision invoke a PMML ML model through a common compilation and runtime layer.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one decision call flows</h3>
+ <ol>
+  <li><b>Build time.</b> The Kogito Maven or Gradle plugin compiles the <code>.dmn</code> files. It also generates a REST resource and writes a JSON Schema file for the model's inputs and outputs. A wrong model fails the build, not a request.</li>
+  <li><b>Request.</b> A client (here an agent's tool adapter) sends JSON to <code>POST /{model}</code>, or to <code>POST /{model}/{decisionService}</code> for one decision service.</li>
+  <li><b>Context.</b> The JSON becomes a <code>DMNContext</code>. Values are coerced to the declared item definitions.</li>
+  <li><b>Evaluation.</b> <code>DMNRuntime</code> creates a <code>DMNResult</code> where every decision starts as <code>NOT_EVALUATED</code>. It walks the requirement graph and marks each decision <code>EVALUATING</code>, then <code>SUCCEEDED</code>, <code>FAILED</code> or <code>SKIPPED</code>. A decision whose dependency failed is skipped, and nothing is guessed.</li>
+  <li><b>Response.</b> <code>/{model}</code> returns the output context. <code>/{model}/dmnresult</code> returns the full result: context, per-decision status and typed messages with severity. The agent gets an explicit error, not an invented answer.</li>
+  <li><b>Side channels.</b> Runtime events (before and after each decision) feed the monitoring add-on (Micrometer metrics per decision) and the tracing and audit add-ons.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 210" role="img" aria-label="State machine of one decision inside a DMNResult: NOT_EVALUATED to EVALUATING, then SUCCEEDED, FAILED, or SKIPPED when a dependency failed.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="80" width="140" height="44" rx="22"/>
+    <rect x="220" y="80" width="130" height="44" rx="22"/>
+    <rect x="440" y="20" width="160" height="44" rx="22"/>
+    <rect x="440" y="80" width="160" height="44" rx="22"/>
+    <rect x="440" y="140" width="160" height="44" rx="22"/>
+    <path d="M350 102 H434"/><path d="M434 102 l-8 -5 M434 102 l-8 5"/>
+    <path d="M90 124 V162 H434"/><path d="M434 162 l-8 -5 M434 162 l-8 5"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+    <path d="M160 102 H214"/><path d="M214 102 l-8 -5 M214 102 l-8 5"/>
+    <path d="M330 80 V42 H434"/><path d="M434 42 l-8 -5 M434 42 l-8 5"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit" text-anchor="middle">
+    <text x="90" y="106">NOT_EVALUATED</text>
+    <text x="285" y="106">EVALUATING</text>
+    <text x="520" y="46">SUCCEEDED</text>
+    <text x="520" y="106">FAILED</text>
+    <text x="520" y="166">SKIPPED</text>
+    <text x="187" y="94">deps ready</text>
+    <text x="385" y="34">value coerced</text>
+    <text x="392" y="94">FEEL error,</text>
+    <text x="392" y="120">bad input</text>
+    <text x="262" y="156">a required dependency failed</text>
+    <text x="320" y="204">Every outcome lands in DMNResult with DMNMessage entries</text>
+   </g>
+  </svg>
+  <figcaption>Each decision has an explicit status. A failure propagates as SKIPPED downstream instead of producing a plausible but invented value.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>DMN evaluation is <b>stateless</b>. State exists only in the <code>DMNContext</code> for one call, and the model is immutable for its version. Durable state belongs to the process side. Kogito persistence add-ons store BPMN process instances, the jobs service runs timers, and the data-index and data-audit services keep queryable history. Rule sessions (<code>KieSession</code>) hold working memory in process unless they are persisted.</p>
+
+ <h3>The agent pattern on top</h3>
+ <p>At QCon AI (InfoQ, 14 Sep 2026), Alex Porcelli of Aletyx, an Apache KIE PMC member, described this flow. AI turns a spreadsheet into DMN. The engine publishes REST endpoints. AI generates a <code>Skill.md</code> from the model structure, and the agent calls the engine through a CLI tool. His words: "The model will not execute the decision itself." A variant compiles the same spec into NeMo Guardrails rails. Apache KIE ships no MCP server. One community proof of concept exists, and Aletyx sells DMN-to-MCP as a commercial feature.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: standards first, compile early, keep decisions stateless</h2>
+ <div class="dec"><h3>Implement an OMG standard (DMN with FEEL) instead of a proprietary rule language</h3><p>Drools tracks every DMN version, from 1.1 in Drools 7.0 (May 2017) to 1.6 in KIE 10.2.0 (Apr 2026). It often shipped a version before the OMG formally published it, and it targets Conformance Level 3.</p><p class="why">Models stay portable between vendors and editors, and the public TCK measures correctness. The cost: FEEL and DMN's boxed expressions are unfamiliar to most developers, and spec-driven semantics leave little room for shortcuts.</p></div>
+ <div class="dec"><h3>Generate code at build time (Kogito) instead of interpreting at run time</h3><p>Kogito compiles DMN, DRL and BPMN into Java classes and REST resources during the Maven or Gradle build. It supports GraalVM native images.</p><p class="why">Fast startup, low memory, errors at build time and a typed OpenAPI for free. The cost: changing a decision means rebuilding and redeploying. The JIT executor (an interpreted DMN evaluator) exists for tooling, not as the main path.</p></div>
+ <div class="dec"><h3>Make the decision service stateless and request/response</h3><p>A DMN call takes a context and returns a result. No session survives between calls.</p><p class="why">The service scales horizontally, and replaying a call gives the same answer for the same model version. The cost: anything multi-step (gather documents, wait for approval) must move into a BPMN process or the calling agent.</p></div>
+ <div class="dec"><h3>Return a full DMNResult, including failures, instead of throwing</h3><p>Each decision carries a status and a list of messages with severity. The <code>/dmnresult</code> endpoints expose them as JSON.</p><p class="why">A caller, including an LLM, can see exactly which input was missing or invalid and ask for it. The cost: clients must check <code>hasErrors()</code>. The plain endpoint returns only the context, and partial results can be missed.</p></div>
+ <div class="dec"><h3>Derive schemas from DMN item definitions</h3><p><code>kie-dmn-openapi</code> builds JSON Schema input and output sets from the model's types, and code generation puts them in the OpenAPI document.</p><p class="why">The decision model is the single source of truth for the tool contract, with no hand-written schema to drift. The cost: FEEL types (date and time, durations, ranges) map imperfectly to JSON Schema, and the names are the model's labels, which can contain spaces.</p></div>
+ <div class="dec"><h3>Unify four engines in one repository and version</h3><p>Drools, jBPM, OptaPlanner and Kogito now build from one monorepo. All artifacts of a release share one version and are managed through BOMs.</p><p class="why">Rules, decisions, processes and solvers interoperate without version skew. The cost: a large Java build (hundreds of modules), and a release cadence set by the slowest component. 10.3.0 removed YaRD and Serverless Workflow support.</p></div>
+ <div class="dec"><h3>Let decisions call ML models through PMML instead of embedding ML runtimes</h3><p>Drools' "Pragmatic AI" integrates PMML models with rules and DMN through the efesto layer.</p><p class="why">A scorecard or tree model can feed a governed decision table. The cost: PMML covers classical models only. There is no ONNX, OIP or LLM invocation from inside a decision.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent for deterministic decisions, absent for LLM concerns</h2>
+ <p class="meta">Ratings judge Apache KIE as the decision and process layer of an agent system, not as an agent framework.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>It never calls an LLM, so it is neutral by default: any agent from any vendor can call it over REST. The core repository has no LLM SDK, MCP or langchain4j code (code search, Dec 2026).</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Its core purpose: DMN decisions, DRL rules, decision tables, CEP, PMML models and OptaPlanner constraint solving all run in one engine family.</p></div>
+ <div class="cap"><b>Determinism &amp; audit</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The same model version and inputs give the same output. Per-decision status, messages and runtime events support a full audit trail.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Decisions need none, because they are stateless. Kogito processes persist instances through add-ons and use a jobs service for timers, so a process can resume after a restart. Rule sessions are in memory by default.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>jBPM user tasks follow the WS-HumanTask lifecycle and have REST endpoints (unified by task name in 10.3.0). A process can wait days for an approval. DMN itself has no HITL concept.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>There are no agents. BPMN can chain several decision services and call REST work items, which serves as a deterministic orchestrator.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Generated REST and JSON Schema per model make a tool wrapper easy, but there is no official MCP server. Options are the community <code>drools-mcp</code> proof of concept or Aletyx's commercial feature.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Only the per-call <code>DMNContext</code> and rule working memory. There is no conversational memory, by design.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>DMN runtime event listeners, Micrometer and Grafana monitoring add-ons, decision tracing and data-audit. These are not OpenTelemetry GenAI spans, so an agent trace needs a bridge.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Test scenarios (<code>drools-scenario-simulation</code>) give regression tests per model, the public DMN TCK checks the engine, and an impact-analysis module exists. None of this evaluates the LLM's input gathering.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>CEP evaluates rules over event streams with temporal operators and sliding windows. Decisions are request/response, with no partial-result streaming.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a model, a context, a result</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Type</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td><code>DMNRuntime</code></td><td>Entry point. Methods include <code>getModel(namespace, name)</code>, <code>newContext()</code>, <code>evaluateAll</code>, <code>evaluateByName</code>, <code>evaluateDecisionService</code>.</td></tr>
+   <tr><td><code>DMNModel</code></td><td>A compiled, immutable decision model: definitions, nodes and validation messages.</td></tr>
+   <tr><td><code>DMNContext</code></td><td>A name-to-value map of inputs and outputs, with scopes for imported models.</td></tr>
+   <tr><td><code>DMNResult</code></td><td>The output context, a <code>DMNDecisionResult</code> per decision and <code>DMNMessage</code>s. Has <code>hasErrors()</code>.</td></tr>
+   <tr><td><code>DMNDecisionResult</code></td><td>Decision id and name, <code>getEvaluationStatus()</code>, <code>getResult()</code> and messages.</td></tr>
+  </tbody>
+ </table></div>
+ <h3>Embedded: wrap a decision as an agent tool</h3>
+<pre><code>KieServices ks = KieServices.Factory.get();
+KieContainer kc = ks.getKieClasspathContainer();
+DMNRuntime dmn = KieRuntimeFactory.of(kc.getKieBase()).get(DMNRuntime.class);
+
+DMNModel model = dmn.getModel("https://example.com/credit", "LoanApproval");
+DMNContext ctx = dmn.newContext();
+ctx.set("Applicant", Map.of("Age", 34, "Monthly Income", 5200));
+ctx.set("Requested Amount", 25000);
+
+DMNResult result = dmn.evaluateAll(model, ctx);
+if (result.hasErrors()) {
+    // hand the messages back to the LLM so it can ask the user for the missing input
+    return toToolError(result.getMessages());
+}
+Object eligibility = result.getDecisionResultByName("Eligibility").getResult();</code></pre>
+ <h3>As a Kogito service: the endpoints an agent calls</h3>
+<pre><code># output context only
+curl -X POST localhost:8080/LoanApproval -H 'Content-Type: application/json' \
+  -d '{"Applicant": {"Age": 34, "Monthly Income": 5200}, "Requested Amount": 25000}'
+
+# full DMNResult: dmnContext, per-decision status and messages
+curl -X POST localhost:8080/LoanApproval/dmnresult -H 'Content-Type: application/json' -d @in.json
+
+# one decision service inside the model
+curl -X POST localhost:8080/LoanApproval/RiskScoring -H 'Content-Type: application/json' -d @in.json</code></pre>
+ <p class="meta">The path shapes come from Kogito's decision integration tests (<code>/basicAdd</code>, <code>/basicAdd/dmnresult</code>, <code>/basicAdd/ds1</code>). Model and field names above are illustrative.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>It implements an open standard (DMN 1.6, Level 3) and passes 3388 of 3407 TCK tests. Decision logic is not locked to one vendor.</li>
+  <li>Decisions are deterministic, versioned and explainable per decision node. This fits regulated domains such as credit, insurance and eligibility.</li>
+  <li>REST endpoints and JSON Schema are generated from the model, so an agent tool contract needs almost no hand-written code.</li>
+  <li>Failures are explicit (FAILED or SKIPPED status with messages) instead of a guessed value, which suits an LLM that should ask instead of invent.</li>
+  <li>Rules, DMN, PMML, BPMN processes with human tasks and a constraint solver come in one Apache-2.0 stack.</li>
+  <li>It has a long track record (Drools has been developed for about two decades) and high throughput. One customer case claims 18,000 decisions/s (vendor claim, Sep 2026).</li>
+  <li>Business users can author decisions as tables in DMN editors, and AI can draft them from spreadsheets.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>There is no native LLM, MCP or A2A integration. The tool bridge, skill generation and guardrails come from you or a vendor.</li>
+  <li>It is JVM-only. A Python or TypeScript harness must call it over HTTP or run a sidecar.</li>
+  <li>FEEL and boxed expressions are a learning curve. Model labels with spaces make awkward JSON field names.</li>
+  <li>Build-time code generation means a decision change needs a rebuild and redeploy, unless you use the interpreted JIT executor.</li>
+  <li>The project is still incubating at Apache after almost four years, and the repository layout is changing (kogito-runtimes is now archived).</li>
+  <li>Observability is Micrometer and audit add-ons, not OpenTelemetry GenAI spans. Joining decision traces with agent traces is manual.</li>
+  <li>An LLM can still mis-map inputs before the call. Live demos in Sep 2026 showed field-casing errors, so the agent-side mapping needs its own validation.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Eligibility and pricing as an agent tool</h3><p>A chat agent collects applicant data, calls the DMN service and explains the result. The decision itself stays auditable.</p></div>
+  <div><h3>Guardrails backed by policy</h3><p>A decision model encodes what the agent may do or say, such as refund limits or escalation thresholds. The harness enforces its verdict.</p></div>
+  <div><h3>Approval workflows</h3><p>A BPMN process chains decisions, waits on a human task and resumes after a restart. Kogito persistence holds the state.</p></div>
+  <div><h3>Fraud and monitoring on streams</h3><p>CEP rules correlate events over time windows, and an agent investigates the alerts.</p></div>
+  <div><h3>Scheduling and rostering</h3><p>The agent gathers constraints, and OptaPlanner computes the plan. The LLM never invents the optimum.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> high-stakes, rule-shaped decisions that need audit and versioning, called from any agent over HTTP. &nbsp; <span class="nofit">Poor fit:</span> an LLM orchestration runtime, conversational memory, or fuzzy judgments without a crisp rule.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A first-class <b>decision model</b> type next to LLMs: declared input and output schemas, <code>deterministic: true</code> and a version. Use DMN's own schema derivation (kie-dmn-openapi) as the source of the contract. This fixes mononest's prompt-only model interface.</li>
+  <li><span class="tag">Adopt</span> DMNResult's <b>result envelope</b> for every non-LLM call: output, per-step status and typed messages. Map the messages into a tool error the LLM can act on, such as "ask for X".</li>
+  <li><span class="tag">Adopt</span> A <b>DMN adapter</b> that calls Kogito's <code>/{model}/dmnresult</code> and records model name, namespace and version in the run's event log. Replays can then prove which decision version ran.</li>
+  <li><span class="tag">Consider</span> Exposing decision models through vian's tool layer as MCP tools (<code>inputSchema</code>/<code>outputSchema</code> from the generated JSON Schema). That fills the gap Apache KIE leaves open and serves agents from any vendor, which addresses the single-vendor flaw.</li>
+  <li><span class="tag">Consider</span> Using a decision model as a policy gate before risky tool calls (refunds, approvals), so the human-approval step is triggered by a rule, not by the LLM.</li>
+  <li><span class="tag">Avoid</span> Running vian's own durable state inside jBPM or Kogito processes. Kogito's persistence is built for BPMN instances, not for LLM turns. Keep vian's checkpointing separate and treat KIE as a stateless callee.</li>
+  <li><span class="tag">Avoid</span> Letting the LLM compute any decision a model exists for. Route it to the engine and show the engine's result verbatim.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/apache/incubator-kie">apache/incubator-kie repository and README</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/apache/incubator-kie/blob/main/CHANGELOG.md">Apache KIE CHANGELOG, 10.3.0 section</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/apache/incubator-kie/blob/main/kie-dmn/Developer_Guide.md">kie-dmn Developer Guide</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/apache/incubator-kie/tree/main/kie-dmn/kie-dmn-api/src/main/java/org/kie/dmn/api/core">kie-dmn-api: DMNRuntime, DMNResult, DMNDecisionResult</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/apache/incubator-kie/blob/main/kogito-codegen-modules/kogito-codegen-decisions/src/main/java/org/kie/kogito/codegen/decision/DecisionRestResourceGenerator.java">Kogito DecisionRestResourceGenerator</a> and the BasicAddIT integration test (read 21 Dec 2026)</li>
+  <li><a href="https://kie.apache.org/drools/dmn/">Apache KIE: DMN support history</a> (read 21 Dec 2026)</li>
+  <li><a href="https://dmn-tck.github.io/tck/">DMN TCK results</a> (KIE 10.2.0 submission dated 27 Apr 2026)</li>
+  <li><a href="https://downloads.apache.org/incubator/kie/">Apache KIE source releases 10.0.0 to 10.2.0</a> (read 21 Dec 2026)</li>
+  <li><a href="https://kie.apache.org/docs/10.0.x/drools/drools/pragmatic-ai/index.html">Drools Pragmatic AI (PMML with rules)</a> (10.0.x docs)</li>
+  <li><a href="https://www.infoq.com/presentations/decision-models-agentic-ai/">InfoQ: Decision Models in Agentic Architectures, Alex Porcelli</a> (14 Sep 2026)</li>
+  <li><a href="https://lobehub.com/mcp/rikkola-drools-mcp">rikkola drools-mcp, community proof of concept</a> (read 21 Dec 2026)</li>
+  <li><a href="https://aletyx-website.pages.dev/automatic-dmn-to-llm-integration-with-mcp-exclusive-aletyx-feature-for-enterprise-ai">Aletyx: DMN-to-LLM integration with MCP</a> (vendor page, read 21 Dec 2026)</li>
+  <li><a href="https://kie.apache.org/about/history">Apache KIE history</a> (move to Apache, Jan 2023)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

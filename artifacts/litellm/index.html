@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiteLLM dissected</title>
+<meta name="claude:search" content="An architecture teardown of LiteLLM, BerriAI's open-source Python SDK and self-hosted proxy that routes requests to 140+ model providers through OpenAI- and Anthropic-shaped APIs. Covers its Rust router core, provider translation, fallbacks, virtual keys and budgets, caching, the March 2026 PyPI compromise, pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>LiteLLM</h1>
+   <p class="lede">An open-source Python SDK and self-hosted proxy from BerriAI that puts 140+ model providers behind one OpenAI-shaped (and Anthropic-shaped) API, with a router for retries and fallbacks and a control plane for keys, budgets and spend.</p>
+   <p class="verdict">LiteLLM is the most widely embedded routing layer in Python and the only one of the big three you can run entirely inside your own network. It is also a single process that holds every provider key, which is why its March 2026 PyPI compromise matters more than an ordinary library bug.</p>
+   <div class="facts">
+    <div><b>65.4k</b><span>GitHub stars, 14.3k forks (21 Dec 2026)</span></div>
+    <div><b>126.6M</b><span>PyPI downloads, 20 Nov–19 Dec 2026</span></div>
+    <div><b>MIT</b><span>License; <code>enterprise/</code> dir separately licensed</span></div>
+    <div><b>Python + Rust</b><span>Python SDK and proxy; Rust routing core</span></div>
+    <div><b>BerriAI</b><span>Maker; SOC 2 Type II per vendor</span></div>
+    <div><b>v1.114.2</b><span>Latest stable (19 Dec 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="LiteLLM proxy request path: a harness sends an OpenAI-format request to the self-hosted proxy, which authenticates the virtual key, checks limits and budgets, lets the Rust router core pick a deployment, translates the request to the provider's native API, and logs spend asynchronously to Postgres while Redis holds shared routing state.">
+    <defs>
+     <marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="10" y="150" width="130" height="64" rx="6"/>
+     <rect x="10" y="290" width="130" height="64" rx="6" stroke-dasharray="4 3"/>
+     <rect x="200" y="10" width="260" height="330" rx="10" stroke-dasharray="6 4"/>
+     <rect x="216" y="46" width="228" height="40" rx="5"/>
+     <rect x="216" y="100" width="228" height="40" rx="5"/>
+     <rect x="216" y="154" width="228" height="58" rx="5" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="216" y="226" width="228" height="40" rx="5"/>
+     <rect x="216" y="280" width="228" height="44" rx="5"/>
+     <rect x="500" y="120" width="130" height="30" rx="5"/>
+     <rect x="500" y="160" width="130" height="30" rx="5"/>
+     <rect x="500" y="200" width="130" height="30" rx="5"/>
+     <rect x="500" y="240" width="130" height="30" rx="5"/>
+     <rect x="500" y="280" width="130" height="30" rx="5"/>
+     <rect x="200" y="372" width="125" height="50" rx="5"/>
+     <rect x="335" y="372" width="125" height="50" rx="5"/>
+    </g>
+    <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+     <path d="M140 172H198" marker-end="url(#lb)"/>
+     <path d="M330 86V98" marker-end="url(#lb)"/>
+     <path d="M330 140V152" marker-end="url(#lb)"/>
+     <path d="M330 212V224" marker-end="url(#lb)"/>
+     <path d="M444 246H498" marker-end="url(#lb)"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <path d="M200 198H142" marker-end="url(#la)"/>
+     <path d="M330 266V278" marker-end="url(#la)"/>
+     <path d="M140 316L214 256" stroke-dasharray="4 3" marker-end="url(#la)"/>
+     <path d="M262 340V370" stroke-dasharray="4 3" marker-end="url(#la)"/>
+     <path d="M398 340V370" stroke-dasharray="4 3" marker-end="url(#la)"/>
+    </g>
+    <g fill="currentColor" font-size="12">
+     <text x="75" y="176" text-anchor="middle" font-weight="600">Harness / app</text>
+     <text x="75" y="194" text-anchor="middle" font-size="11">any OpenAI or</text>
+     <text x="75" y="207" text-anchor="middle" font-size="11">Anthropic client</text>
+     <text x="169" y="165" text-anchor="middle" font-size="11">base_url</text>
+     <text x="171" y="212" text-anchor="middle" font-size="11">reply</text>
+     <text x="75" y="314" text-anchor="middle" font-weight="600">Python SDK</text>
+     <text x="75" y="331" text-anchor="middle" font-size="11">litellm.completion()</text>
+     <text x="75" y="345" text-anchor="middle" font-size="11">no proxy hop</text>
+     <text x="160" y="276" text-anchor="middle" font-size="11">in-process</text>
+     <text x="214" y="32" font-weight="600">LiteLLM Proxy · your infra</text>
+     <text x="226" y="63">1 Auth: virtual key</text>
+     <text x="226" y="78" font-size="11">cache: memory → Redis → DB</text>
+     <text x="226" y="117">2 Limits and budgets</text>
+     <text x="226" y="132" font-size="11">rpm/tpm · key · user · team · global</text>
+     <text x="226" y="172" font-weight="600">3 Router core (Rust crate)</text>
+     <text x="226" y="188" font-size="11">pick deployment in model group</text>
+     <text x="226" y="203" font-size="11">retry · cooldown · fallback</text>
+     <text x="226" y="243">4 Provider transform</text>
+     <text x="226" y="258" font-size="11">transform_request / _response</text>
+     <text x="226" y="298">5 After the reply (async)</text>
+     <text x="226" y="314" font-size="11">callbacks · spend log · counters</text>
+     <text x="480" y="238" text-anchor="middle" font-size="11">native</text>
+     <text x="565" y="140" text-anchor="middle">OpenAI / Azure</text>
+     <text x="565" y="180" text-anchor="middle">Anthropic</text>
+     <text x="565" y="220" text-anchor="middle">Bedrock</text>
+     <text x="565" y="260" text-anchor="middle">Vertex AI</text>
+     <text x="565" y="300" text-anchor="middle">vLLM / Ollama</text>
+     <text x="565" y="330" text-anchor="middle" font-size="11">… 140+ providers</text>
+     <text x="262" y="393" text-anchor="middle" font-weight="600">Redis</text>
+     <text x="262" y="410" text-anchor="middle" font-size="11">keys, cooldowns, usage</text>
+     <text x="398" y="393" text-anchor="middle" font-weight="600">Postgres</text>
+     <text x="398" y="410" text-anchor="middle" font-size="11">keys, teams, spend</text>
+     <text x="250" y="360" text-anchor="end" font-size="11">state</text>
+     <text x="410" y="360" font-size="11">spend rows</text>
+    </g>
+   </svg>
+   <figcaption>One request crosses five stages in a process you run; only the virtual-key read is inline, and every database write happens after the reply is sent.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a translation library wrapped in a router, wrapped in a gateway</h2>
+ <p>LiteLLM is three layers that share one code base. Each outer layer reuses the inner one, so the same provider translation runs whether you import the library or call the gateway over HTTP.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>What it is</th><th>Where state lives</th></tr></thead>
+  <tbody>
+   <tr><td>SDK (<code>litellm.completion</code>, <code>acompletion</code>, <code>embedding</code>, …)</td><td>Per-provider config classes subclass <code>BaseConfig</code> and implement <code>map_openai_params</code>, <code>transform_request</code>, <code>transform_response</code>, <code>get_error_class</code> and a stream iterator. Responses always come back in the OpenAI Chat Completions shape; errors map to OpenAI exception types. The <code>litellm/llms/</code> tree had 173 entries on 21 Dec 2026.</td><td>None. A pure function of request plus credentials.</td></tr>
+   <tr><td>Router (<code>litellm.Router</code>)</td><td>A <code>model_list</code> of deployments. Entries that share a <code>model_name</code> form a load-balanced "model group". Strategies: <code>simple-shuffle</code> (default), <code>least-busy</code>, <code>latency-based-routing</code>, <code>usage-based-routing-v2</code>, <code>cost-based-routing</code>, or custom. Since v1.110.0 the decisions live in a Rust crate, <code>litellm-router-core</code>, behind a thin Python facade.</td><td>Cooldowns, allowed-fail counters and rpm/tpm usage in a routing cache: in-process by default, Redis when several instances must agree.</td></tr>
+   <tr><td>Proxy / AI Gateway</td><td>A FastAPI server (<code>proxy_server.py</code>) that speaks OpenAI endpoints and Anthropic <code>/v1/messages</code>, adds virtual keys, rpm/tpm limits, budgets at key, user, team, org, project, tag and model scope, guardrails, an MCP gateway, an A2A agent gateway and an Admin UI. Optional Rust Axum front (<code>LITELLM_RUST_FIRST=true</code>) serves Claude <code>/v1/messages</code> and forwards everything else to Python.</td><td>Postgres (via Prisma) for keys, teams, budgets and spend logs; Redis for key cache and shared routing state; no conversation state anywhere.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One request, end to end</h3>
+ <ol>
+  <li>The client sends <code>Authorization: Bearer sk-…</code> to the proxy. The proxy reads the virtual key from memory, then Redis, and only on a miss from the database. This is the only inline database read.</li>
+  <li>The parallel request limiter checks rpm/tpm at four levels (global, key, user, team) and the key's budgets.</li>
+  <li>The endpoint hands the call to the Router. The Rust core resolves the model name, filters the group (access groups, pre-call checks, cooled-down deployments), and picks a deployment.</li>
+  <li>The host (today <code>PythonHost</code> inside the same process) calls <code>litellm.&lt;op&gt;()</code>, which runs the provider's <code>transform_request</code>, sends the native HTTP call, and maps the reply back.</li>
+  <li>On failure the core records the outcome, may set a cooldown, retries inside the group, then walks <code>fallbacks</code>, <code>context_window_fallbacks</code> or <code>content_policy_fallbacks</code> to another group.</li>
+  <li>After the response is sent, background tasks run logging callbacks (Langfuse, Datadog, OpenTelemetry, S3 and others), update rate-limit counters, and write a spend row via <code>_ProxyDBLogger</code>.</li>
+ </ol>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 290" role="img" aria-label="Router step loop: a call selects a deployment, the host invokes it, success records usage and returns; a failure is recorded, may set a cooldown, then either retries in the same model group, switches to a fallback model group, or raises an OpenAI-type exception.">
+   <defs>
+    <marker id="lc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="ld" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="120" width="130" height="44" rx="6"/>
+    <rect x="165" y="120" width="130" height="44" rx="6"/>
+    <rect x="330" y="120" width="130" height="44" rx="6"/>
+    <rect x="495" y="120" width="135" height="44" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="320" y="220" width="150" height="50" rx="6"/>
+    <rect x="495" y="236" width="135" height="44" rx="6"/>
+    <rect x="165" y="20" width="295" height="44" rx="6" stroke-dasharray="5 3"/>
+   </g>
+   <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+    <path d="M140 142H163" marker-end="url(#ld)"/>
+    <path d="M295 142H328" marker-end="url(#ld)"/>
+    <path d="M460 142H493" marker-end="url(#ld)"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M395 164V218" marker-end="url(#lc)"/>
+    <path d="M320 248H230V166" marker-end="url(#lc)"/>
+    <path d="M470 230H480V42H462" marker-end="url(#lc)"/>
+    <path d="M230 64V118" marker-end="url(#lc)"/>
+    <path d="M470 258H493" marker-end="url(#lc)"/>
+   </g>
+   <g fill="currentColor" font-size="12">
+    <text x="75" y="139" text-anchor="middle" font-weight="600">start(op, request)</text>
+    <text x="75" y="155" text-anchor="middle" font-size="11">model group name</text>
+    <text x="230" y="139" text-anchor="middle" font-weight="600">Selected</text>
+    <text x="230" y="155" text-anchor="middle" font-size="11">filters + strategy</text>
+    <text x="395" y="139" text-anchor="middle" font-weight="600">host invoke</text>
+    <text x="395" y="155" text-anchor="middle" font-size="11">one provider call</text>
+    <text x="562" y="139" text-anchor="middle" font-weight="600">success</text>
+    <text x="562" y="155" text-anchor="middle" font-size="11">record usage, return</text>
+    <text x="395" y="240" text-anchor="middle" font-weight="600">AttemptFailed</text>
+    <text x="395" y="257" text-anchor="middle" font-size="11">count; maybe CooldownSet</text>
+    <text x="562" y="255" text-anchor="middle" font-weight="600">raise</text>
+    <text x="562" y="271" text-anchor="middle" font-size="11">OpenAI-type error</text>
+    <text x="312" y="39" text-anchor="middle" font-weight="600">Fallback: switch model group</text>
+    <text x="312" y="55" text-anchor="middle" font-size="11">fallbacks · context_window_ · content_policy_</text>
+    <text x="222" y="200" text-anchor="end" font-size="11">Retry: same group</text>
+    <text x="222" y="214" text-anchor="end" font-size="11">num_retries, RetryPolicy</text>
+    <text x="406" y="196" font-size="11">error</text>
+   </g>
+  </svg>
+  <figcaption>Every attempt is one step: the Rust core picks, the host makes the call, the core records the result. Retries stay inside a model group; fallbacks move to another group.</figcaption>
+ </figure>
+
+ <h3>Deployment model</h3>
+ <p>The proxy ships as a container (<code>ghcr.io/berriai/litellm</code>, cosign-signed since v1.83.0). It can run with no database from a <code>config.yaml</code>, but then only the master key works and budgets are not enforced. Production setups add Postgres and Redis and scale horizontally. Enterprise features (SSO, audit logs, admin roles, SCIM) unlock on the same image with a <code>LITELLM_LICENSE</code> key. A hosted version exists by sales contact.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: OpenAI's wire format as the lingua franca, the operator owns everything else</h2>
+ <div class="dec"><h3>OpenAI Chat Completions as the canonical shape</h3><p>Every provider adapter maps to and from OpenAI's request, response, stream-chunk and exception types.</p><p class="why">Why: any OpenAI client works unchanged, and one schema keeps 140+ adapters comparable. Cost: features with no OpenAI equivalent (Anthropic thinking blocks, cache breakpoints, Gemini grounding) travel as provider-specific extras, and what survives a swap depends on each adapter. LiteLLM later added <code>/v1/messages</code> and <code>/responses</code> surfaces because one canonical shape was not enough.</p></div>
+ <div class="dec"><h3>Library first, gateway second</h3><p>The proxy is built on the SDK rather than beside it.</p><p class="why">Why: a Python team can start with <code>pip install litellm</code> and move to the gateway without changing translation behaviour. Cost: the SDK pulls a large dependency tree into your process (a slimmer <code>litellm-core</code> now exists), and SDK users inherit the gateway's release cadence and its supply-chain exposure.</p></div>
+ <div class="dec"><h3>Model groups: deployments that share a name</h3><p>Routing works on a logical name (<code>model_name</code>) backed by several concrete deployments, each with its own key, base URL, rpm/tpm and weight.</p><p class="why">Why: load balancing across Azure regions, OpenAI and Bedrock becomes configuration. Cost: "the same model" across providers is a claim you make, not one LiteLLM checks; quality, tokenizer and feature parity can differ between deployments in a group.</p></div>
+ <div class="dec"><h3>Routing decisions moved into a Rust core with a host protocol</h3><p>From v1.110.0, <code>litellm-router-core</code> owns selection, retries, cooldowns and fallbacks. It asks a host (Python today) to perform calls through hostcalls such as <code>invoke</code>, <code>cache</code> and <code>observe</code>, and emits events such as <code>Selected</code>, <code>AttemptFailed</code>, <code>CooldownSet</code>, <code>Retry</code> and <code>Fallback</code>.</p><p class="why">Why: the core is testable with a scripted host and portable to a native Rust gateway, and accounting no longer depends on a callback firing. Cost: two languages and an FFI boundary in one process; the docs keep a surface layer whose only job is to keep the old Python <code>Router</code> API alive.</p></div>
+ <div class="dec"><h3>Self-hosted control plane in Postgres</h3><p>Keys, teams, orgs, budgets and spend live in your own database; writes are off the request path.</p><p class="why">Why: prompts and provider keys never leave your network, which is the main reason regulated teams choose it. Cost: you operate Postgres, Redis, upgrades and migrations, and spend data can lag the request that caused it, so budgets are only as tight as the async write path.</p></div>
+ <div class="dec"><h3>Cooldowns per deployment, not per group</h3><p>A deployment that fails <code>allowed_fails</code> times is benched for <code>cooldown_time</code> (default 5 s); the group keeps serving from the rest.</p><p class="why">Why: one bad region does not take down a model name. Cost: without Redis each instance keeps its own cooldowns, so a fleet can keep hitting a dead deployment until every replica learns separately.</p></div>
+ <div class="dec"><h3>Open core with a license key</h3><p>MIT for almost everything; SSO, audit logs, admin roles and some security features need an enterprise license on the same image.</p><p class="why">Why: broad adoption plus a revenue path. Cost: some governance features a harness would want in production sit behind the paywall, and the boundary moves between releases.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong at the model edge, absent above it</h2>
+ <p>LiteLLM is not an agent runtime. The ratings say what it enables for a harness that sits on top of it.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>140+ providers, including self-hosted vLLM, Ollama and SageMaker, behind OpenAI and Anthropic surfaces. The broadest coverage of the three gateways, and the only one that reaches models inside your own network.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Embeddings, rerank, audio, images and realtime pass through. The Auto Router (<code>auto_router/complexity_router</code>) calls a decision model such as Strands Decider, Cloudflare Clef, Jev, Laya or a vLLM-hosted classifier to pick a SIMPLE, MEDIUM, COMPLEX or REASONING tier. Decision models are used to route, not exposed as a first-class typed endpoint in the docs I checked.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Per-request resilience only: retries, cooldowns, fallbacks and stream recovery. Nothing checkpoints a run; a crashed harness loses its loop state no matter what LiteLLM does.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>No approval primitives. An "agent kill switch" webhook exists for A2A agents, but that is an operator stop, not a pause-and-resume approval.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>The A2A gateway registers and proxies agents with per-key permissions, cost tracking and per-session iteration budgets. Orchestration itself stays in your harness.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Tool calls are translated between provider formats. The MCP gateway gives one endpoint for many MCP servers with per-key and per-team tool access, guardrails on tool calls, and SigV4 or JWT upstream auth.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Response caching (in-memory, Redis, Valkey, S3, GCS, and semantic caches on Redis, Valkey or Qdrant) and pass-through of provider prompt caching (<code>cache_control</code>). A newer "memory management" page stores user preferences; I did not test it.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Callbacks to Langfuse, MLflow, Helicone, Datadog, S3 and OpenTelemetry; Prometheus metrics; per-request spend with key, team and tag attribution; Lens (beta) for traces on ClickHouse.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Lens (beta) can run a saved dataset against an agent endpoint and compare runs; the Auto Router SDK can compare picks against a fixed model. Early and gateway-centric.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Streams are normalised to OpenAI chunks, with fake streaming for providers that cannot stream. The router counts a stream when it opens and records usage when the wrapper finishes.</p></div>
+ <div class="cap"><b>Cost &amp; access governance</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Budgets at proxy, org, team, team-member, key, user, customer, tag and per-model scope; rpm/tpm limits; model access groups; JWT-to-key mapping. The richest governance model of the three, and you host it.</p></div>
+ <div class="cap"><b>Supply-chain safety</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Malicious 1.82.7 and 1.82.8 reached PyPI on 24 Mar 2026. Since then: CI/CD v2 pipeline, cosign-signed images, Mandiant review. The pinned Docker image was not affected; unpinned pip installs were.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a model list, a router, and OpenAI-shaped calls</h2>
+ <p>The core types are few. A deployment is <code>{model_name, litellm_params, model_info}</code>. A <code>Router</code> takes a <code>model_list</code> plus policy (<code>routing_strategy</code>, <code>num_retries</code>, <code>RetryPolicy</code>, <code>allowed_fails</code>, <code>cooldown_time</code>, <code>fallbacks</code>). Calls use <code>completion</code>, <code>acompletion</code>, <code>embedding</code>, <code>responses</code> and similar functions, and return OpenAI-typed objects. The proxy reads the same structure from <code>config.yaml</code>.</p>
+<pre><code>import os
+from litellm import Router
+
+model_list = [
+    {   # two deployments share one model_name: a load-balanced group
+        "model_name": "gpt-6-luna",
+        "litellm_params": {
+            "model": "azure/chatgpt-v-2",
+            "api_key": os.getenv("AZURE_API_KEY"),
+            "api_base": os.getenv("AZURE_API_BASE"),
+            "api_version": os.getenv("AZURE_API_VERSION"),
+            "rpm": 900,
+        },
+    },
+    {
+        "model_name": "gpt-6-luna",
+        "litellm_params": {"model": "gpt-6-luna",
+                           "api_key": os.getenv("OPENAI_API_KEY")},
+    },
+]
+
+router = Router(
+    model_list=model_list,
+    routing_strategy="simple-shuffle",  # default
+    num_retries=3,                      # retries stay inside the group
+    allowed_fails=1,                    # then the deployment cools down
+    cooldown_time=100,
+)
+
+response = await router.acompletion(
+    model="gpt-6-luna",
+    messages=[{"role": "user", "content": "Hey, how's it going?"}],
+)</code></pre>
+ <p class="meta">Adapted from the LiteLLM routing docs (December 2026). Model names are the docs' examples.</p>
+ <h3>What a harness sees</h3>
+ <ul>
+  <li><b>Errors are normalised.</b> <code>RateLimitError</code>, <code>ContextWindowExceededError</code>, <code>ContentPolicyViolationError</code> and others subclass OpenAI's exceptions, so one retry policy covers every provider.</li>
+  <li><b>Translation is inspectable.</b> The proxy's <code>/utils/transform_request</code> returns the exact upstream request for a given input, which is the fastest way to see what a swap loses.</li>
+  <li><b>Reasoning effort is mapped per model.</b> For Anthropic, <code>reasoning_effort</code> becomes <code>thinking.budget_tokens</code> on older models and adaptive thinking plus <code>output_config.effort</code> on Claude 4.6 and 4.7.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Self-hosted: prompts, responses and provider keys stay in your network, with no per-token markup.</li>
+  <li>Widest provider coverage, including local and on-prem inference servers that hosted gateways cannot reach.</li>
+  <li>Works as a library or a gateway, so a Python harness can embed it and other languages can call it over HTTP.</li>
+  <li>The most granular budget and rate-limit model of the three: org, team, member, key, customer, tag and per-model.</li>
+  <li>Routing state machine is explicit and documented (steps, hostcalls, events), which makes failure behaviour auditable.</li>
+  <li>MCP and A2A gateways put tool and agent access under the same key and budget system as model calls.</li>
+  <li>Vendor-run benchmark (Nov 2026): the Rust path adds 0.9 ms p50 / 1.8 ms p99 at 50 RPS.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>The routing layer holds every provider key, and in March 2026 its PyPI releases were backdoored for a window of between 40 minutes and several hours, depending on the source.</li>
+  <li>The default Python path is heavy: the same vendor benchmark shows 79.3 ms p50 and 1,587.8 ms p99 added latency and 9,553 MiB peak memory at 50 RPS with full features.</li>
+  <li>The Rust fast path covers only Claude <code>/v1/messages</code>; chat completions, responses, guardrails, MCP and caching still run in Python.</li>
+  <li>Very fast release cadence and 6,429 open issues and PRs (21 Dec 2026); adapter behaviour can shift between patch versions.</li>
+  <li>Lowest-common-denominator schema: provider-specific features survive only where an adapter maps them.</li>
+  <li>You operate Postgres, Redis and upgrades; without Redis, cooldowns and limits are per instance.</li>
+  <li>SSO, audit logs and admin roles need an enterprise license.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Internal model gateway for a platform team</h3><p>One endpoint, a virtual key per team or coding agent, budgets and spend reports, all inside the company VPC.</p></div>
+  <div><h3>Mixing hosted and self-hosted models</h3><p>Route cheap traffic to vLLM on your GPUs and fall back to a hosted API under the same model name.</p></div>
+  <div><h3>Python harness with provider failover</h3><p>Embed the <code>Router</code> to retry across Azure, OpenAI and Bedrock without running a separate service.</p></div>
+  <div><h3>Pointing closed harnesses at other models</h3><p>Claude Code, Codex and Cursor can target the proxy by base URL, so their traffic gets keys, budgets and logs.</p></div>
+  <div><h3>Governed MCP access</h3><p>Expose a curated set of MCP servers and tools per team, with guardrails on tool calls.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that must keep keys and data in their own network and will run a small stateful service. &nbsp; <span class="nofit">Poor fit:</span> teams that want no infrastructure, strict latency budgets on the Python path, or a routing layer they never have to patch.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The core/host split. Put routing, retry and fallback decisions in a pure state machine that emits typed events (<code>Selected</code>, <code>AttemptFailed</code>, <code>Fallback</code>) and asks a host to perform effects. That is exactly what makes a step replayable, which fixes mononest's durability flaw: persist the events and a restarted run knows which attempts already happened.</li>
+  <li><span class="tag">Adopt</span> Model groups with per-deployment health. A vian model reference should name a capability group, not a vendor endpoint, which removes mononest's single-vendor coupling.</li>
+  <li><span class="tag">Adopt</span> Normalised error classes (rate limit, context window, content policy) so retry and fallback policy is written once, and per-error-type retry counts.</li>
+  <li><span class="tag">Avoid</span> One canonical wire format as vian's internal model interface. LiteLLM shows the cost: every non-chat modality and provider extra becomes a side channel. vian's interface should be typed per model kind (generate, decide, embed, score), with OpenAI or Anthropic formats as adapters at the edge. That is mononest's first flaw.</li>
+  <li><span class="tag">Avoid</span> Unpinned installs of any routing layer. If vian embeds LiteLLM, pin by hash, prefer the signed image, and keep provider keys out of the harness process where possible.</li>
+  <li><span class="tag">Consider</span> Running the LiteLLM proxy as vian's default self-hosted gateway adapter, with vian owning run state, approvals and checkpoints above it. LiteLLM supplies none of those.</li>
+  <li><span class="tag">Consider</span> The Auto Router's pattern of a decision model choosing a tier, with a timeout, circuit breaker and a heuristic fallback, as a template for vian's decision-model nodes.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/BerriAI/litellm">BerriAI/litellm on GitHub</a>, stars, forks, open issues and releases via the GitHub API (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/BerriAI/litellm/blob/main/LICENSE">LiteLLM LICENSE</a> (read 21 Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/litellm">pypistats: litellm</a>, last-month downloads (Dec 2026, via research notes and LiteLLM llms.txt dated 20 Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/llms.txt">LiteLLM llms.txt</a>, product summary, Rust core, benchmarks, feature index (figures as of 20 Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/">LiteLLM docs home</a> (last updated 18 Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/routing">Router: load balancing, fallbacks, retries, cooldowns</a> (Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/router/learn/core_and_hosts.md">The core and the host</a>, Rust router core, step protocol (v1.110.0+, updated 18 Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/rust-migration.md">LiteLLM Rust migration</a>, <code>LITELLM_RUST_FIRST</code>, supported routes, Nov 2026 benchmarks</li>
+  <li><a href="https://docs.litellm.ai/docs/proxy/architecture">Proxy architecture: life of a request</a> (Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/proxy/caching">Proxy caching</a> (Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/providers/anthropic">Anthropic provider: translation, prompt caching, reasoning_effort mapping</a> (Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/docs/auto_router/decision_classifiers.md">Auto Router: connect self-hosted classifiers</a> (Dec 2026)</li>
+  <li><a href="https://github.com/BerriAI/litellm/blob/main/litellm/llms/base_llm/chat/transformation.py">BaseConfig transformation interface</a>, source (read 21 Dec 2026)</li>
+  <li><a href="https://docs.litellm.ai/blog/security-update-march-2026">LiteLLM: Security update, suspected supply chain incident</a> (Mar 2026)</li>
+  <li><a href="https://osv.dev/vulnerability/PYSEC-2026-2">OSV PYSEC-2026-2</a> (Mar 2026)</li>
+  <li><a href="https://snyk.io/articles/poisoned-security-scanner-backdooring-litellm">Snyk: How a poisoned security scanner became the key to backdooring LiteLLM</a> (Mar 2026)</li>
+  <li><a href="https://www.sonatype.com/blog/compromised-litellm-pypi-package-delivers-multi-stage-credential-stealer">Sonatype: Compromised litellm PyPI package delivers multi-stage credential stealer</a> (Mar 2026)</li>
+  <li><a href="https://infoq.com/news/2026/03/litellm-supply-chain-attack/">InfoQ: LiteLLM supply chain attack</a> (Mar 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. Benchmarks are LiteLLM's own and were not reproduced.</p>
+</div></section>
+
+</body>
+
+</html>

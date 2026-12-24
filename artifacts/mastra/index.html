@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mastra dissected</title>
+<meta name="claude:search" content="An architecture teardown of Mastra 1.x, the TypeScript agent framework whose agent loop is built as a durable workflow. It covers the model router, execution engines, durable agents, processors and guardrails, and the Classifier and ClassifierProcessor decision-model integration. Includes architectural decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Mastra</h1>
+   <p class="lede">An open-source TypeScript framework from Mastra (Kepler Software, Inc.) for agents, workflows, memory, evals and guardrails, with a server, client and Studio. It runs on AI SDK model providers and adds its own model router, storage layer and execution engines.</p>
+   <p class="verdict">Mastra builds its agent loop as a Mastra workflow: a <code>dowhile</code> over an LLM step and a tool-call <code>foreach</code>. That choice gives agents the same checkpoint, suspend and resume machinery as workflows. Durable agents are still beta, and most model-backed guardrails fail open unless you set them to strict. The exception is <code>ClassifierProcessor</code>, its decision-model guardrail, which fails closed.</p>
+   <div class="facts">
+    <div><b>30,306</b><span>GitHub stars, mastra-ai/mastra (21 Dec 2026)</span></div>
+    <div><b>15.45M</b><span>npm downloads of <code>@mastra/core</code>, 20 Nov to 19 Dec 2026</span></div>
+    <div><b>Apache-2.0</b><span>License, except <code>ee/</code> directories (separate license)</span></div>
+    <div><b>TypeScript</b><span>Language</span></div>
+    <div><b>Kepler Software</b><span>Maker; $35M raised (reported, Apr 2026)</span></div>
+    <div><b>1.91.0</b><span><code>@mastra/core</code>, 18 Dec 2026; 1.0 on 20 Jan 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 680 452" role="img" aria-label="Mastra architecture: a central Mastra instance registers agents, workflows, classifiers, storage and pubsub. A request flows from Agent.stream through input processors, the agentic loop and output processors back to the client. The agentic loop is a workflow that runs on a pluggable execution engine, which writes snapshots to storage and publishes chunks through pubsub. A classifier backed by a decision model feeds input processors. A model router sends model calls to AI SDK providers." font-family="Geist, system-ui, sans-serif" font-size="12" fill="none" stroke="currentColor">
+    <defs>
+     <marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker>
+     <marker id="maa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00" stroke="none"/></marker>
+    </defs>
+    <rect x="20" y="16" width="640" height="36" rx="6"/>
+    <text x="340" y="39" text-anchor="middle" fill="currentColor" stroke="none">Server adapters (Hono · Express · Fastify · Koa) · Mastra Client · Studio</text>
+
+    <rect x="20" y="72" width="640" height="320" rx="10" stroke-dasharray="5 4"/>
+    <text x="172" y="90" fill="currentColor" stroke="none" font-size="11">new Mastra({ agents, workflows, classifiers, storage, … })</text>
+
+    <rect x="36" y="100" width="120" height="52" rx="6"/>
+    <text x="96" y="122" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">Agent.stream()</text>
+    <text x="96" y="139" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">message list</text>
+    <rect x="172" y="100" width="136" height="52" rx="6" stroke="#ff4f00"/>
+    <text x="240" y="122" text-anchor="middle" fill="currentColor" stroke="none">input processors</text>
+    <text x="240" y="139" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">abort · filter · rewrite</text>
+    <rect x="324" y="100" width="152" height="52" rx="6" stroke="#ff4f00"/>
+    <text x="400" y="122" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">agentic loop</text>
+    <text x="400" y="139" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">LLM step → tool foreach</text>
+    <rect x="516" y="100" width="128" height="52" rx="6" stroke="#ff4f00"/>
+    <text x="580" y="122" text-anchor="middle" fill="currentColor" stroke="none">output processors</text>
+    <text x="580" y="139" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">per chunk, per result</text>
+    <line x1="156" y1="126" x2="170" y2="126" stroke="#ff4f00" marker-end="url(#maa)"/>
+    <line x1="308" y1="126" x2="322" y2="126" stroke="#ff4f00" marker-end="url(#maa)"/>
+    <line x1="476" y1="126" x2="514" y2="126" stroke="#ff4f00" marker-end="url(#maa)"/>
+    <line x1="96" y1="52" x2="96" y2="98" stroke="#ff4f00" marker-end="url(#maa)"/>
+    <text x="104" y="66" fill="currentColor" stroke="none" font-size="11">request</text>
+    <line x1="580" y1="100" x2="580" y2="54" stroke="#ff4f00" marker-end="url(#maa)"/>
+    <text x="588" y="66" fill="currentColor" stroke="none" font-size="11">stream</text>
+
+    <rect x="36" y="184" width="120" height="48" rx="6"/>
+    <text x="96" y="204" text-anchor="middle" fill="currentColor" stroke="none">Memory</text>
+    <text x="96" y="221" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">threads · recall</text>
+    <rect x="172" y="184" width="136" height="48" rx="6"/>
+    <text x="240" y="204" text-anchor="middle" fill="currentColor" stroke="none">Classifier</text>
+    <text x="240" y="221" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">DecisionModelV4</text>
+    <rect x="324" y="184" width="152" height="48" rx="6"/>
+    <text x="400" y="204" text-anchor="middle" fill="currentColor" stroke="none">Workflows</text>
+    <text x="400" y="221" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">steps · suspend · resume</text>
+    <rect x="516" y="184" width="128" height="48" rx="6"/>
+    <text x="580" y="204" text-anchor="middle" fill="currentColor" stroke="none">Observability</text>
+    <text x="580" y="221" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">spans · scorers</text>
+    <line x1="96" y1="184" x2="96" y2="154" marker-end="url(#ma)"/>
+    <text x="104" y="173" fill="currentColor" stroke="none" font-size="11">history</text>
+    <line x1="240" y1="184" x2="240" y2="154" marker-end="url(#ma)"/>
+    <text x="248" y="173" fill="currentColor" stroke="none" font-size="11">answers</text>
+    <line x1="400" y1="152" x2="400" y2="182" marker-end="url(#ma)"/>
+    <text x="408" y="173" fill="currentColor" stroke="none" font-size="11">is a</text>
+
+    <rect x="36" y="264" width="88" height="48" rx="6"/>
+    <text x="80" y="284" text-anchor="middle" fill="currentColor" stroke="none">Storage</text>
+    <text x="80" y="301" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">pg · libsql · …</text>
+    <rect x="172" y="264" width="304" height="48" rx="6"/>
+    <text x="324" y="284" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">Execution engine</text>
+    <text x="324" y="301" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">plain · default · evented · Inngest</text>
+    <rect x="516" y="264" width="128" height="48" rx="6"/>
+    <text x="580" y="284" text-anchor="middle" fill="currentColor" stroke="none">Model router</text>
+    <text x="580" y="301" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">'provider/model'</text>
+    <line x1="80" y1="232" x2="80" y2="262" marker-end="url(#ma)"/>
+    <text x="88" y="252" fill="currentColor" stroke="none" font-size="11">persists</text>
+    <line x1="400" y1="232" x2="400" y2="262" marker-end="url(#ma)"/>
+    <text x="408" y="252" fill="currentColor" stroke="none" font-size="11">runs on</text>
+    <line x1="172" y1="288" x2="126" y2="288" marker-end="url(#ma)"/>
+    <text x="149" y="281" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">writes</text>
+    <path d="M476 146 H496 V288 H514" marker-end="url(#ma)"/>
+    <text x="500" y="252" fill="currentColor" stroke="none" font-size="11">calls</text>
+
+    <rect x="172" y="336" width="304" height="40" rx="6"/>
+    <text x="324" y="361" text-anchor="middle" fill="currentColor" stroke="none">PubSub + cache: resumable streams, claims</text>
+    <line x1="324" y1="312" x2="324" y2="334" marker-end="url(#ma)"/>
+    <text x="332" y="328" fill="currentColor" stroke="none" font-size="11">chunks</text>
+
+    <rect x="500" y="404" width="160" height="36" rx="6" stroke-dasharray="4 3"/>
+    <text x="580" y="426" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">AI SDK providers V2–V4</text>
+    <line x1="580" y1="312" x2="580" y2="402" marker-end="url(#ma)"/>
+    <text x="588" y="360" fill="currentColor" stroke="none" font-size="11">HTTP</text>
+   </svg>
+   <figcaption>A central Mastra instance wires everything together. The request path (orange) runs through processors around an agent loop that is itself a workflow. That workflow runs on a pluggable engine that checkpoints to storage.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one registry, an agent loop built from workflow steps, and engines that decide where it runs</h2>
+ <p>Mastra is a library plus an optional server. A <code>Mastra</code> instance is the registry and dependency container. It holds agents, workflows, classifiers, storage (one backend per domain, called "composite storage"), memory, vectors, PubSub, a server cache, logging and observability. Components look each other up through it by key or id. Server adapters mount those components as HTTP routes in an existing Express, Hono, Fastify or Koa app. Studio and the Mastra Client talk to that server.</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td>Agent</td><td>Model (router string, AI SDK model instance, fallback array or function of request context), instructions, tools, memory, input and output processors, subagents, and an optional <code>durable</code> engine.</td></tr>
+   <tr><td>Model router</td><td>Resolves <code>provider/model</code> strings from a generated registry. Mastra claims "9963 models from 320 providers" (models page, Dec 2026). It also accepts AI SDK model instances. <code>@mastra/core</code> pins AI SDK provider specs v5, v6 and v7 side by side (npm aliases), so V2, V3 and V4 language models all work.</td></tr>
+   <tr><td>Workflows</td><td><code>createWorkflow</code> / <code>createStep</code> with <code>.then</code>, <code>.parallel</code>, <code>.branch</code>, <code>.dowhile</code>, <code>.dountil</code>, <code>.foreach</code>, <code>.map</code>, <code>.sleep</code>, <code>.waitForEvent</code> and <code>.classifier</code>. Steps can <code>suspend</code> and <code>bail</code>. Snapshots, time travel and schedules are built in. A JSON-safe predicate DSL (<code>eq</code>, <code>in</code>, <code>exists</code>, <code>and</code>/<code>or</code>/<code>not</code> …) gives conditions that can be stored.</td></tr>
+   <tr><td>Execution engines</td><td><code>plain</code> (in-process, no checkpoints), <code>default</code> (durable workflow engine), <code>evented</code> (multi-process over PubSub) and Inngest. The source calls engines "hostless": they take explicit inputs, return outcomes, and never call back into the Agent. <code>@mastra/temporal</code> is "experimental and not ready for production use".</td></tr>
+   <tr><td>Processors</td><td>The single extension point for guardrails and context shaping: <code>ClassifierProcessor</code>, <code>PromptInjectionDetector</code>, <code>PIIDetector</code>, <code>ModerationProcessor</code>, <code>SystemPromptScrubber</code>, <code>TokenLimiter</code>, <code>ToolCallFilter</code>, tool search, skills and others. Each processor can abort the run with a tripwire.</td></tr>
+   <tr><td>Memory</td><td>Message history in threads, working memory, semantic recall over a vector store, and observational memory.</td></tr>
+   <tr><td>Classifier</td><td>A typed wrapper over an AI SDK <code>DecisionModelV4</code>, usable from processors, workflows and scorers. Covered in depth below.</td></tr>
+   <tr><td>Evals, observability</td><td>Scorers (model-graded, rule-based, programmatic), gates, datasets and experiments with CI and Vitest integration. Hierarchical tracing spans, including a <code>CLASSIFIER_EVALUATION</code> span type.</td></tr>
+   <tr><td>Connections</td><td>MCP client and server, A2A, ACP, channels (Slack, Discord, Telegram), sandboxes (filesystem, shell, LSP, computer use) and browser automation.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one agent run flows</h3>
+ <p><code>Agent.stream()</code> builds a message list and loads thread history from memory. Input processors then run and can rewrite, filter or abort. Next, <code>loop()</code> builds the agentic loop as a workflow and runs it on the agent's engine. The loop builder (<code>packages/core/src/loop/loop-builder.ts</code>) describes it as "an outer <code>dowhile</code> workflow wrapping a single-iteration workflow". Each iteration runs, in order: LLM execution, a <code>foreach</code> over tool calls (with concurrency and approval), result mapping, a background-task check, a signal drain, a task-complete check and a goal step. A continuation predicate decides whether to iterate again. Output processors see each stream chunk and the final result. New messages are saved to memory, and the stream returns as <code>MastraModelOutput</code>.</p>
+ <figure>
+  <svg viewBox="0 0 680 270" role="img" aria-label="Mastra agentic loop as a workflow: an outer dowhile runs an iteration workflow of LLM execution, a foreach over tool calls, result mapping, background tasks and signals, and a task-complete and goal check, then a predicate decides whether to loop. A tool needing approval suspends the run to a storage snapshot; resume with approval continues the foreach from the snapshot." font-family="Geist, system-ui, sans-serif" font-size="12" fill="none" stroke="currentColor">
+   <defs>
+    <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker>
+    <marker id="mbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00" stroke="none"/></marker>
+   </defs>
+   <rect x="20" y="20" width="640" height="150" rx="10" stroke-dasharray="5 4"/>
+   <text x="36" y="40" fill="currentColor" stroke="none" font-size="11">.dowhile(iterationWorkflow, continuationPredicate) — runs on the agent's execution engine</text>
+   <rect x="36" y="56" width="108" height="48" rx="6" stroke="#ff4f00"/>
+   <text x="90" y="76" text-anchor="middle" fill="currentColor" stroke="none">LLM execution</text>
+   <text x="90" y="93" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">router, fallbacks</text>
+   <rect x="158" y="56" width="108" height="48" rx="6" stroke="#ff4f00"/>
+   <text x="212" y="76" text-anchor="middle" fill="currentColor" stroke="none">foreach tool call</text>
+   <text x="212" y="93" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">concurrency</text>
+   <rect x="280" y="56" width="108" height="48" rx="6"/>
+   <text x="334" y="76" text-anchor="middle" fill="currentColor" stroke="none">map results</text>
+   <text x="334" y="93" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">into messages</text>
+   <rect x="402" y="56" width="108" height="48" rx="6"/>
+   <text x="456" y="76" text-anchor="middle" fill="currentColor" stroke="none">background</text>
+   <text x="456" y="93" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">tasks · signals</text>
+   <rect x="524" y="56" width="120" height="48" rx="6"/>
+   <text x="584" y="76" text-anchor="middle" fill="currentColor" stroke="none">task complete?</text>
+   <text x="584" y="93" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">goal step</text>
+   <line x1="144" y1="80" x2="156" y2="80" stroke="#ff4f00" marker-end="url(#mbb)"/>
+   <line x1="266" y1="80" x2="278" y2="80" marker-end="url(#mb)"/>
+   <line x1="388" y1="80" x2="400" y2="80" marker-end="url(#mb)"/>
+   <line x1="510" y1="80" x2="522" y2="80" marker-end="url(#mb)"/>
+   <path d="M584 104 V140 H90 V106" marker-end="url(#mb)"/>
+   <text x="340" y="134" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">predicate true: next iteration</text>
+
+   <rect x="158" y="200" width="168" height="48" rx="6" stroke-dasharray="4 3"/>
+   <text x="242" y="220" text-anchor="middle" fill="currentColor" stroke="none">suspended snapshot</text>
+   <text x="242" y="237" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">always persisted to storage</text>
+   <path d="M190 104 V198" marker-end="url(#mb)"/>
+   <text x="184" y="186" text-anchor="end" fill="currentColor" stroke="none" font-size="11">needs approval</text>
+   <rect x="400" y="200" width="244" height="48" rx="6"/>
+   <text x="522" y="220" text-anchor="middle" fill="currentColor" stroke="none">resume(runId, { approved: true })</text>
+   <text x="522" y="237" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">any process holding the claim</text>
+   <line x1="398" y1="224" x2="328" y2="224" marker-end="url(#mb)"/>
+   <path d="M242 200 V180 H234 V106" marker-end="url(#mb)"/>
+   <text x="248" y="192" fill="currentColor" stroke="none" font-size="11">re-enter foreach</text>
+  </svg>
+  <figcaption>The agent loop is ordinary workflow code. Tool approval is a workflow suspension, and recovery is a workflow restart from the last persisted snapshot.</figcaption>
+ </figure>
+
+ <h3>Durable agents (beta since 1.45.0)</h3>
+ <p>Setting <code>durable: { executionEngine: 'default' | 'evented' }</code> on an agent, or wrapping it with <code>createInngestAgent()</code>, runs this loop with checkpoints. Suspended, paused and pending snapshots are always persisted. Running snapshots are written at every step only when <code>recovery: { durableAgents: 'auto' }</code> is set. Each <code>stream()</code>, <code>generate()</code>, <code>resume()</code> or <code>recover()</code> call claims the run and renews the claim every 5 seconds. A claim lapses 15 seconds after its last renewal, so a crashed run becomes recoverable in about 15 seconds. Stores with run fencing (in-memory, Postgres, LibSQL, MongoDB, Redis, DynamoDB and others) reject writes from an execution that lost its claim. Other stores fall back to a PubSub lease that cannot reject stale writes. Clients reconnect with <code>observe(runId)</code>, which replays cached chunks and then streams live. The engine "is fixed at registration or first execution". Switching engines means draining runs on the old one first.</p>
+ <p>Recovery replays from the last persisted snapshot. Tool calls without saved results run again, and model calls whose responses were not saved are re-requested and billed again. The docs say tools must be idempotent and suggest <code>context.agent.toolCallId</code> as an idempotency key. They also warn that subagent delegations get new IDs when re-run.</p>
+
+ <h3 id="decision-models">Decision models in depth: Classifier and ClassifierProcessor</h3>
+ <p>Mastra does not define its own decision spec. Its <code>Classifier</code> (added 22 Sep 2026, six days after the AI SDK spec landed) consumes AI SDK's <code>Experimental_DecisionModelV4</code>. It also accepts the deprecated <code>EvaluationModelV4</code> through a <code>doDecide</code>/<code>doEvaluate</code> fallback. It refuses language models and <code>provider/model</code> strings on purpose. That means any AI SDK <code>decisionModel()</code> works (TypeSafe Jev, OpenAI <code>gpt-6-luna</code>, Google, Perplexity, the Anthropic LLM adapter and others). Mastra Gateway also exposes a <code>/v1/decisions</code> endpoint compatible with OpenAI's Decisions wire format.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Concern</th><th>AI SDK <code>experimental_decide</code></th><th>Mastra <code>Classifier</code></th></tr></thead>
+  <tbody>
+   <tr><td>Questions</td><td>Per call</td><td>Fixed in the constructor (required for processors, workflow steps and scorers) or per call, never both</td></tr>
+   <tr><td>Question types</td><td><code>choice</code>, <code>score</code>, <code>boolean</code>, <code>box</code></td><td><code>choice</code>, <code>score</code>, <code>boolean</code></td></tr>
+   <tr><td>State</td><td>String, JSON or text, file and JSON parts</td><td>JSON-compatible value, converted to spec parts</td></tr>
+   <tr><td>Refusal</td><td>Throws <code>DecisionRefusalError</code> for the whole call</td><td>Returned per question as <code>{ type: 'refusal' }</code>. Other answers survive. Typed so that <code>answers.x.choice === 'y'</code> is false on a refusal.</td></tr>
+   <tr><td>Retries</td><td>Normal SDK retry policy, default 2</td><td>Only retryable <code>APICallError</code>s, default 2, exponential backoff. The provider's own error is rethrown.</td></tr>
+   <tr><td>Validation</td><td>Distributions, ranges, shapes</td><td>Same checks, plus an envelope check. Subclass <code>MastraDecisionModel.transformResult()</code> to normalize a provider before validation.</td></tr>
+   <tr><td>Tracing</td><td><code>ai.decide</code> telemetry events</td><td><code>CLASSIFIER_EVALUATION</code> span with question types, attempts, duration and tokens. Hide state with <code>hideInput</code>.</td></tr>
+   <tr><td>Where it plugs in</td><td>Any code</td><td><code>ClassifierProcessor</code>, <code>createStep(classifier)</code>, the <code>.classifier()</code> workflow builder, scorers. Registered via <code>new Mastra({ classifiers })</code>.</td></tr>
+  </tbody>
+ </table></div>
+ <p><b>ClassifierProcessor splits evidence from policy.</b> The classifier produces answers. Your <code>onResult(answers, ctx)</code> owns the decision: call <code>ctx.abort(reason)</code> to tripwire the run, <code>ctx.filter()</code> to drop the message or chunk, or nothing to let it pass. The abort reason is always your string and never model text. It runs in three phases: input (before the LLM), output result, and stream (per text chunk, with an optional <code>chunkWindow</code> of trailing chunks). <code>onDecision</code> receives an audit record for every call, including failures: outcome, truncated state, result, tripwire, duration, and run, thread, trace and span ids. The processor waits for <code>onDecision</code> before passing content on, so slow audit writes delay every streamed chunk.</p>
+ <p><b>Failure defaults differ by processor.</b> In the source, <code>ClassifierProcessor</code> defaults to <code>errorStrategy: 'strict'</code>: a failed classifier call aborts with code <code>CLASSIFIER_FAILED</code>. <code>StructuredOutput</code> also defaults to strict. The LLM-backed <code>PromptInjectionDetector</code>, <code>PIIDetector</code>, <code>ModerationProcessor</code>, <code>LanguageDetector</code> and <code>SystemPromptScrubber</code> default to <code>'warn'</code>: they log and let content through. The guardrails docs page states this exception, but the ClassifierProcessor reference page does not state its default.</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Store</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Conversation</td><td>Memory store (threads, messages), vector store for recall</td><td>With a fixed <code>Memory</code> instance, checkpoints keep references to saved messages instead of copies</td></tr>
+   <tr><td>Workflow and durable-agent runs</td><td>Workflow storage: v1 rewrites one JSONB snapshot per checkpoint; v2 writes only changed entries</td><td>v2 needs every process on <code>@mastra/core</code> 1.84.0 or later. The docs advise aggressive autovacuum on these tables.</td></tr>
+   <tr><td>Live stream chunks, run claims</td><td>PubSub plus server cache (in-memory by default; Redis across processes)</td><td>Cleared 30 s after a run by default. Not a permanent archive.</td></tr>
+   <tr><td>Traces, scores</td><td>Observability store (for example ClickHouse via composite storage)</td><td>Studio and the Mastra platform read from here</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: reuse the workflow engine for everything, ride AI SDK for models</h2>
+ <div class="dec"><h3>The agent loop is a workflow</h3><p>The loop is built with Mastra's own workflow builder (<code>dowhile</code> over a step sequence with a tool <code>foreach</code>), not as a hand-written <code>while</code> loop.</p><p class="why">Suspend for approval, snapshots, recovery, observation and engine choice all come from one engine, so agents and workflows behave alike. The cost is heavy machinery on every iteration, database churn from snapshots, and a durable path still labelled beta, with breaking changes possible in minor releases.</p></div>
+ <div class="dec"><h3>Build on AI SDK providers instead of writing new ones</h3><p>Model calls go through AI SDK provider packages, with three major spec versions vendored as aliases. Mastra adds its own router, registry, fallbacks and gateway on top.</p><p class="why">Mastra gets hundreds of providers and the decision-model spec without maintaining adapters. The cost is that Mastra's model surface follows Vercel's spec decisions, carries several spec versions at once, and silently drops <code>providerOptions</code> placed under the wrong key.</p></div>
+ <div class="dec"><h3>A central registry object</h3><p>Everything registers on one <code>Mastra</code> instance. Processors and steps can refer to classifiers and agents by string id, resolved lazily.</p><p class="why">The server, Studio, tracing and recovery can find and run every component without extra wiring. The cost: components are coupled to the instance, and string references lose type inference unless you pass type arguments.</p></div>
+ <div class="dec"><h3>Pluggable execution engines, fixed per agent</h3><p>Plain, default, evented and Inngest engines share one interface. An agent's engine is fixed at registration or first run.</p><p class="why">The same agent code runs in a single process or across workers. The cost: you cannot switch engines with runs in flight, multi-process mode needs a redelivering PubSub, step-guarded storage and a shared cache, and Temporal is experimental.</p></div>
+ <div class="dec"><h3>Processors are the guardrail interface</h3><p>Input, output and stream processors can rewrite, filter or abort with a tripwire. LLM-backed checks default to fail-open (<code>'warn'</code>).</p><p class="why">One composable hook covers PII, moderation, injection, token limits and classifiers. Fail-open keeps apps up when a guard model fails, but a robust deployment has to remember to set <code>'strict'</code> on each one.</p></div>
+ <div class="dec"><h3>Classifiers produce evidence; policy stays in your code</h3><p><code>Classifier</code> returns typed answers with per-question refusals. <code>ClassifierProcessor</code> hands them to <code>onResult</code>, defaults to fail-closed, and emits audit records.</p><p class="why">Thresholds and actions are explicit, testable code. A refusal on one question does not erase the others. The cost is more code than a declarative "block if unsafe" setting, and a per-chunk classifier call in stream mode adds latency and cost.</p></div>
+ <div class="dec"><h3>Open core</h3><p>Core is Apache-2.0. Directories named <code>ee/</code> (auth, agent builder, editor) are under a separate license, and the Mastra platform sells hosting, observability and a gateway.</p><p class="why">It funds a fast cadence (1.45 to 1.91 during 2026). The cost is that some enterprise features are not open source, and the release pace means frequent upgrades.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: broad and batteries-included, with durability still beta</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Router strings, AI SDK model instances (V2 to V4), fallback arrays with per-entry retries, per-request model functions, OpenAI-compatible custom endpoints and Mastra Gateway.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Decision models are first-class: a classifier can be a guardrail processor, a workflow step or a scorer. Rule-based scorers, a regex filter and a JSON predicate DSL cover deterministic logic. There is no <code>box</code> question type and no RL abstraction.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Claims, run fencing, automatic recovery and resumable streams are designed in. Durable agents are beta, Temporal is experimental, and recovery re-runs unsaved tool and model calls.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-tool <code>requireApproval</code>, agent-wide <code>requireToolApproval</code> (boolean or function), <code>resume(runId, { approved })</code>, and workflow suspend and resume with typed resume data. Approvals are not cryptographically signed.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Subagents, supervisor agents, agents as workflow steps, A2A and ACP. Delegation hooks are closures and do not survive restarts unless set on the supervisor's defaults.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>MCP client and server, tool search, before and after tool-call hooks, and tool-call concurrency. The docs warn that plain-object tool definitions "silently fail to execute".</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Threads, working memory, semantic recall, observational memory, thread cloning, token limiters and knowledge sources with access scopes.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A unified span schema covering agents, workflows, processors and classifiers, plus Studio, exporters and platform alerts.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>First-party scorers, gates, multi-turn evals, datasets, experiments, and CI and Vitest integration.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Chunk-level output processors, tripwire chunks, resumable streams via <code>observe(runId, offset)</code>, and <code>untilIdle</code> streams across background tasks.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Sandboxes and workspaces with filesystem, shell, LSP and computer use. Isolation depends on the chosen provider.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: classes registered on one instance, configured by plain objects</h2>
+ <p>The core types are <code>Mastra</code>, <code>Agent</code>, <code>createWorkflow</code> / <code>createStep</code>, <code>createTool</code>, <code>Memory</code>, <code>Classifier</code>, <code>Processor</code> (with <code>ClassifierProcessor</code> and friends), and <code>RequestContext</code>. The sample gates a durable support agent with a decision-model classifier. It fails closed on errors and refusals and writes an audit record per decision.</p>
+<pre><code>import { Mastra } from '@mastra/core';
+import { Agent } from '@mastra/core/agent';
+import { Classifier } from '@mastra/core/classifier';
+import { ClassifierProcessor } from '@mastra/core/processors';
+import { typeSafeAi } from '@ai-sdk/typesafe-ai';
+
+const gate = new Classifier({
+  id: 'support-gate',
+  model: typeSafeAi.decisionModel('jev-latest'),
+  questions: {
+    unsafe: { type: 'boolean', criteria: { true: 'The message is unsafe', false: 'The message is safe' } },
+    topic: {
+      type: 'choice',
+      criteria: { billing: 'Invoices or payments', account: 'Account settings', other: 'Anything else' },
+    },
+  },
+});
+
+export const support = new Agent({
+  id: 'support',
+  name: 'support',
+  instructions: 'You help customers with billing and account questions.',
+  model: 'openai/gpt-6.2-sol',
+  durable: { executionEngine: 'default' },
+  inputProcessors: [
+    new ClassifierProcessor({
+      classifier: gate,
+      lastMessageOnly: true,
+      errorStrategy: 'strict',                        // explicit; fail closed
+      onResult: (a, { abort }) =&gt; {
+        if (a.unsafe.type === 'refusal' || a.unsafe.probability &gt; 0.8) abort('Rejected by safety policy');
+        if (a.topic.type === 'refusal' || a.topic.choice === 'other') abort('Billing and account only');
+      },
+      onDecision: (d) =&gt; auditLog.push(d),            // outcome, ids, durationMs
+    }),
+  ],
+});
+
+export const mastra = new Mastra({ agents: { support }, classifiers: { gate } });
+
+const output = await mastra.getAgent('support').stream('I was charged twice in March');</code></pre>
+ <p class="meta">API names checked against the Mastra docs and the <code>@mastra/core</code> source on 21 Dec 2026. <code>auditLog</code> is a placeholder. Persistent storage is needed for durable runs to survive restarts.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Agents and workflows share one engine, so suspend, resume, snapshots and recovery behave the same for both.</li>
+  <li>Decision models are wired into the places they matter: guardrail processors, workflow steps and scorers, each with typed answers.</li>
+  <li><code>ClassifierProcessor</code> is a good guardrail design: evidence separate from policy, fail-closed by default, per-question refusals, and audit records with run and trace ids.</li>
+  <li>Serious durability engineering: claim leases, run fencing that rejects stale writes, crash recovery in about 15 s, and documented idempotency guidance.</li>
+  <li>Batteries included: memory types, evals, tracing, Studio, MCP, A2A and server adapters ship in the box.</li>
+  <li>Broad model coverage through AI SDK providers, with app-level fallbacks and per-request model selection.</li>
+  <li>Composite storage lets each domain (runs, memory, traces) use the right database.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Durable agents are beta, with breaking changes allowed in minor versions. Temporal support is not production-ready.</li>
+  <li>Most LLM-backed guardrails fail open by default (<code>errorStrategy: 'warn'</code>).</li>
+  <li>Recovery re-runs tool calls and model calls that were not saved, so idempotency is on you.</li>
+  <li>Engine choice is sticky per agent. Multi-process mode needs a redelivering PubSub, step-guarded storage and a shared cache.</li>
+  <li>The release cadence is very fast (roughly weekly minor versions in late 2026), and storage format versions have to be coordinated across processes.</li>
+  <li>The model and decision layers depend on Vercel's experimental AI SDK specs, so their churn reaches Mastra.</li>
+  <li>Open core: <code>ee/</code> features are under a separate license.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Customer-facing assistants with policy gates</h3><p>Decision-model classifiers screen input and output in about one model round trip each, with audit trails and fail-closed behavior.</p></div>
+  <div><h3>Long-running research and ops agents</h3><p>Durable agents survive restarts, reconnect observers with <code>observe(runId)</code> and wait for approvals in storage.</p></div>
+  <div><h3>Mixed deterministic and model pipelines</h3><p>Workflows combine typed steps, classifier steps, branching, loops and sleeps. The predicate DSL keeps conditions storable.</p></div>
+  <div><h3>Teams that want one TypeScript stack</h3><p>Memory, evals, tracing, a server and Studio in one framework, instead of assembling them around a thin SDK.</p></div>
+  <div><h3>Background agents on Inngest</h3><p><code>createInngestAgent()</code> hands step memoization, retries and dashboards to Inngest.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> TypeScript products that need agents, workflows, memory and guardrails together and can run Postgres or Redis. &nbsp; <span class="nofit">Poor fit:</span> teams that need production-grade durable agents today without beta risk, non-TypeScript stacks, or a minimal library they fully control.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> One execution model for agents and workflows. Express the agent loop as steps on the same durable engine, so approvals, recovery and observation are never agent-only special cases. This directly fixes mononest's no-durability flaw.</li>
+  <li><span class="tag">Adopt</span> The <code>Classifier</code> / <code>ClassifierProcessor</code> split. Decision models return evidence (typed answers, distributions, per-question refusals). A separate, explicit policy function maps evidence to allow, filter or abort, with an audit record per decision. Let the same classifier serve as a guardrail, a workflow node and an eval scorer.</li>
+  <li><span class="tag">Adopt</span> Claims with run fencing at the storage layer, so a stale worker cannot write after takeover. Also adopt the documented rule that recovery replays from the last snapshot and tools must be idempotent, with an effect-derived idempotency key.</li>
+  <li><span class="tag">Adopt</span> Model references as data (<code>provider/model</code> strings plus fallback arrays). Durable snapshots can then record which model was used without holding a live client. This supports mononest's multi-vendor fix.</li>
+  <li><span class="tag">Avoid</span> Fail-open defaults for model-backed guardrails. vian's default should be strict everywhere, with fail-open as an explicit, logged opt-in.</li>
+  <li><span class="tag">Avoid</span> Making the engine choice sticky per component with manual draining to switch. vian's journal format should be engine-neutral and versioned, so runs can move between engines or versions.</li>
+  <li><span class="tag">Consider</span> Supporting both AI SDK's <code>DecisionModelV4</code> and Mastra Gateway's OpenAI-compatible <code>/v1/decisions</code> endpoint. Then one vian decision node can call native decision models, gateways and LLM adapters interchangeably.</li>
+  <li><span class="tag">Consider</span> A JSON predicate DSL like Mastra's for branch conditions. Storable, serializable conditions make durable graphs inspectable and safe to resume after a code change.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://mastra.ai/blog/announcing-mastra-1">Mastra blog: Announcing Mastra 1.0</a> (20 Jan 2026)</li>
+  <li><a href="https://mastra.ai/docs/harness/durable-agents.md">Mastra docs: Durable agents</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/reference/classifier/classifier.md">Mastra reference: Classifier</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/reference/processors/classifier-processor.md">Mastra reference: ClassifierProcessor</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/docs/agents/guardrails.md">Mastra docs: Guardrails</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/docs/models">Mastra docs: Models and model router</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/llms.txt">Mastra docs index (llms.txt)</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/docs/deployment/workflow-runners.md">Mastra docs: Workflow runners</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://mastra.ai/docs/mastra-platform/gateway/api/decisions.md">Mastra Gateway: Decisions API</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/mastra-ai/mastra/blob/main/packages/core/src/loop/loop-builder.ts">mastra source: loop-builder.ts</a>, <a href="https://github.com/mastra-ai/mastra/blob/main/packages/core/src/agent/execution-engine.ts">execution-engine.ts</a>, <a href="https://github.com/mastra-ai/mastra/blob/main/packages/core/src/classifier/index.ts">classifier/index.ts</a>, <a href="https://github.com/mastra-ai/mastra/blob/main/packages/core/src/processors/processors/classifier.ts">processors/classifier.ts</a>, <a href="https://github.com/mastra-ai/mastra/blob/main/packages/core/src/predicate/index.ts">predicate/index.ts</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://github.com/mastra-ai/mastra/pull/24458">mastra PR #24458: add Classifier primitive</a> and <a href="https://github.com/mastra-ai/mastra/pull/24738">PR #24738: register classifiers on Mastra</a> (22 Sep 2026)</li>
+  <li><a href="https://github.com/mastra-ai/mastra/blob/main/LICENSE.md">mastra LICENSE.md</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://ai-sdk.dev/docs/ai-sdk-core/decisions">AI SDK docs: Decisions</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://byteiota.com/mastra-1-0-typescript-ai-framework-reaches-production/">byteiota: Mastra 1.0 reaches production</a> (secondary, funding figures, 2026)</li>
+  <li><a href="https://api.github.com/repos/mastra-ai/mastra">GitHub API: mastra-ai/mastra</a> (21 Dec 2026); <a href="https://api.npmjs.org/downloads/point/last-month/@mastra/core">npm downloads API: @mastra/core</a> (20 Nov to 19 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

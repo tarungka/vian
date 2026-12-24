@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGNTCY dissected</title>
+<meta name="claude:search" content="An architecture teardown of AGNTCY, the Linux Foundation project behind the OASF agent schema, the Agent Directory Service and SLIM messaging. Covers records, content-addressed storage, DHT discovery, trust model, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>AGNTCY</h1>
+   <p class="lede">AGNTCY is a Linux Foundation project, started by Cisco's Outshift and donated in July 2025, that builds open infrastructure for agents to find and trust each other. Its core is OASF, a schema for describing agents, and the Agent Directory Service, a peer-to-peer network that stores and routes signed OASF records. SLIM (secure messaging), Identity and Observe SDKs sit around them.</p>
+   <p class="verdict">AGNTCY does not run agents. It describes, signs, publishes and discovers them. Its lasting idea is a versioned, content-addressed capability record that wraps other formats (A2A cards, MCP server manifests) instead of replacing them. Adoption is still small.</p>
+   <div class="facts">
+    <div><b>349 / 218 / 243</b><span>GitHub stars: oasf / dir / slim (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License, all repos</span></div>
+    <div><b>Go, Rust</b><span>Go (OASF, Directory), Rust (SLIM); SDKs in Python, JS, Go</span></div>
+    <div><b>LF project</b><span>Maker: Cisco Outshift; formative members include Dell, Google Cloud, Oracle, Red Hat</span></div>
+    <div><b>OASF 1.2.0</b><span>Released 17 Dec 2026; Directory v1.9.2 (25 Nov 2026)</span></div>
+    <div><b>SLIM 3.6.0</b><span>Released 17 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="AGNTCY architecture. A publisher writes an OASF record, validates it against the schema server and pushes it to a Directory node, which stores it in an OCI registry under a content ID and announces its skills to a libp2p DHT. A consumer searches the DHT by skill, pulls the record from the node that holds it, verifies it and then talks to the agent over A2A or MCP, optionally carried by SLIM.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="130" height="50" rx="6"/>
+     <rect x="190" y="20" width="170" height="50" rx="6"/>
+     <rect x="400" y="20" width="220" height="50" rx="6"/>
+     <rect x="20" y="140" width="180" height="90" rx="6"/>
+     <rect x="240" y="150" width="160" height="70" rx="35"/>
+     <rect x="440" y="140" width="180" height="90" rx="6"/>
+     <rect x="20" y="300" width="180" height="60" rx="6"/>
+     <rect x="240" y="300" width="160" height="60" rx="6" stroke-dasharray="5 4"/>
+     <rect x="440" y="300" width="180" height="60" rx="6"/>
+     <path d="M150 45 H184"/><path d="M184 45 l-8 -5 M184 45 l-8 5"/>
+     <path d="M360 45 H394"/><path d="M394 45 l-8 -5 M394 45 l-8 5"/>
+     <path d="M240 70 V105 H110 V134"/><path d="M110 134 l-5 -8 M110 134 l5 -8"/>
+     <path d="M434 185 H406"/><path d="M406 185 l8 -5 M406 185 l8 5"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+     <path d="M200 185 H234"/><path d="M234 185 l-8 -5 M234 185 l-8 5"/>
+     <path d="M150 300 V262 H300 V226"/><path d="M300 226 l-5 8 M300 226 l5 8"/>
+     <path d="M530 230 V280 H170 V294"/><path d="M170 294 l-5 -8 M170 294 l5 -8"/>
+     <path d="M200 330 H234"/><path d="M234 330 l-8 -5 M234 330 l-8 5"/>
+     <path d="M400 330 H434"/><path d="M434 330 l-8 -5 M434 330 l-8 5"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="85" y="42" text-anchor="middle" font-weight="600">Publisher</text>
+     <text x="85" y="58" text-anchor="middle">agent author / CI</text>
+     <text x="275" y="42" text-anchor="middle" font-weight="600">OASF record</text>
+     <text x="275" y="58" text-anchor="middle">skills, domains, modules</text>
+     <text x="510" y="42" text-anchor="middle" font-weight="600">OASF schema server</text>
+     <text x="510" y="58" text-anchor="middle">validates against version</text>
+     <text x="250" y="98">dirctl push, sign</text>
+     <text x="110" y="162" text-anchor="middle" font-weight="600">Directory node A</text>
+     <text x="110" y="180" text-anchor="middle">OCI store (Zot): record</text>
+     <text x="110" y="196" text-anchor="middle">by CID, signatures</text>
+     <text x="110" y="212" text-anchor="middle">as OCI referrers</text>
+     <text x="320" y="180" text-anchor="middle" font-weight="600">libp2p Kad-DHT</text>
+     <text x="320" y="198" text-anchor="middle">skills to CIDs to peers</text>
+     <text x="320" y="140" text-anchor="middle">nodes announce CID + skills</text>
+     <text x="530" y="162" text-anchor="middle" font-weight="600">Directory node B</text>
+     <text x="530" y="180" text-anchor="middle">same protocol;</text>
+     <text x="530" y="196" text-anchor="middle">verifies identity</text>
+     <text x="530" y="212" text-anchor="middle">and owner claims</text>
+     <text x="160" y="256">routing search --skill</text>
+     <text x="350" y="274">pull / sync by CID</text>
+     <text x="110" y="326" text-anchor="middle" font-weight="600">Consumer</text>
+     <text x="110" y="344" text-anchor="middle">orchestrator, harness</text>
+     <text x="320" y="326" text-anchor="middle" font-weight="600">SLIM (optional)</text>
+     <text x="320" y="344" text-anchor="middle">MLS-encrypted transport</text>
+     <text x="530" y="326" text-anchor="middle" font-weight="600">Target agent</text>
+     <text x="530" y="344" text-anchor="middle">A2A or MCP endpoint</text>
+     <text x="320" y="396" text-anchor="middle" fill="var(--acc)">orange: discover, fetch, then call through A2A or MCP</text>
+    </g>
+   </svg>
+   <figcaption>The Directory moves only descriptions. Skill labels travel through the DHT, full records move between OCI registries, and the actual call goes over A2A or MCP.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a schema, a content-addressed store, a DHT index, and transports beside them</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Repo</th><th>What it is</th></tr></thead>
+  <tbody>
+   <tr><td>OASF</td><td><code>agntcy/oasf</code>, <code>oasf-server</code>, <code>oasf-sdk</code></td><td>The Open Agentic Schema Framework. A <b>record</b> carries a name, version, <code>schema_version</code>, authors, <b>skills</b> and <b>domains</b> (hierarchical taxonomies with numeric ids), <b>locators</b> and <b>modules</b>. Modeled on OCSF, and the server is a derivative of the OCSF schema server.</td></tr>
+   <tr><td>Agent Directory Service</td><td><code>agntcy/dir</code></td><td>A Go gRPC server (APIs on buf.build) with a Store, Routing, Sync, signing and identity claims, an event stream and an MCP server. CLI: <code>dirctl</code>.</td></tr>
+   <tr><td>SLIM</td><td><code>agntcy/slim</code></td><td>Secure Low-Latency Interactive Messaging in Rust. Its data plane routes by hierarchical names, its session layer does reliable delivery and MLS end-to-end encryption, and a control plane manages nodes. It is described as a transport for A2A and MCP.</td></tr>
+   <tr><td>Identity</td><td><code>agntcy/identity</code>, <code>identity-service</code></td><td>Identifiers, verifiable credentials ("badges") and policy-based access for agents and MCP servers.</td></tr>
+   <tr><td>Observe / Eval</td><td><code>agntcy/observe</code>, <code>telemetry-hub</code></td><td>A multi-agent observability SDK and collectors built on OpenTelemetry.</td></tr>
+   <tr><td>SHADI, CSIT, CoffeeAGNTCY</td><td>various</td><td>A hardened agent runtime (sandbox, gated secrets), integration testing, and a reference multi-agent application.</td></tr>
+  </tbody>
+ </table></div>
+ <p>Some early pieces are retired. The <b>Agent Connect Protocol</b> spec and SDK (<code>acp-spec</code>, <code>acp-sdk</code>), the Workflow Server and the IO mapper are archived on GitHub (2025 to Feb 2026). This is not IBM's ACP, which merged into A2A. Current work positions AGNTCY around A2A and MCP rather than its own invocation protocol.</p>
+
+ <h3>Inside one Directory node</h3>
+ <ul>
+  <li><b>Store</b>: validates the record against OASF, writes it to an OCI registry (Zot by default, or GHCR or Docker Hub) and derives a CID from the artifact digest. Records can be fetched by CID or by <code>name:version@cid</code>. The name is a label and is not verified.</li>
+  <li><b>Signing</b>: Cosign-compatible signatures and public keys are attached as OCI referrers. Supported flows are Sigstore OIDC (interactive or CI), self-managed keys and KMS keys. Zot's trust extension reports <code>IsSigned</code> and <code>IsTrusted</code>.</li>
+  <li><b>Identity and ownership claims</b>: signed claims that, for example, <code>did:web:acme.com</code> owns a record. The reconciler re-verifies them on every run against DNS TXT, JWKS, DID documents or SPIFFE bundles.</li>
+  <li><b>Routing</b>: libp2p Kad-DHT plus GossipSub. A node announces CIDs and their labels (skills, domains, modules, locators). Announcements expire after 48 h by default and are republished every 22 h.</li>
+  <li><b>Sync</b>: a reconciler runs <code>regsync</code> to copy selected records from a remote node's registry into the local one. Sync is one-way and can be driven by search results.</li>
+  <li><b>Workload security</b>: SPIRE/SPIFFE identities and mTLS between components and federated nodes.</li>
+ </ul>
+
+ <h3>Publish and discover, end to end</h3>
+ <figure>
+  <svg viewBox="0 0 640 220" role="img" aria-label="Record lifecycle: write and validate, push and get a CID, sign, announce to the DHT with a time to live; then a consumer searches by skill, syncs or pulls by CID, verifies signature and claims, and translates the record to an A2A card or MCP config to call the agent.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="30" width="130" height="50" rx="6"/>
+    <rect x="175" y="30" width="130" height="50" rx="6"/>
+    <rect x="330" y="30" width="130" height="50" rx="6"/>
+    <rect x="485" y="30" width="135" height="50" rx="6"/>
+    <rect x="485" y="140" width="135" height="50" rx="6"/>
+    <rect x="330" y="140" width="130" height="50" rx="6"/>
+    <rect x="175" y="140" width="130" height="50" rx="6"/>
+    <rect x="20" y="140" width="130" height="50" rx="6"/>
+    <path d="M150 55 H169"/><path d="M169 55 l-7 -4 M169 55 l-7 4"/>
+    <path d="M305 55 H324"/><path d="M324 55 l-7 -4 M324 55 l-7 4"/>
+    <path d="M460 55 H479"/><path d="M479 55 l-7 -4 M479 55 l-7 4"/>
+    <path d="M485 165 H466"/><path d="M466 165 l7 -4 M466 165 l7 4"/>
+    <path d="M330 165 H311"/><path d="M311 165 l7 -4 M311 165 l7 4"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+    <path d="M552 80 V134"/><path d="M552 134 l-5 -8 M552 134 l5 -8"/>
+    <path d="M175 165 H156"/><path d="M156 165 l7 -4 M156 165 l7 4"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit" text-anchor="middle">
+    <text x="85" y="52" font-weight="600">1 write record</text>
+    <text x="85" y="68">validate schema</text>
+    <text x="240" y="52" font-weight="600">2 push</text>
+    <text x="240" y="68">OCI artifact, CID</text>
+    <text x="395" y="52" font-weight="600">3 sign</text>
+    <text x="395" y="68">cosign referrer</text>
+    <text x="552" y="52" font-weight="600">4 announce</text>
+    <text x="552" y="68">DHT, TTL 48 h</text>
+    <text x="552" y="162" font-weight="600">5 search</text>
+    <text x="552" y="178">by skill prefix</text>
+    <text x="395" y="162" font-weight="600">6 sync / pull</text>
+    <text x="395" y="178">regsync, by CID</text>
+    <text x="240" y="162" font-weight="600">7 verify</text>
+    <text x="240" y="178">signature, claims</text>
+    <text x="85" y="162" font-weight="600">8 translate</text>
+    <text x="85" y="178">to A2A card / MCP</text>
+    <text x="566" y="112" text-anchor="start">network</text>
+    <text x="320" y="212">Search results are cached announcements and can be stale until peers replicate.</text>
+   </g>
+  </svg>
+  <figcaption>Publishing and discovery are decoupled and eventually consistent. Trust comes from signatures and verified claims, not from the directory that served the record.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>Records, signatures and claims live in each node's OCI registry, content-addressed and immutable. The routing index (label to CID to peer) is soft state in the DHT and is rebuilt by republishing. Sync jobs are desired state that a reconciler processes. AGNTCY keeps no run state for agents. It holds descriptions, not executions.</p>
+ <p class="meta">An open question from the research notes: the AGNTCY docs once called the directory "centralized", while the IETF draft (draft-mp-agntcy-ads-02, July 2026) and the arXiv paper describe a Kademlia DHT. The current Directory docs describe a DHT with federation profiles.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: reuse registries and standards, wrap other formats</h2>
+ <div class="dec"><h3>A schema framework, not a fixed card</h3><p>OASF copies OCSF's model: one base record, numbered classes for skills and domains, and composable modules. Private extensions are allowed (extension uids 100 and up, from 1.2.0).</p><p class="why">The schema can grow by category without breaking consumers, and taxonomy ids make matching precise. The cost: much more to learn than an A2A AgentCard, and the result is only as useful as the shared taxonomy.</p></div>
+ <div class="dec"><h3>Immutable schema versions</h3><p>A released OASF version only receives non-breaking fixes. Each record declares <code>schema_version</code> and is validated against it.</p><p class="why">Old records stay valid forever, so 1.1.x records were unaffected by the 1.2.0 breaking changes. The cost: consumers must handle several schema versions at once.</p></div>
+ <div class="dec"><h3>Store records as OCI artifacts, addressed by CID</h3><p>The Store reuses container registries (Zot, GHCR, Docker Hub) and Cosign signatures.</p><p class="why">It reuses existing registry infrastructure, replication (regsync), signing and access control, and a CID pins an exact record. The cost: deletion depends on the registry (GHCR cannot delete through the OCI API), and running a registry is overhead for a simple catalog.</p></div>
+ <div class="dec"><h3>Announce labels to a DHT, move records separately</h3><p>The libp2p Kad-DHT and GossipSub carry only CIDs and labels, with time-to-live and periodic republish. Records move by pull or sync.</p><p class="why">Discovery scales without any central index or owner. The cost: results are eventually consistent and may be stale, the TTL and republish settings must be tuned, and a public DHT invites spam that signatures and claims must filter.</p></div>
+ <div class="dec"><h3>Wrap A2A and MCP instead of competing with them</h3><p>OASF 1.2.0 holds an A2A card, an MCP <code>server.json</code> or an AI Catalog document as a module <code>artifact</code>, indexed but not copied. A standalone <code>discovery</code> object embeds OASF skills inside an A2A AgentCard extension. AGNTCY's own Agent Connect Protocol was archived.</p><p class="why">AGNTCY stays relevant as A2A and MCP win the invocation layer. The cost: breaking changes (1.2.0 removed <code>a2a_data.card_data</code> and <code>mcp_data</code>), and AGNTCY depends on other bodies' specs.</p></div>
+ <div class="dec"><h3>Prove identity with verifiable claims, not names</h3><p>Record names are unverified labels. Ownership comes from signed claims that are re-verified against DNS, JWKS, DID or SPIFFE on every reconciler run.</p><p class="why">Rotated keys and revoked trust bundles are caught automatically. The cost: publishers must run key and DNS infrastructure, and consumers must decide which issuers they trust.</p></div>
+ <div class="dec"><h3>A separate secure transport (SLIM)</h3><p>A Rust messaging layer with name-based routing, MLS group encryption and pub/sub, under A2A and MCP.</p><p class="why">End-to-end encryption across intermediaries and group sessions that HTTP does not give. The cost: yet another network to operate, with few adopters outside AGNTCY's own samples.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: discovery, trust and description; no execution</h2>
+ <p class="meta">Ratings judge what AGNTCY enables for a harness, since it runs no models itself.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Framework and vendor neutral. A record can describe an agent built on any stack. The <code>core/language_model</code> module describes LLM details without favoring a provider.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Possible in principle, through skills and custom extensions, but the taxonomy is agent and LLM oriented. There is no typed input/output contract for a classifier or a decision model.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Records are durable and immutable in OCI, and SLIM sessions offer reliable delivery. Nothing checkpoints agent runs.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Out of scope.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Its purpose: cross-organization discovery, capability matching, verified identity and group messaging for multi-agent systems. Orchestration itself is left to the frameworks.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>An MCP module, an MCP server for the Directory (search, generate and validate records), translation of a record to MCP client config, and SLIM as an MCP transport.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None in the core. SHADI advertises encrypted local memory for its hardened runtime.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>The Observe SDK and telemetry hub are built on OpenTelemetry, and the OASF observability module describes an agent's telemetry. The Directory streams events.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>An OASF <code>evaluation</code> module and an obs-and-eval workstream. Few concrete tools.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>SLIM supports pub/sub and streaming sessions. The Directory exposes an event stream (<code>dirctl events listen</code>).</p></div>
+ <div class="cap"><b>Identity &amp; trust</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Cosign and Sigstore signing, KMS keys, re-verified DID, DNS and SPIFFE claims, SPIRE mTLS and verifiable-credential badges. This is its strongest area.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a record, a CID, a skill query</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Concept</th><th>Meaning</th></tr></thead>
+  <tbody>
+   <tr><td>Record</td><td>The OASF unit, validated against its declared <code>schema_version</code>.</td></tr>
+   <tr><td>Skill / Domain</td><td>A taxonomy class with a path name and a numeric id, such as <code>agent_orchestration/task_decomposition</code> with id 1001.</td></tr>
+   <tr><td>Module</td><td>A composable extension. Catalog includes <code>core/language_model</code>, <code>prompt</code>, <code>agentskills</code>, <code>evaluation</code>, <code>observability</code>, <code>integration/a2a</code>, <code>mcp</code>, <code>ai_catalog</code>, <code>agentspec</code>.</td></tr>
+   <tr><td>Locator</td><td>Where to get the agent: source code, container image and so on.</td></tr>
+   <tr><td>CID</td><td>The content ID of the stored record, derived from the OCI digest.</td></tr>
+   <tr><td>Discovery object</td><td>Skills and domains alone, embeddable in an A2A card or AI Catalog entry.</td></tr>
+  </tbody>
+ </table></div>
+<pre><code>{
+  "name": "Tourist Scheduling Coordinator",
+  "description": "Central scheduling coordinator that matches tourists with tour guides",
+  "version": "2.0.0",
+  "schema_version": "1.0.0",
+  "authors": ["AGNTCY &lt;example@agntcy.org&gt;"],
+  "created_at": "2025-01-01T00:00:00Z",
+  "domains": [{"name": "hospitality_and_tourism/tourism_management", "id": 1505}],
+  "skills": [
+    {"name": "agent_orchestration/task_decomposition", "id": 1001},
+    {"name": "agent_orchestration/multi_agent_planning", "id": 1003}
+  ],
+  "modules": [],
+  "locators": [{"type": "source_code",
+    "urls": ["https://github.com/agntcy/agentic-apps/tree/main/tourist_scheduling_system"]}]
+}</code></pre>
+<pre><code>dirctl push my-record.json              # validate, store, print CID
+dirctl routing publish &lt;cid&gt;            # announce skills to the network
+dirctl routing search --skill "natural_language_processing" --limit 10
+dirctl pull &lt;cid&gt;                       # fetch the exact record</code></pre>
+<pre><code>// OASF skills inside an A2A AgentCard (discovery extension)
+"capabilities": {"extensions": [{
+  "uri": "https://schema.oasf.outshift.com/1.1.0/objects/discovery",
+  "params": {"schema_version": "1.1.0",
+    "skills": [{"name": "software_engineering/code_debugging/error_handling", "id": 60602}]}
+}]}</code></pre>
+ <p class="meta">The record and CLI come from the AGNTCY docs and the <code>dirctl</code> README. The record description is shortened.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>It is under neutral governance (Linux Foundation, Apache-2.0), with Cisco, Dell, Google Cloud, Oracle and Red Hat as formative members (Jul 2025).</li>
+  <li>Content addressing plus signatures give exact, verifiable pinning of what an agent claims to be.</li>
+  <li>Its trust model is serious: Sigstore, KMS, re-verified DID, DNS and SPIFFE claims, and mTLS.</li>
+  <li>It complements A2A and MCP instead of forking them. Records wrap cards and manifests, and skills embed into AgentCards.</li>
+  <li>Versioned, immutable schemas with a taxonomy make capability search precise.</li>
+  <li>It reuses OCI registries, regsync and libp2p instead of new storage technology.</li>
+  <li>Active development: Directory, OASF and SLIM all released in Nov and Dec 2026.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Adoption is small: a few hundred stars per repo (Dec 2026), and I found no independent production references.</li>
+  <li>It churns: ACP, the Workflow Server and the IO mapper were archived, and OASF 1.2.0 broke the A2A and MCP module layout.</li>
+  <li>I found no sign it has joined the Linux Foundation's Agentic AI Foundation, where MCP and A2A sit. Its long-term role next to A2A's own discovery is unclear.</li>
+  <li>Many moving parts (OCI registry, DHT, reconciler, SPIRE, SLIM) for what many teams need as a simple catalog.</li>
+  <li>Skills are labels, not input/output contracts. A record tells you what an agent does, not how to call it with typed data.</li>
+  <li>The hosted schema server and much tooling sit under Cisco Outshift domains (<code>schema.oasf.outshift.com</code>).</li>
+  <li>DHT search is eventually consistent and can return stale or incomplete results.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Internal agent and MCP server catalog</h3><p>Teams publish signed records, and harnesses discover approved agents by skill.</p></div>
+  <div><h3>Cross-organization discovery</h3><p>Federated nodes share records, and ownership claims prove who stands behind each one.</p></div>
+  <div><h3>Supply-chain trust for agents</h3><p>Pin an agent by CID, verify its signature and claims, then translate it to an A2A or MCP config.</p></div>
+  <div><h3>Encrypted multi-party agent messaging</h3><p>SLIM groups with MLS when traffic crosses untrusted intermediaries.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> organizations with many agents and MCP servers that need signed, searchable, versioned descriptions across teams or companies. &nbsp; <span class="nofit">Poor fit:</span> running or orchestrating agents, typed model invocation, or a single team with a handful of agents.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A <b>capability descriptor per model</b>, whether LLM, classifier, DMN decision or policy, versioned and validated against a declared schema version, in the spirit of OASF records. Unlike OASF, add typed input and output schemas. That is the gap AGNTCY leaves, and the fix for mononest's prompt-only interface.</li>
+  <li><span class="tag">Adopt</span> <b>Content-addressed pinning</b>: record the digest of the exact descriptor and model version in each run's event log. A resumed or replayed run then uses the same contract, which supports durability.</li>
+  <li><span class="tag">Adopt</span> <b>Wrap, don't replace</b>: when vian exposes an agent externally, emit an A2A AgentCard and MCP tool metadata from the same descriptor, and optionally embed OASF skills with the discovery extension.</li>
+  <li><span class="tag">Consider</span> Publishing vian-hosted agents to an AGNTCY Directory, or importing from one, through an adapter, if users need cross-team discovery. Keep it out of the core.</li>
+  <li><span class="tag">Consider</span> Its claim-verification approach (signed ownership, re-verified on a schedule) for third-party tools and models that vian loads.</li>
+  <li><span class="tag">Avoid</span> Running a DHT, OCI registry or SLIM network as part of vian. Discovery is not vian's problem, and the operational cost is high.</li>
+  <li><span class="tag">Avoid</span> Building on the archived Agent Connect Protocol or on OASF module internals that changed in 1.2.0. Depend on A2A and MCP for invocation.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.agntcy.org/">AGNTCY documentation home</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/agntcy/oasf">agntcy/oasf README</a> and <a href="https://github.com/agntcy/oasf/releases/tag/v1.2.0">OASF v1.2.0 release notes</a> (17 Dec 2026)</li>
+  <li><a href="https://github.com/agntcy/docs/blob/main/docs/oasf/agent-record-guide.md">Creating an Agent Record</a>, <a href="https://github.com/agntcy/docs/blob/main/docs/oasf/discovery-extension.md">Discovery Extension</a>, <a href="https://github.com/agntcy/docs/blob/main/docs/oasf/translation.md">Translation Service</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/agntcy/dir">agntcy/dir README</a> and <a href="https://github.com/agntcy/dir/blob/main/cli/README.md">dirctl README</a> (v1.9.2, 25 Nov 2026)</li>
+  <li><a href="https://github.com/agntcy/dir/tree/main/docs/content/dir">Directory docs: architecture, store, routing, trust model</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/agntcy/slim">agntcy/slim README</a> (v3.6.0, 17 Dec 2026)</li>
+  <li><a href="https://github.com/agntcy">agntcy GitHub organization: repo list, archived repos, stars</a> (read 21 Dec 2026)</li>
+  <li><a href="https://www.linuxfoundation.org/press/linux-foundation-welcomes-the-agntcy-project-to-standardize-open-multi-agent-system-infrastructure-and-break-down-ai-agent-silos">Linux Foundation welcomes the AGNTCY project</a> (29 Jul 2025)</li>
+  <li><a href="https://www.theregister.com/2025/07/30/agntcy_lf_donation/">The Register: Cisco donates AGNTCY to the LF</a> (30 Jul 2025)</li>
+  <li><a href="https://datatracker.ietf.org/doc/html/draft-mp-agntcy-ads-02">IETF draft-mp-agntcy-ads-02</a> (Jul 2026)</li>
+  <li><a href="https://arxiv.org/html/2509.18787v1">arXiv 2509.18787: Agent Directory Service paper</a> (Sep 2025)</li>
+  <li><a href="https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation">Linux Foundation forms the Agentic AI Foundation</a> (9 Dec 2025)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

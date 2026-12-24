@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DBOS dissected</title>
+<meta name="claude:search" content="An architecture teardown of DBOS Transact, the MIT-licensed library that makes workflows durable by checkpointing them to Postgres, with no orchestration server. Covers its system-database schema, recovery, queues, workflow patching and versioning, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>DBOS</h1>
+   <p class="lede">DBOS Transact is an open-source durable workflow library for Python, TypeScript, Go and Java. It runs inside your own process and checkpoints every workflow and step to a Postgres (or SQLite) system database. DBOS, Inc. adds an optional, proprietary control plane called Conductor.</p>
+   <p class="verdict">The database is the orchestrator. There is no separate server: crash recovery, queues, timers, messaging and versioning are all rows and queries in your Postgres. This gives the smallest durable footprint available, with Temporal-style determinism rules and fewer operator tools in the open-source core.</p>
+   <div class="facts">
+    <div><b>1,770 / 1,479</b><span>GitHub stars, transact-py / transact-ts (21 Dec 2026). Go 894, Java 252</span></div>
+    <div><b>MIT</b><span>Library. Conductor and Enterprise Extensions are proprietary</span></div>
+    <div><b>Py · TS · Go · Java</b><span>One system-database schema shared by all four</span></div>
+    <div><b>DBOS, Inc.</b><span>Co-founded by Mike Stonebraker and Matei Zaharia. $8.5M seed (Mar 2024)</span></div>
+    <div><b>Postgres only</b><span>Required infrastructure. SQLite also supported</span></div>
+    <div><b>py 3.9.0</b><span>Released 18 Dec 2026. TS v5.9 and Go v1.11.0 the same week</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="DBOS architecture: several application processes each embed the DBOS library and write workflow inputs and step outputs to one Postgres system database; recovery and queue dequeue read from the same tables; Conductor is an optional control plane reached over outbound websockets with no database access.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="40" width="250" height="150" rx="8"/>
+     <rect x="36" y="94" width="218" height="80" rx="6" stroke="var(--acc)" stroke-width="2"/>
+     <rect x="20" y="240" width="250" height="150" rx="8"/>
+     <rect x="36" y="294" width="218" height="80" rx="6"/>
+     <rect x="380" y="120" width="240" height="270" rx="8"/>
+     <rect x="420" y="20" width="200" height="58" rx="6" stroke-dasharray="6 5"/>
+     <path d="M270 300 H372"/>
+     <path d="M270 60 C 340 60, 350 40, 412 40" stroke-dasharray="4 3"/>
+     <path d="M270 262 C 345 262, 345 62, 412 62" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2">
+     <path d="M254 140 H372"/>
+     <path d="M372 172 H262"/>
+    </g>
+    <g fill="currentColor"><path d="M270 296 l-8 4 8 4z"/><path d="M412 36 l8 4 -8 4z"/><path d="M412 58 l8 4 -8 4z"/></g>
+    <g fill="var(--acc)"><path d="M372 136 l8 4 -8 4z"/><path d="M262 168 l-8 4 8 4z"/></g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="145" y="62" text-anchor="middle" font-weight="600">App process A (executor-a)</text>
+     <text x="145" y="80" text-anchor="middle">your HTTP server, cron, consumers</text>
+     <text x="48" y="114" font-weight="600">DBOS library</text>
+     <text x="48" y="132">@workflow  @step</text>
+     <text x="48" y="148">queue poller, recovery,</text>
+     <text x="48" y="164">scheduler, timers</text>
+     <text x="145" y="262" text-anchor="middle" font-weight="600">App process B (executor-b)</text>
+     <text x="145" y="280" text-anchor="middle">same code, same DB</text>
+     <text x="48" y="314" font-weight="600">DBOS library</text>
+     <text x="48" y="332">listens to chosen queues</text>
+     <text x="48" y="348">(e.g. "gpu", "tenant-x")</text>
+     <text x="48" y="364">resumes from checkpoints</text>
+     <text x="500" y="142" text-anchor="middle" font-weight="600">Postgres system database</text>
+     <text x="396" y="168">workflow_status</text>
+     <text x="396" y="184" fill="var(--mute)">  status, executor, app version</text>
+     <text x="396" y="206">operation_outputs</text>
+     <text x="396" y="222" fill="var(--mute)">  (workflow, step #) -&gt; output</text>
+     <text x="396" y="244">notifications  (send / recv)</text>
+     <text x="396" y="264">workflow_events  (set / get)</text>
+     <text x="396" y="284">streams  (write / read)</text>
+     <text x="396" y="304">queues, workflow_schedules</text>
+     <text x="396" y="324">application_versions</text>
+     <text x="396" y="352" fill="var(--mute)">LISTEN/NOTIFY wakes waiters;</text>
+     <text x="396" y="368" fill="var(--mute)">FOR UPDATE SKIP LOCKED dequeues</text>
+     <text x="520" y="44" text-anchor="middle" font-weight="600">Conductor (optional)</text>
+     <text x="520" y="62" text-anchor="middle" fill="var(--mute)">no access to your DB</text>
+     <text x="313" y="132" text-anchor="middle">checkpoint</text>
+     <text x="313" y="188" text-anchor="middle">replay outputs</text>
+     <text x="321" y="292" text-anchor="middle">dequeue, recover</text>
+     <text x="296" y="38" fill="var(--mute)">websocket</text>
+     <text x="145" y="412" text-anchor="middle" fill="var(--mute)">no orchestration server anywhere</text>
+    </g>
+   </svg>
+   <figcaption>Every durable fact is a row in your Postgres. The library in each process writes checkpoints and reads them back to recover (orange path). Conductor only observes and coordinates over outbound websockets.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a library that turns Postgres rows into workflow state, queues and signals</h2>
+ <p>The docs describe DBOS as "an open-source library that runs inside your application and checkpoints workflows to Postgres. There's no separate orchestration server and no infrastructure required besides Postgres." Each process that imports DBOS is a full participant. It runs workflows, polls queues, fires schedules, wakes timers and recovers crashed work. Coordination happens only through the shared system database.</p>
+
+ <h3>Where state lives (system database schema, from <code>dbos/_migration.py</code>)</h3>
+ <ul>
+  <li><b><code>workflow_status</code></b>: one row per workflow. It holds the ID, status, name, inputs, output or error, <code>executor_id</code>, <code>application_version</code>, <code>recovery_attempts</code>, queue name, deadline, <code>deduplication_id</code> and priority. A unique index on (queue, dedup ID) enforces deduplication.</li>
+  <li><b><code>operation_outputs</code></b>: one row per step, keyed by <code>(workflow_uuid, function_id)</code>, where <code>function_id</code> is the step's position in the workflow. It stores the function name, output or error, and any child workflow ID. This table is the journal.</li>
+  <li><b><code>notifications</code>, <code>workflow_events</code>, <code>streams</code></b>: the backing for <code>send</code>/<code>recv</code>, <code>set_event</code>/<code>get_event</code> and durable streams. Postgres triggers <code>pg_notify</code> waiting processes, so they don't poll.</li>
+  <li><b><code>queues</code>, <code>workflow_schedules</code>, <code>application_versions</code></b>: queue configuration (concurrency, rate limits, partitions), cron schedules, and the version registry used for routing and rollback.</li>
+ </ul>
+ <p>Each step costs one database write. Each workflow costs two more, one for its inputs and one for its outcome. The architecture page puts throughput at about 1,000 operations per second per vCPU of Postgres. It advises keeping large payloads in external storage and checkpointing only references.</p>
+
+ <h3>How recovery works</h3>
+ <p>Every process has an <code>executor_id</code>. On a single node, DBOS scans at startup for <code>PENDING</code> workflows owned by that executor and re-enqueues them on an internal queue. A crashed workflow is re-invoked with its checkpointed inputs. Each step call looks up <code>(workflow_id, function_id)</code> first. A recorded output is returned without running the step again. Execution continues live from the first step with no checkpoint. If the step name at a position differs from the recorded one, the library raises <code>DBOSStepNondeterminismError</code>. In a fleet, Conductor detects a lost websocket and, after a grace period, tells a live server with a compatible version to recover that executor's workflows. Without Conductor you coordinate this yourself.</p>
+
+ <figure style="max-width:780px">
+  <svg viewBox="0 0 640 320" role="img" aria-label="DBOS workflow status machine: DELAYED and ENQUEUED lead to PENDING; PENDING ends in SUCCESS, ERROR, CANCELLED or MAX_RECOVERY_ATTEMPTS_EXCEEDED; PENDING can become SUSPENDED and return to ENQUEUED on wake; crash recovery re-enqueues PENDING work.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="40" width="110" height="40" rx="20"/>
+    <rect x="20" y="130" width="110" height="40" rx="20"/>
+    <rect x="230" y="130" width="120" height="40" rx="20" stroke="var(--acc)" stroke-width="2"/>
+    <rect x="230" y="230" width="120" height="40" rx="20"/>
+    <rect x="460" y="20" width="160" height="36" rx="18"/>
+    <rect x="460" y="76" width="160" height="36" rx="18"/>
+    <rect x="460" y="132" width="160" height="36" rx="18"/>
+    <rect x="460" y="188" width="160" height="50" rx="18"/>
+    <path d="M75 80 V122"/>
+    <path d="M350 150 C 400 150, 410 38, 452 38"/>
+    <path d="M350 150 C 400 150, 410 94, 452 94"/>
+    <path d="M350 150 H452"/>
+    <path d="M350 150 C 400 150, 410 213, 452 213"/>
+    <path d="M270 170 V222"/>
+    <path d="M230 250 C 120 250, 75 220, 75 178"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2">
+    <path d="M130 150 H222"/>
+    <path d="M310 130 C 310 90, 120 90, 112 124"/>
+   </g>
+   <g fill="currentColor"><path d="M71 122 l4 8 4-8z"/><path d="M452 34 l8 4 -8 4z"/><path d="M452 90 l8 4 -8 4z"/><path d="M452 146 l8 4 -8 4z"/><path d="M452 209 l8 4 -8 4z"/><path d="M266 222 l4 8 4-8z"/><path d="M71 178 l4 -8 4 8z"/></g>
+   <g fill="var(--acc)"><path d="M222 146 l8 4 -8 4z"/><path d="M106 122 l5 9 4-9z"/></g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="75" y="64" text-anchor="middle" font-weight="600">DELAYED</text>
+    <text x="75" y="154" text-anchor="middle" font-weight="600">ENQUEUED</text>
+    <text x="290" y="154" text-anchor="middle" font-weight="600">PENDING</text>
+    <text x="290" y="254" text-anchor="middle" font-weight="600">SUSPENDED</text>
+    <text x="540" y="42" text-anchor="middle">SUCCESS</text>
+    <text x="540" y="98" text-anchor="middle">ERROR</text>
+    <text x="540" y="154" text-anchor="middle">CANCELLED</text>
+    <text x="540" y="210" text-anchor="middle">MAX_RECOVERY_</text>
+    <text x="540" y="226" text-anchor="middle">ATTEMPTS_EXCEEDED</text>
+    <text x="68" y="106" text-anchor="end">delay ends</text>
+    <text x="176" y="142" text-anchor="middle">dequeued</text>
+    <text x="210" y="84" text-anchor="middle">crash: re-enqueue, replay steps</text>
+    <text x="278" y="202">recv / sleep</text>
+    <text x="278" y="216">suspend=True</text>
+    <text x="150" y="268" text-anchor="middle">message or timer wakes it</text>
+    <text x="20" y="296" fill="var(--mute)">SUSPENDED needs Enterprise Extensions.</text>
+    <text x="20" y="312" fill="var(--mute)">Uncaught exceptions end in ERROR and are not retried by recovery.</text>
+   </g>
+  </svg>
+  <figcaption>Workflow lifecycle as stored in <code>workflow_status.status</code>. Recovery re-enqueues a PENDING workflow and replays it against <code>operation_outputs</code>.</figcaption>
+ </figure>
+
+ <h3>Deployment model</h3>
+ <p>Run any number of identical processes (Kubernetes, EC2, Cloud Run) against one system database. Every process polls the queues it listens to (<code>DBOS.listen_queues</code>), so a fleet can split into GPU, CPU or per-tenant pools. Several applications can share one system database with isolated namespaces and still enqueue each other's work. All servers of one application must use the same language. Cross-language calls go through <code>DBOSClient</code>. Conductor (self-hosted or SaaS) adds dashboards, recovery coordination, retention, autoscaling, version management, alerting, an MCP server and Prometheus metrics. If Conductor goes away, workflows keep running on the system database alone.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: put the orchestrator in the database and the runtime in a library</h2>
+ <div class="dec"><h3>Library, not server</h3><p>Durability is a decorator on your functions, running in your process. There is no cluster to deploy.</p><p class="why">Why: the founders' thesis is that Postgres already provides transactions, durability and HA, so a separate orchestrator is redundant infrastructure on the critical path. Cost: every process carries scheduling and recovery logic, a fleet needs Conductor or homemade coordination for cross-node recovery, and the open-source edition has no UI.</p></div>
+ <div class="dec"><h3>Postgres as journal, queue and message bus</h3><p>Queues dequeue with <code>SELECT … FOR UPDATE SKIP LOCKED</code>, ordered by priority and creation time. Messages and events use tables plus LISTEN/NOTIFY triggers.</p><p class="why">Why: one dependency you already run, operate and back up, and you can inspect state with SQL. Cost: throughput is bounded by Postgres write capacity (about 1k ops/s per vCPU; about 20k no-op workflows/s on one 16-core RDS shard in DBOS's Oct 2026 benchmark). Beyond that you need sharding, which the Python code lists as an Enterprise entitlement.</p></div>
+ <div class="dec"><h3>Positional, deterministic replay</h3><p>Steps are keyed by call order (<code>function_id</code>). A workflow must call the same steps with the same inputs in the same order.</p><p class="why">Why: it is simple and fast. Recovery is a primary-key lookup per step, with no step-ID hashing or event-history parsing. Cost: inserting or reordering steps breaks in-flight runs unless you guard the change with <code>DBOS.patch()</code> or version pinning. LLM-driven branching has to happen on recorded step outputs only.</p></div>
+ <div class="dec"><h3>Explicit versioning with two escape hatches</h3><p>Each workflow records its <code>application_version</code>, which defaults to a hash of the workflow source. Recovery only goes to processes running the same version. <code>DBOS.patch("name")</code> inserts a marker row so new runs take the new branch and old runs keep the old one. <code>deprecate_patch</code> lets you retire it.</p><p class="why">Why: long agent runs outlive deploys. Blue-green deployment plus patches lets code change safely. Cost: you must run old versions until they drain, or buy Enterprise auto-upgrade, and patch markers pile up in code.</p></div>
+ <div class="dec"><h3>Operator actions as first-class API: fork, rewind, resume, cancel</h3><p><code>fork_workflow(id, start_step)</code> copies inputs and steps up to a chosen step into a new workflow ID. <code>rewind_workflow</code> re-executes from a step in place. <code>resume_workflow</code> restarts from the last completed step.</p><p class="why">Why: with a positional journal, "restart from step N with fixed code" is a cheap row copy. This is valuable after a bad prompt or tool bug. Cost: forking re-runs side effects after step N, so the operator has to reason about idempotency.</p></div>
+ <div class="dec"><h3>Open core with a proprietary control plane</h3><p>MIT library. Conductor and the <code>dbos-enterprise</code> package are proprietary and need a paid key for production. Per the <code>_enterprise.py</code> contract (Dec 2026), the enterprise features are auto-upgrade, sharding, suspend, external storage and workflow archive.</p><p class="why">Why: it funds the company while keeping the runtime embeddable. Cost: the features long-running agents most need at scale (suspended waits that free threads, external payload storage, a dashboard) sit behind the licence.</p></div>
+ <div class="dec"><h3>Durable objects for entities, workflows for processes (Dec 2026)</h3><p><code>@DBOS.durable_object</code> classes keep key-value state in Postgres. Their methods run as workflows and can be queried while running. Available in Python, TS and Go, fully open source.</p><p class="why">Why: an agent's identity and memory outlive any single run. Keeping conversation state off the workflow history keeps each turn's history short and makes code upgrades easier. Cost: it is new (15 Dec 2026), and you must serialise concurrent method calls yourself, for example with a single-concurrency queue.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent durable primitives, with agent features left to integrations</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The model call is your code in a <code>@DBOS.step</code>. First-party integrations exist for the OpenAI Agents SDK (<code>dbos-openai-agents</code>, <code>DBOSRunner</code>) and Vercel AI SDK. Pydantic AI and LlamaIndex also integrate.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Any Python, TS, Go or Java function can be a step, with no payload format imposed. <code>listen_queues</code> routes work to GPU or CPU pools. Only the per-row size and Postgres write cost limit large tensors, so store those by reference.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Postgres-transactional checkpoints. A completed step "will never be re-executed". Durable step retries with backoff (<code>durable_retries=True</code>). Durable timeouts that cancel children. Fork, rewind and resume. Version-aware recovery.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>DBOS.recv(topic, timeout_seconds)</code> plus <code>DBOS.send</code> (exactly-once from a workflow, or with an <code>idempotency_key</code>). Waits can last days or weeks. In the open-source edition a waiting workflow holds a thread. <code>suspend=True</code> frees it but needs Enterprise.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Child workflows, queues and cross-workflow messaging are the building blocks. There is no agent, router or handoff abstraction of its own.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Tools are steps. The DBOS MCP server (Mar 2026) lets an agent list, inspect and fork workflows. It is an operations tool, not an agent tool layer.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Durable objects (Dec 2026) give agents long-lived key-value state in Postgres. <code>set_event</code> publishes queryable workflow state. Large context should go to external storage (Enterprise) or your own blob store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>OpenTelemetry tracing and logs in the library. Workflow state is queryable with SQL or <code>list_workflows</code>. Dashboards, alerting and metrics come with Conductor.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>None built in. Fork-from-step is useful for replaying a run with a changed prompt, but there is no scoring or dataset support.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>write_stream</code>/<code>read_stream</code> are durable, append-only and ordered. Writes from a workflow are exactly-once and writes from a step are at-least-once. Readers can start from any offset. They suit progress and partial output better than token-by-token streaming.</p></div>
+ <div class="cap"><b>Versioning</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Application versions, patching with deprecation, version-routed enqueue, rollback with <code>set_latest_application_version</code>, and optional auto-upgrade. This is the most complete versioning story of the three engines.</p></div>
+ <div class="cap"><b>Scaling &amp; flow control</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Queues with global, per-worker and per-partition concurrency, rate limiters, priority and deduplication. DBOS reports 1M workflows/s across 50 Postgres shards (vendor benchmark, Oct 2026).</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: two decorators, plus a handful of durable primitives on the <code>DBOS</code> class</h2>
+ <div class="two">
+  <div>
+   <h3>Core abstractions</h3>
+   <ul>
+    <li><b>Workflow</b> (<code>@DBOS.workflow()</code>): deterministic orchestration whose inputs and outcome are checkpointed. Its ID (<code>SetWorkflowID</code>) is the idempotency key.</li>
+    <li><b>Step</b> (<code>@DBOS.step(...)</code> or <code>DBOS.run_step</code>): non-deterministic work with a checkpointed output. Optional retries: <code>max_attempts</code>, <code>interval_seconds</code>, <code>backoff_rate</code>, <code>should_retry</code>, <code>durable_retries</code>.</li>
+    <li><b>Queue</b> (<code>DBOS.register_queue</code>): <code>worker_concurrency</code>, <code>global_concurrency</code>, <code>partition_*</code>, <code>limiter</code>, polling interval.</li>
+    <li><b>Communication</b>: <code>send</code>/<code>recv</code>, <code>set_event</code>/<code>get_event</code>, <code>write_stream</code>/<code>read_stream</code>, <code>DBOS.sleep</code>.</li>
+    <li><b>Management</b>: <code>list_workflows</code>, <code>cancel_workflow</code>, <code>resume_workflow</code>, <code>fork_workflow</code>, <code>rewind_workflow</code>. <b>Versioning</b>: <code>patch</code> and <code>deprecate_patch</code>.</li>
+    <li><b>Durable object</b> (<code>@DBOS.durable_object</code>): an entity whose state lives in Postgres and whose methods are workflows.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Rules you must follow</h3>
+   <ul>
+    <li>Workflows call the same steps, with the same inputs, in the same order, given the same step results.</li>
+    <li>Time, randomness, API and database calls, and model calls go in steps.</li>
+    <li>Steps should be idempotent. They are at-least-once until their output is recorded.</li>
+    <li>Uncaught workflow exceptions end in <code>ERROR</code> and recovery does not retry them.</li>
+    <li>Breaking changes need <code>DBOS.patch</code> or version pinning.</li>
+   </ul>
+  </div>
+ </div>
+ <h3>An approval-gated agent turn (Python, using APIs verified in the DBOS docs and source)</h3>
+<pre><code>from dbos import DBOS, DBOSConfig, SetWorkflowID
+
+DBOS(config={"name": "agent", "system_database_url": DB_URL})
+
+@DBOS.step(retries_allowed=True, max_attempts=5, interval_seconds=2)
+def call_model(messages: list[dict]) -&gt; dict:
+    return llm.chat(messages)            # any provider or decision model
+
+@DBOS.step()
+def run_tool(name: str, args: dict) -&gt; str:
+    return TOOLS[name](**args)           # side effect, checkpointed once done
+
+@DBOS.workflow()
+def agent_turn(messages: list[dict]) -&gt; str:
+    while True:
+        reply = call_model(messages)     # replayed from Postgres after a crash
+        if not reply["tool_calls"]:
+            return reply["text"]
+        for call in reply["tool_calls"]:
+            if call["name"] in DANGEROUS:
+                DBOS.set_event("pending_approval", call)       # UI can poll this
+                decision = DBOS.recv("approval", timeout_seconds=86_400)
+                if decision != "approve":                      # None on timeout
+                    return "Action declined or expired."
+            messages.append({"role": "tool", "content": run_tool(call["name"], call["args"])})
+
+DBOS.launch()
+with SetWorkflowID(f"turn-{session_id}-{turn_no}"):    # idempotent start
+    handle = DBOS.start_workflow(agent_turn, history)
+# Elsewhere, e.g. an approval webhook:
+DBOS.send(handle.workflow_id, "approve", topic="approval")</code></pre>
+ <p class="meta"><code>llm</code>, <code>TOOLS</code>, <code>DANGEROUS</code>, <code>DB_URL</code>, <code>session_id</code> and <code>history</code> are your own code. Without Enterprise suspend mode, the waiting <code>recv</code> holds a thread in its process until the message or timeout arrives. Both survive restarts.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The lowest operations cost of any durable engine: add a library, point it at Postgres (or SQLite for development), and you are done.</li>
+  <li>State is plain SQL tables you can query, back up, replicate and join with application data.</li>
+  <li>Steps that use the application database can commit exactly once in the same transaction as their checkpoint.</li>
+  <li>The strongest versioning toolkit reviewed: version-aware recovery, patches with deprecation, version-routed queues and rollback.</li>
+  <li>Fork, rewind and resume from any step make debugging agent runs cheap: fix a prompt and re-run from step N.</li>
+  <li>Four language SDKs share one schema, released in lockstep (Dec 2026).</li>
+  <li>MIT licence on the runtime, safe to embed in a product.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Strict positional determinism. Agent code that changes often needs care with patches.</li>
+  <li>In open source, long waits hold threads. Suspend, sharding, external storage, archiving and auto-upgrade need the proprietary Enterprise package.</li>
+  <li>Cross-node recovery and the dashboard rely on Conductor, which is proprietary and needs a paid key for production.</li>
+  <li>Postgres is both the bottleneck and a single point of failure. Each step adds a write, and high scale needs sharding.</li>
+  <li>No agent abstractions (routing, handoffs, tools), so you bring a framework or build one.</li>
+  <li>Small community compared with Temporal: about 1.8k stars on the main SDK (Dec 2026).</li>
+  <li>All servers of one app must use one language. Polyglot fleets talk through <code>DBOSClient</code>.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Durable agents inside an existing Postgres app</h3><p>A Python or TS service adds crash-proof agent turns, approvals and retries with no new infrastructure.</p></div>
+  <div><h3>Long-lived agent identity</h3><p>Durable objects hold an agent's memory and settings for months while each user turn runs as a short workflow.</p></div>
+  <div><h3>Data and ML pipelines with exactly-once writes</h3><p>Steps that write to the app database commit with their checkpoint, which suits ingestion, enrichment and batch inference.</p></div>
+  <div><h3>Tenant- or hardware-partitioned work queues</h3><p>Partitioned queues with per-key concurrency, and processes that listen only to "gpu" or per-tenant queues.</p></div>
+  <div><h3>Debugging and replaying failed runs</h3><p>Fork a failed agent run from the step before the bad tool call, with fixed code, under a new ID.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams already on Postgres who want durable agents embedded in their own service, with SQL-visible state and careful versioning. &nbsp; <span class="nofit">Poor fit:</span> very high step volumes without paying for sharding; many concurrent long waits without Enterprise suspend; teams that want a managed agent platform or a full UI without a commercial licence.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> DBOS's schema as the reference for vian's built-in Postgres journal: a run table (status, executor, app version, dedup key, deadline) plus a step-output table keyed by (run, step). This directly fixes mononest's in-memory state.</li>
+  <li><span class="tag">Adopt</span> Approvals as <code>recv(topic, timeout)</code> plus an exactly-once <code>send</code> with an idempotency key, and a published <code>set_event</code> so UIs can show what is pending. Because these are rows, a restart loses nothing.</li>
+  <li><span class="tag">Adopt</span> Record an <code>application_version</code> per run, recover only on matching versions, and support a <code>patch(name)</code> marker. vian's agent loops will outlive deploys.</li>
+  <li><span class="tag">Adopt</span> Fork, rewind and resume from step N as operator actions. They are cheap with a step-indexed journal and very useful for model and decision-policy debugging.</li>
+  <li><span class="tag">Adopt</span> A library-first deployment: the harness runs inside the user's process with no mandatory server. This keeps vian vendor-neutral, which avoids mononest's single-vendor flaw.</li>
+  <li><span class="tag">Avoid</span> Holding a thread per waiting run. vian's open core should implement suspend-to-row and wake on notify or a deadline index from day one, as described in DBOS's Nov 2026 post.</li>
+  <li><span class="tag">Avoid</span> Purely positional step keys for an agent loop whose shape changes often. Key steps by (name, occurrence) and keep the position only as a check.</li>
+  <li><span class="tag">Consider</span> DBOS as vian's first external durability adapter for Python. MIT licence, Postgres-only, and an existing Pydantic AI precedent. Keep model and tool calls behind vian's own step interface so classifiers and RL policies journal the same way LLM calls do.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.dbos.dev/architecture">DBOS architecture</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/dbos-inc/dbos-transact-py">dbos-inc/dbos-transact-py</a>: <code>dbos/_migration.py</code>, <code>_sys_db.py</code>, <code>_recovery.py</code>, <code>_enterprise.py</code>, <code>_dbos.py</code> (main branch, read 21 Dec 2026; stars and releases via GitHub API)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/workflow-tutorial">Workflow tutorial</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/step-tutorial">Step tutorial</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/queue-tutorial">Queue tutorial</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/workflow-communication">Workflow communication</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/workflow-management">Workflow management</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/python/tutorials/upgrading-workflows">Upgrading workflows: versioning and patching</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.dbos.dev/blog/intro-durable-objects">Introducing Durable Objects</a> (15 Dec 2026)</li>
+  <li><a href="https://www.dbos.dev/blog/workflow-suspend">How to give millions of workflows quality sleep</a> (18 Nov 2026)</li>
+  <li><a href="https://www.dbos.dev/blog/one-million-workflows">Scaling a Postgres queue to 1M workflows/sec</a> (28 Oct 2026)</li>
+  <li><a href="https://www.dbos.dev/blog/dbos-new-features-march-2026">DBOS product enhancements, March 2026</a> (Mar 2026)</li>
+  <li><a href="https://docs.dbos.dev/integrations/openai-agents">DBOS + OpenAI Agents SDK integration</a> (accessed Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/why-dbos">Why DBOS</a> (accessed Dec 2026)</li>
+  <li><a href="https://techcrunch.com/2024/03/12/new-startup-from-postgres-creator-puts-the-database-at-heart-of-software-stack/">TechCrunch: DBOS seed</a> (12 Mar 2024)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

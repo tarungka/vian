@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strands Agents dissected</title>
+<meta name="claude:search" content="An architecture teardown of Strands Agents, the open-source agent SDK from AWS for Python, TypeScript and Rust. It covers the model-driven agent loop, hooks, interrupts, interventions, snapshot sessions, multi-agent patterns and decision models. It includes pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Strands Agents</h1>
+   <p class="lede">An open-source agent SDK from AWS for Python, TypeScript and Rust. It runs a model-driven tool loop in your own process, with no hosted control plane, and adds hooks, interrupts, sessions, multi-agent patterns and a pre-assembled &ldquo;harness&rdquo; agent on top.</p>
+   <p class="verdict">Strands is a library, not a runtime. The model decides the control flow, and the SDK gives you typed hooks around every step. Durability is snapshot-based: state is saved after each message or invocation, not journaled per step. Crash-safe execution comes from pairing it with Temporal or hosting it on AgentCore.</p>
+   <div class="facts">
+    <div><b>38.5M</b><span>PyPI downloads/month, <code>strands-agents</code> (Dec 2026)</span></div>
+    <div><b>9,547</b><span>GitHub stars, harness-sdk (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Py · TS · Rust</b><span>Rust is a developer preview</span></div>
+    <div><b>AWS</b><span>Maker; first release May 2025</span></div>
+    <div><b>py 1.70.0</b><span>ts 1.29.0, 15 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Strands architecture: the application calls an in-process Agent whose loop alternates model calls and tool execution, with hooks and interventions around every step, a session manager snapshotting state to storage, and pluggable model providers, tools and OpenTelemetry export.">
+    <defs>
+     <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="sb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="10" y="10" width="620" height="410" rx="10" stroke-dasharray="6 5" opacity=".55"/>
+     <rect x="22" y="180" width="100" height="70" rx="6"/>
+     <rect x="170" y="70" width="270" height="36" rx="6"/>
+     <rect x="170" y="120" width="270" height="180" rx="8"/>
+     <rect x="190" y="160" width="90" height="44" rx="5" stroke="#ff4f00" stroke-width="2"/>
+     <rect x="330" y="160" width="90" height="44" rx="5" stroke="#ff4f00" stroke-width="2"/>
+     <rect x="190" y="240" width="230" height="44" rx="5"/>
+     <rect x="470" y="110" width="150" height="62" rx="6"/>
+     <rect x="470" y="200" width="150" height="62" rx="6"/>
+     <rect x="470" y="330" width="150" height="50" rx="6"/>
+     <rect x="170" y="340" width="130" height="44" rx="6"/>
+     <rect x="320" y="340" width="120" height="44" rx="6"/>
+    </g>
+    <g fill="none" stroke-width="1.5">
+     <path d="M122 200H166" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M168 232H126" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M280 182H326" stroke="#ff4f00" stroke-width="2" marker-end="url(#sb)"/>
+     <path d="M375 204C375 228 235 228 235 208" stroke="#ff4f00" stroke-width="2" marker-end="url(#sb)"/>
+     <path d="M200 106V118" stroke="currentColor" stroke-dasharray="3 3" marker-end="url(#sa)"/>
+     <path d="M410 106V118" stroke="currentColor" stroke-dasharray="3 3" marker-end="url(#sa)"/>
+     <path d="M235 160V152H466" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M420 190C445 190 445 231 466 231" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M235 284V336" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M300 362H316" stroke="currentColor" marker-end="url(#sa)"/>
+     <path d="M440 280C470 290 480 300 520 326" stroke="currentColor" marker-end="url(#sa)"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+     <text x="22" y="30" font-size="11" opacity=".75">your process: no hosted control plane</text>
+     <text x="72" y="208" text-anchor="middle" font-weight="600">Application</text>
+     <text x="72" y="226" text-anchor="middle" font-size="11">agent(prompt)</text>
+     <text x="72" y="240" text-anchor="middle" font-size="11">or replies</text>
+     <text x="146" y="194" text-anchor="middle" font-size="11">invoke</text>
+     <text x="146" y="248" text-anchor="middle" font-size="11">result</text>
+     <text x="305" y="92" text-anchor="middle" font-size="11.5">hooks + interventions on every step</text>
+     <text x="305" y="140" text-anchor="middle" font-weight="600">Agent (agent loop)</text>
+     <text x="235" y="186" text-anchor="middle">Model call</text>
+     <text x="375" y="186" text-anchor="middle">Tool executor</text>
+     <text x="304" y="174" text-anchor="middle" font-size="10" fill="#ff4f00">tool_use</text>
+     <text x="305" y="234" text-anchor="middle" font-size="11" fill="#ff4f00">tool results appended</text>
+     <text x="305" y="260" text-anchor="middle">messages + agent state</text>
+     <text x="305" y="276" text-anchor="middle" font-size="11">(conversation / context manager)</text>
+     <text x="545" y="132" text-anchor="middle" font-weight="600">Model providers</text>
+     <text x="545" y="148" text-anchor="middle" font-size="11">Bedrock (default), Anthropic,</text>
+     <text x="545" y="162" text-anchor="middle" font-size="11">OpenAI, Gemini, LiteLLM…</text>
+     <text x="545" y="222" text-anchor="middle" font-weight="600">Tools</text>
+     <text x="545" y="238" text-anchor="middle" font-size="10.5">@tool functions, MCP clients,</text>
+     <text x="545" y="252" text-anchor="middle" font-size="11">agents as tools</text>
+     <text x="438" y="236" text-anchor="end" font-size="11">calls</text>
+     <text x="402" y="148" text-anchor="middle" font-size="11">stream()</text>
+     <text x="235" y="362" text-anchor="middle" font-weight="600">Session manager</text>
+     <text x="235" y="376" text-anchor="middle" font-size="11">snapshot_latest</text>
+     <text x="380" y="362" text-anchor="middle" font-weight="600">Storage</text>
+     <text x="380" y="376" text-anchor="middle" font-size="11">file · S3 · custom</text>
+     <text x="242" y="316" font-size="11">saves after message</text>
+     <text x="242" y="330" font-size="11">or invocation</text>
+     <text x="545" y="352" text-anchor="middle" font-weight="600">OpenTelemetry</text>
+     <text x="545" y="368" text-anchor="middle" font-size="11">spans + metrics</text>
+     <text x="512" y="300" font-size="11">traces</text>
+    </g>
+   </svg>
+   <figcaption>The model chooses each next step; the SDK owns the loop, the hooks around it and the snapshot of state between calls. Everything runs inside your process.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one in-process loop, typed extension points, snapshots between turns</h2>
+ <p>The repository <code>strands-agents/harness-sdk</code> (renamed from <code>sdk-python</code> in 2026; the old path redirects) is a monorepo. It holds three SDKs and three &ldquo;harness&rdquo; packages built on them:</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>Package</th><th>What it is</th></tr></thead>
+  <tbody>
+   <tr><td>SDK</td><td><code>strands-agents</code> (PyPI), <code>@strands-agents/sdk</code> (npm), <code>strands</code> (crates.io)</td><td>The agent loop, model providers, tools, hooks, sessions, multi-agent. You assemble the agent.</td></tr>
+   <tr><td>Harness</td><td><code>strands-harness</code>, <code>@strands-agents/harness</code>, Rust crate</td><td>A pre-assembled agent from <code>create_harness()</code>: shell, file and web tools, context management, sessions, memory and a tuned system prompt, with &ldquo;benchmarked defaults&rdquo;.</td></tr>
+   <tr><td>CLI</td><td><code>@strands-agents/cli</code></td><td>Chat with and prototype a harness agent from a terminal.</td></tr>
+   <tr><td>Satellites</td><td><code>evals</code>, <code>box</code>, <code>shell</code>, <code>agent-sop</code></td><td>Separate repos: an evaluation SDK, a Rust sandbox with default-deny Dogwood policies, a shell tool, and agent SOPs.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Components inside one Agent</h3>
+ <ul>
+  <li><b>Agent loop</b> (<code>event_loop/event_loop.py</code> in Python): call the model, and if it stops with <code>tool_use</code>, validate and run the tools, append results and call the model again. The loop ends on <code>end_turn</code>, a stop sequence, a budget limit (<code>limit_turns</code>, <code>limit_total_tokens</code>, <code>limit_output_tokens</code>), <code>cancelled</code>, <code>interrupt</code>, a guardrail or a content filter.</li>
+  <li><b>Model providers</b>: one <code>Model</code> interface that streams. The Python SDK ships Bedrock, Anthropic, OpenAI (Chat and Responses), Gemini, LiteLLM, Mistral, Ollama, llama.cpp, LlamaAPI, SageMaker and Writer adapters, plus a <code>routing</code> module with classifier and fallback strategies.</li>
+  <li><b>Tools</b>: decorated functions, MCP clients (with in-flight cancellation), other agents wrapped as tools, and background tasks. Tool errors go back to the model as error results; they do not crash the loop.</li>
+  <li><b>Hooks</b>: typed events such as <code>BeforeInvocationEvent</code>, <code>BeforeModelCallEvent</code>, <code>BeforeToolsEvent</code>, <code>BeforeToolCallEvent</code> and <code>BeforeNodeCallEvent</code> (multi-agent). Retry strategies, session managers and conversation managers are themselves <code>HookProvider</code>s.</li>
+  <li><b>Interventions</b>: a layer over hooks where handlers return a typed action (<code>Proceed</code>, <code>Deny</code>, <code>Guide</code>, <code>Confirm</code>, <code>Transform</code>). The framework orders them, short-circuits on deny, merges guide feedback and writes one audit stream. Human-in-the-loop, steering, Cedar and Dogwood authorization ship as handlers.</li>
+  <li><b>Session manager</b>: <code>SnapshotSessionManager</code> writes a <code>snapshot_latest</code> to a <code>Storage</code> backend (local file, S3, in-memory or custom) after each message or invocation, and can take immutable checkpoints on a trigger. Graph and Swarm have their own orchestrator-level snapshots.</li>
+  <li><b>Context and memory</b>: conversation managers trim or summarize history, a context offloader moves oversized tool results out of the window, and a <code>MemoryManager</code> extracts long-term facts to a memory store (local file or AgentCore Memory).</li>
+  <li><b>Telemetry</b>: OpenTelemetry tracer and metrics around invocations, model calls, tool calls and decisions.</li>
+ </ul>
+
+ <h3>How one run flows, including a human approval</h3>
+ <div class="two">
+ <div>
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="Interrupt and resume lifecycle: invoke, loop, a hook raises an interrupt, the agent returns stop_reason interrupt and the session manager persists it, the app collects a response, re-invokes with interruptResponse, the hook re-runs with the answer and the loop continues to end_turn.">
+   <defs>
+    <marker id="sc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="sd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="10" y="40" width="110" height="50" rx="6"/>
+    <rect x="160" y="40" width="130" height="50" rx="6"/>
+    <rect x="330" y="40" width="140" height="50" rx="6" stroke="#ff4f00" stroke-width="2"/>
+    <rect x="510" y="40" width="120" height="50" rx="6"/>
+    <rect x="325" y="190" width="155" height="56" rx="6" stroke="#ff4f00" stroke-width="2"/>
+    <rect x="130" y="190" width="170" height="56" rx="6"/>
+   </g>
+   <g fill="none" stroke-width="1.5">
+    <path d="M120 65H156" stroke="currentColor" marker-end="url(#sc)"/>
+    <path d="M290 65H326" stroke="currentColor" marker-end="url(#sc)"/>
+    <path d="M470 65H506" stroke="currentColor" marker-end="url(#sc)"/>
+    <path d="M400 90V186" stroke="#ff4f00" stroke-width="2" marker-end="url(#sd)"/>
+    <path d="M325 218H304" stroke="#ff4f00" stroke-width="2" marker-end="url(#sd)"/>
+    <path d="M230 190C230 140 330 120 360 94" stroke="#ff4f00" stroke-width="2" marker-end="url(#sd)"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+    <text x="65" y="62" text-anchor="middle" font-weight="600">agent(prompt)</text>
+    <text x="65" y="78" text-anchor="middle" font-size="11">restore snapshot</text>
+    <text x="225" y="62" text-anchor="middle" font-weight="600">Model call</text>
+    <text x="225" y="78" text-anchor="middle" font-size="11">stop_reason tool_use</text>
+    <text x="400" y="62" text-anchor="middle" font-weight="600">BeforeToolCallEvent</text>
+    <text x="400" y="78" text-anchor="middle" font-size="11">hook / intervention</text>
+    <text x="570" y="58" text-anchor="middle" font-weight="600">Tool step</text>
+    <text x="570" y="72" text-anchor="middle" font-size="11">yes: tool runs</text>
+    <text x="570" y="85" text-anchor="middle" font-size="11">no: error result</text>
+    <text x="488" y="56" text-anchor="middle" font-size="11">apply</text>
+    <text x="408" y="130" font-size="11" fill="#ff4f00">event.interrupt(name, reason)</text>
+    <text x="408" y="144" font-size="11" fill="#ff4f00">stop_reason = "interrupt"</text>
+    <text x="402" y="212" text-anchor="middle" font-weight="600">Pending interrupt</text>
+    <text x="402" y="228" text-anchor="middle" font-size="11">persisted by session</text>
+    <text x="402" y="240" text-anchor="middle" font-size="11">manager; process may exit</text>
+    <text x="215" y="212" text-anchor="middle" font-weight="600">App collects answer</text>
+    <text x="215" y="228" text-anchor="middle" font-size="11">agent([{interruptResponse:</text>
+    <text x="215" y="240" text-anchor="middle" font-size="11">{interruptId, response}}])</text>
+    <text x="255" y="128" text-anchor="end" font-size="11" fill="#ff4f00">hook re-runs with reply</text>
+    <text x="10" y="24" font-size="11" opacity=".75">One invocation, paused for approval and resumed, possibly in a different process</text>
+    <text x="10" y="286" font-size="11" opacity=".75">Completed tool results are kept on resume. A crash between snapshots loses the in-flight turn.</text>
+   </g>
+  </svg>
+  <figcaption>Interrupts are a separate channel from errors: all callbacks for an event run, their interrupts are collected, and the agent stops only after that.</figcaption>
+ </figure>
+
+ </div>
+ <div>
+ <h3>Where state lives</h3>
+ <p>In memory, on the <code>Agent</code> object: messages, <code>agent.state</code> (a JSON key-value store), interrupt state and metrics. Durable state exists only if you attach a session manager, and then only at snapshot points. An experimental <code>Checkpoint</code> API (Python) adds pause points at <code>after_model</code> and <code>after_tools</code> boundaries, but it records position only and relies on a session manager for the data. In multi-agent systems only the orchestrator may have a session manager; it captures each node&rsquo;s state.</p>
+ <p>Deployment is your choice: the docs cover Lambda, Fargate, App Runner, EKS, EC2, Docker and Bedrock AgentCore Runtime. AgentCore Harness is a managed agent loop &ldquo;powered by Strands&rdquo;.</p>
+ </div>
+ </div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: trust the model for control flow, make every step interceptable</h2>
+ <div class="dec"><h3>Model-driven loop instead of a developer-drawn graph</h3><p>The default agent is a plain tool loop. The model plans, picks tools and decides when it is done. Graph and Workflow exist but are opt-in.</p><p class="why">Why: modern models plan well, and less scaffolding means less code to maintain. Cost: control flow is non-deterministic, harder to test, and there is no compiled graph that a checkpointer can replay node by node.</p></div>
+ <div class="dec"><h3>Library in your process, no control plane</h3><p>The README says to choose Strands &ldquo;when you would otherwise write your own agent loop: it runs in your process with no hosted control plane.&rdquo;</p><p class="why">Why: deploy anywhere, no server to operate, easy to embed. Cost: scaling, isolation, crash recovery and long waits are your problem, or AgentCore&rsquo;s.</p></div>
+ <div class="dec"><h3>Hooks as the low-level primitive, typed interfaces on top</h3><p>A Jan 2026 decision record says high-level features (retry strategies, session and conversation managers) should extend <code>HookProvider</code> but expose domain methods, not raw hooks. Interventions (Oct 2026 design) add typed actions with ordering and short-circuiting.</p><p class="why">Why: one composition model to learn, and safety layers that do not overwrite each other. Cost: several overlapping layers (hooks, plugins, steering, interventions, middleware) to understand.</p></div>
+ <div class="dec"><h3>Interrupts are a separate channel from failures</h3><p>A failure stops the event at once. Interrupts from all callbacks are collected, and the agent stops after every callback has run. Duplicate interrupt names for one event are an error.</p><p class="why">Why: an approval gate and an audit logger on the same event must both see it, or a resumed run would show it to the logger for the first time. Cost: a callback must be safe to re-run on resume, because hooks run again with the response.</p></div>
+ <div class="dec"><h3>Snapshot persistence, not an execution journal</h3><p>Sessions store whole snapshots (<code>snapshot_latest</code> plus optional immutable checkpoints) through a <code>Storage</code> interface; a 2026 design unifies storage across sessions, memory, offloaded results and transcripts.</p><p class="why">Why: simple, backend-agnostic and cheap. Cost: no exactly-once tool execution or step replay. The Temporal plugin fills that gap, but disallows snapshots and requires deterministic hook callbacks.</p></div>
+ <div class="dec"><h3>Byte-level cross-SDK parity only where it is observable</h3><p>Python, TypeScript and Rust must produce identical wire formats, persisted sessions, interrupt state, prompts and metric names. Everything else follows each language&rsquo;s idiom.</p><p class="why">Why: users share sessions and dashboards across languages. Cost: three implementations to keep in lockstep; features land in one SDK first (decision models went TypeScript first, Rust lacks them).</p></div>
+ <div class="dec"><h3>Bedrock as the default model, portability as a tenet</h3><p>Every SDK defaults to Amazon Bedrock and needs AWS credentials unless you pass another model. &ldquo;Embrace common standards&rdquo; is a written tenet (MCP, A2A, OpenTelemetry).</p><p class="why">Why: zero-config for AWS users. Cost: AWS gravity; the first-run experience fails without AWS credentials, and some features (Bedrock guardrails, AgentCore evaluation) assume AWS.</p></div>
+ <div class="dec"><h3>A decision-model primitive beside the chat model</h3><p>The Oct 2026 design adds <code>DecisionModel.ask(state, questions)</code> returning typed answers, probabilities, confidence and an explicit <code>Uncertain</code> value, with LLM, TypeSafe Jev, Decisions API, SageMaker and HTTP backends.</p><p class="why">Why: agents keep asking small closed questions, and fast classifiers answer them cheaper than a chat model. Cost: it sits outside the loop (called from tools, hooks and the router), so it is not yet a graph-routing node.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on control and portability, thin on built-in durability</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>One streaming <code>Model</code> interface with about a dozen providers plus custom ones. Bedrock is the default. A router can pick a model per turn with classifier or fallback strategies. Provider coverage differs by language; Rust is narrower.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>DecisionModel</code> covers boolean and multiple-choice questions with probabilities and calibrated <code>Uncertain</code>; backends include SageMaker endpoints and any HTTP server speaking the System One format. Called from tools, hooks, the router and the HITL risk classifier. Score questions are future work. Not available in Rust.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Snapshots after each message or invocation to file or S3; pending interrupts persist. Experimental cycle checkpoints. No step journal, so a crash mid-turn loses that turn and may re-run a tool. Temporal&rsquo;s partner plugin makes model, tool and MCP calls Activities.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Interrupts from tool-call, tool-batch and model-call hooks and from tools, in Graph and Swarm too. <code>HumanInTheLoop</code> handler with interrupt, stdio, callback and &ldquo;auto&rdquo; modes (a risk classifier escalates only risky calls), plus session trust. Resume works across processes with a session manager.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Agents as tools; Swarm (shared context, tool-based handoffs); Graph (deterministic, cyclic, nestable, edge conditions); Workflow; A2A client and server. Orchestrator-level snapshots and node interrupts.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>@tool</code> functions with schema from type hints, MCP client with cancellation and instrumentation, vended tools, background tasks, structured output. An MCP server teaches coding agents to build with Strands.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Conversation managers (sliding window, summarizing), context-manager presets and token estimation, a context offloader for large results, <code>MemoryManager</code> with extraction to local or AgentCore memory stores. Budgets are in tokens by decision.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OpenTelemetry traces and metrics on by design (&ldquo;traces every decision by default&rdquo;), including <code>decision</code> spans and per-model usage. I did not verify which GenAI semantic-convention version it emits.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Separate <code>strands-agents/evals</code> SDK (v1.14.0, 16 Dec 2026): evaluators, simulators, red teaming, chaos tests, remote-trace evaluation, AgentCore evaluations. Not part of the core loop.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Async event streams of model deltas, tool progress and lifecycle events; <code>BidiAgent</code> for real-time voice (Python) with WebRTC under design.</p></div>
+ <div class="cap"><b>Guardrails &amp; policy</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Interventions with Cedar and Dogwood authorization, LLM steering, Bedrock Guardrails. Strands Box sandboxes tools with default-deny policies.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: an Agent object, decorated tools, and hook events that can pause the loop</h2>
+ <p>Core types: <code>Agent</code> (callable; <code>invoke_async</code>, <code>stream_async</code>, <code>cancel()</code>), <code>AgentResult</code> (<code>stop_reason</code>, <code>message</code>, <code>interrupts</code>), <code>Model</code>, <code>@tool</code> and <code>ToolContext</code>, <code>HookProvider</code> / <code>HookRegistry</code> and event classes, <code>SessionManager</code> and <code>Storage</code>, <code>GraphBuilder</code> and <code>Swarm</code>, <code>DecisionModel</code>. The example below combines the documented interrupt pattern with a snapshot session on S3, so the approval can arrive in a later request.</p>
+<pre><code>from strands import Agent, tool
+from strands.hooks import BeforeToolCallEvent, HookProvider, HookRegistry
+from strands.session import SnapshotSessionManager
+from strands.storage import S3Storage
+
+@tool
+def delete_files(paths: list[str]) -&gt; bool:
+    """Delete the given files."""
+    ...
+
+class ApprovalHook(HookProvider):
+    def register_hooks(self, registry: HookRegistry, **kwargs) -&gt; None:
+        registry.add_callback(BeforeToolCallEvent, self.approve)
+
+    def approve(self, event: BeforeToolCallEvent) -&gt; None:
+        if event.tool_use["name"] != "delete_files":
+            return
+        answer = event.interrupt("myapp-approval",
+                                 reason={"paths": event.tool_use["input"]["paths"]})
+        if answer.lower() != "y":
+            event.cancel_tool = "User denied permission to delete files"
+
+session = SnapshotSessionManager(
+    session_id="user-123",
+    storage=S3Storage(bucket="my-agent-sessions", prefix="production/"),
+)
+agent = Agent(tools=[delete_files], hooks=[ApprovalHook()],
+              session_manager=session, callback_handler=None)
+
+result = agent("Delete a/b/c.txt")
+while result.stop_reason == "interrupt":
+    replies = [{"interruptResponse": {"interruptId": i.id,
+                                      "response": input(f"{i.reason} (y/N): ")}}
+               for i in result.interrupts]
+    result = agent(replies)</code></pre>
+ <p class="meta">API names verified against the Strands interrupts and session-management docs (Dec 2026). Python shown; TypeScript and Rust mirror it.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Very little code for a working agent; the harness package goes further with tuned defaults.</li>
+  <li>Hooks reach every step, and interventions give typed, ordered, audited decisions instead of event mutation.</li>
+  <li>Interrupts are well designed: several hook points, multi-agent support, a clear failure-versus-interrupt rule, and cross-process resume.</li>
+  <li>Real provider neutrality in code, with routing and fallback strategies.</li>
+  <li>The only vendor SDK surveyed with a first-class decision-model type, including <code>Uncertain</code> and probability metadata.</li>
+  <li>Three languages with byte-identical persisted formats, so sessions move between them.</li>
+  <li>Public design docs and a decision record explain the reasoning behind APIs.</li>
+  <li>Heavy real usage: about 38.5M PyPI downloads a month in Dec 2026.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>No built-in step journal: crash recovery is snapshot-grained, and tool side effects can repeat.</li>
+  <li>Durable execution needs Temporal&rsquo;s plugin, which forbids snapshots and needs deterministic hooks.</li>
+  <li>Bedrock default and AWS credentials on first run; AWS-centric integrations.</li>
+  <li>Fast churn: repo rename, TypeScript repo archived and folded in, a release every one to two weeks, legacy session managers slated for removal in v2.</li>
+  <li>Layers overlap (hooks, plugins, steering, interventions, middleware, a proposed step state machine).</li>
+  <li>Feature parity lags across languages; Rust is a preview.</li>
+  <li>The model-driven default makes control flow hard to test or certify.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Tool-using assistants on AWS</h3><p>Bedrock models, AgentCore Memory and Gateway integrate with little glue, and AgentCore Runtime hosts it.</p></div>
+  <div><h3>Approval-gated operations agents</h3><p>Interrupts plus S3 sessions let a stateless web tier pause for a human and resume on a later request.</p></div>
+  <div><h3>Coding and research agents</h3><p>The harness ships shell, file and web tools with context management already tuned.</p></div>
+  <div><h3>Multi-agent pipelines</h3><p>Graph for fixed stages with feedback loops, Swarm for open-ended handoffs, A2A for cross-service agents.</p></div>
+  <div><h3>Classifier-assisted routing</h3><p>Decision models pick a team, a model or whether a call is risky, at lower cost than a chat model.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that want a lightweight, extensible loop they own, especially on AWS. &nbsp; <span class="nofit">Poor fit:</span> workflows that need exactly-once steps, days-long waits or auditable deterministic control flow without adding a durable engine.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The <code>DecisionModel</code> shape: named questions, typed choices, an explicit <code>Uncertain</code> answer with a confidence threshold, and probabilities in metadata. It fixes mononest&rsquo;s prompt-only model interface. Go further than Strands and make it a node type that can route a graph.</li>
+  <li><span class="tag">Adopt</span> Interrupts as a separate channel from errors: collect all interrupts for an event, stop after every callback runs, persist them with an id, resume with <code>{interruptId, response}</code>. Make hooks idempotent because they re-run on resume.</li>
+  <li><span class="tag">Adopt</span> Typed intervention actions (proceed, deny, guide, confirm, transform) with defined ordering and one audit stream, instead of hooks that mutate events.</li>
+  <li><span class="tag">Adopt</span> &ldquo;Byte-level parity only where observable&rdquo;: version and freeze the persisted state format (Strands checkpoints carry a schema version and reject mismatches).</li>
+  <li><span class="tag">Avoid</span> Snapshot-only durability. Mononest lost approvals on restart; Strands fixes that, but still loses the in-flight step. vian needs a per-step journal with idempotency keys for tool calls.</li>
+  <li><span class="tag">Avoid</span> A vendor default model. vian should require an explicit provider so nothing silently depends on one cloud.</li>
+  <li><span class="tag">Consider</span> Shipping a pre-assembled &ldquo;harness&rdquo; over the core SDK, as Strands does, so the common path is one call and the core stays small.</li>
+  <li><span class="tag">Consider</span> A Strands adapter so a Strands agent can run as one vian node, given its download volume.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/strands-agents/harness-sdk">strands-agents/harness-sdk README and repo metadata</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/releases">Releases: python/v1.70.0, typescript/v1.29.0, harness 0.8.0</a> (15 Dec 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/DECISIONS.md">team/DECISIONS.md, decision record</a> (Jan&ndash;Dec 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/TENETS.md">team/TENETS.md</a> (read Dec 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/designs/0020-decision-models.md">Design 0020: Decision Models</a> (5 Oct 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/designs/0007-intervention-primitive.md">Design 0007: Intervention primitive</a> (2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/designs/0005-state-machine.md">Design 0005: State machine (proposed)</a> (31 Mar 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/team/designs/0014-storage.md">Design 0014: Unified storage primitive (proposed)</a> (29 Jun 2026)</li>
+  <li><a href="https://strandsagents.com/docs/user-guide/concepts/agents/agent-loop/">Agent loop docs</a> (read Dec 2026)</li>
+  <li><a href="https://strandsagents.com/latest/documentation/docs/user-guide/concepts/interrupts/">Interrupts docs</a> (read Dec 2026)</li>
+  <li><a href="https://strandsagents.com/docs/user-guide/concepts/agents/session-management/">Session management docs</a> (read Dec 2026)</li>
+  <li><a href="https://strandsagents.com/docs/user-guide/harness/">Strands harness docs</a> (read Dec 2026)</li>
+  <li><a href="https://github.com/strands-agents/harness-sdk/blob/main/strands-py/src/strands/experimental/checkpoint/checkpoint.py">Experimental checkpoint source</a> (read Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/develop/python/integrations/strands-agents">Temporal: Strands Agents integration</a> (read Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/strands-agents">PyPI stats for strands-agents</a> (38.52M/month, Dec 2026, via research notes); <a href="https://api.npmjs.org/downloads/point/last-month/@strands-agents/sdk">npm @strands-agents/sdk</a> (3.37M, 20 Nov&ndash;19 Dec 2026)</li>
+  <li><a href="https://xenospectrum.com/en/strands-harness-sdk-agentcore-boundary/">xenospectrum: Strands harness SDK and the AgentCore boundary</a> (2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

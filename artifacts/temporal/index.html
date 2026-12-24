@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temporal dissected</title>
+<meta name="claude:search" content="An architecture teardown of Temporal, the open-source durable execution platform, and its 2026 AI agent integrations. Covers event-history replay, workers and activities, signals, Worker Versioning and Temporal Cloud pricing. Includes design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Temporal</h1>
+   <p class="lede">An open-source durable execution platform from Temporal Technologies. You write workflows as ordinary code; a server records every step in an event history, so a crashed workflow resumes where it stopped. In 2026 it became the default backbone for durable AI agents: each model call and each tool call runs as a retried, recorded Activity.</p>
+   <p class="verdict">Temporal makes an agent loop crash-proof by replaying deterministic workflow code against a stored event history. You pay for that with a determinism discipline, a separate cluster (or per-action billing), and a 50 MB history cap that long agent conversations hit.</p>
+   <div class="facts">
+    <div><b>25,185</b><span>GitHub stars, temporalio/temporal (21 Dec 2026)</span></div>
+    <div><b>MIT</b><span>License (server and SDKs)</span></div>
+    <div><b>Go server</b><span>SDKs: Go, Java, Python, TypeScript, .NET, Ruby, PHP; Rust in preview</span></div>
+    <div><b>Temporal Technologies</b><span>$550M Series E at $12.55B (14 Sep 2026)</span></div>
+    <div><b>v1.33.0</b><span>Server release (17 Dec 2026); AI integrations GA 30 Oct 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 720 400" role="img" aria-label="Temporal architecture: a client talks to the Temporal Service, whose History service appends events to a database and whose Matching service hands tasks to user-run workers that long-poll for them. The worker runs the deterministic workflow code and the activities that call models and tools.">
+    <defs>
+     <marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+     <marker id="tb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+    </defs>
+    <g font-size="12" fill="currentColor">
+     <rect x="10" y="64" width="120" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="70" y="88" text-anchor="middle" font-weight="600">Client / your app</text>
+     <text x="10" y="124" font-size="11">start · signal ·</text>
+     <text x="10" y="138" font-size="11">update · query</text>
+     <line x1="130" y1="84" x2="164" y2="84" stroke="currentColor" stroke-width="1.5" marker-end="url(#ta)"/>
+
+     <rect x="150" y="30" width="250" height="300" rx="10" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+     <text x="160" y="50" font-size="11">Temporal Service (Cloud or self-hosted)</text>
+     <rect x="166" y="64" width="218" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="275" y="82" text-anchor="middle" font-weight="600">Frontend</text>
+     <text x="275" y="97" text-anchor="middle" font-size="11">gRPC API · auth · rate limits</text>
+
+     <rect x="166" y="140" width="100" height="64" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="216" y="160" text-anchor="middle" font-weight="600">History</text>
+     <text x="216" y="176" text-anchor="middle" font-size="11">shards · events</text>
+     <text x="216" y="190" text-anchor="middle" font-size="11">mutable state · timers</text>
+
+     <rect x="284" y="140" width="100" height="64" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="334" y="160" text-anchor="middle" font-weight="600">Matching</text>
+     <text x="334" y="176" text-anchor="middle" font-size="11">task queues</text>
+     <text x="334" y="190" text-anchor="middle" font-size="11">routes tasks</text>
+
+     <line x1="216" y1="104" x2="216" y2="138" stroke="currentColor" stroke-width="1.5" marker-end="url(#ta)"/>
+     <text x="222" y="125" font-size="11">routes</text>
+     <line x1="266" y1="172" x2="282" y2="172" stroke="currentColor" stroke-width="1.5" marker-end="url(#ta)"/>
+     <text x="275" y="222" text-anchor="middle" font-size="11">enqueues tasks</text>
+
+     <line x1="216" y1="204" x2="216" y2="248" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#tb)"/>
+     <text x="222" y="238" font-size="11" style="fill:var(--acc)">appends events</text>
+
+     <rect x="166" y="250" width="218" height="66" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="275" y="270" text-anchor="middle" font-weight="600">Persistence</text>
+     <text x="275" y="286" text-anchor="middle" font-size="11">PostgreSQL · MySQL · Cassandra</text>
+     <text x="275" y="302" text-anchor="middle" font-size="11">+ visibility store (SQL / Elasticsearch)</text>
+
+     <rect x="470" y="30" width="240" height="300" rx="10" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+     <text x="480" y="50" font-size="11">Worker process (your code, your hosts)</text>
+     <rect x="486" y="64" width="210" height="80" rx="6" fill="none" style="stroke:var(--acc)" stroke-width="2"/>
+     <text x="591" y="84" text-anchor="middle" font-weight="600">Workflow</text>
+     <text x="591" y="101" text-anchor="middle" font-size="11">agent loop, handoffs, waits</text>
+     <text x="591" y="116" text-anchor="middle" font-size="11">must be deterministic</text>
+     <text x="591" y="131" text-anchor="middle" font-size="11">replays history on recovery</text>
+
+     <rect x="486" y="212" width="210" height="96" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="591" y="232" text-anchor="middle" font-weight="600">Activities</text>
+     <text x="591" y="250" text-anchor="middle" font-size="11">LLM call · tool call · MCP call</text>
+     <text x="591" y="266" text-anchor="middle" font-size="11">any side effect, any model</text>
+     <text x="591" y="282" text-anchor="middle" font-size="11">at-least-once, retried by policy</text>
+     <text x="591" y="298" text-anchor="middle" font-size="11">result stored as an event</text>
+
+     <line x1="484" y1="78" x2="386" y2="78" stroke="currentColor" stroke-width="1.5" marker-end="url(#ta)"/>
+     <text x="435" y="72" text-anchor="middle" font-size="11">commands</text>
+     <polyline points="384,160 440,160 440,128 484,128" fill="none" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#tb)"/>
+     <text x="404" y="176" font-size="11" style="fill:var(--acc)">long-poll</text>
+     <text x="404" y="189" font-size="11" style="fill:var(--acc)">tasks</text>
+     <polyline points="384,196 440,196 440,250 484,250" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#ta)"/>
+     <text x="404" y="272" font-size="11">activity</text>
+     <text x="404" y="285" font-size="11">tasks</text>
+
+     <text x="10" y="362" font-size="12">Crash or deploy: a new worker fetches the event history and re-runs the workflow code.</text>
+     <text x="10" y="380" font-size="12">Completed activities return their recorded results instead of calling the model again.</text>
+    </g>
+   </svg>
+   <figcaption>Temporal splits a durable server (History, Matching, Frontend over a database) from user-run workers that pull tasks; only the event history is durable, and the workflow is rebuilt by replay.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: an event-sourced server plus user-run workers that rebuild state by replay</h2>
+ <p>Temporal has two halves. The <b>Temporal Service</b> stores state and hands out work. <b>Workers</b> are your processes. They run your workflow and activity code, and they pull tasks over gRPC long-polls, so the service never calls into your network. Temporal Cloud runs the service for you. Self-hosting means running it yourself, against your own database.</p>
+
+ <h3>Server components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Role</th><th>Scaling note</th></tr></thead>
+  <tbody>
+   <tr><td>Frontend</td><td>Stateless gateway for the typed gRPC API. Handles auth, validation, rate limits and routing.</td><td>Not sharded</td></tr>
+   <tr><td>History</td><td>Owns each workflow's event history, mutable state, timers and internal queues. When a workflow can progress, it puts a task on a task queue.</td><td>Sharded. Each execution hashes (namespace, workflow ID) to one of N history shards. N is fixed at cluster creation and cannot change. Guidance: one History process per ~500 shards.</td></tr>
+   <tr><td>Matching</td><td>Hosts task queues and matches waiting worker polls to tasks.</td><td>Partitioned per task queue</td></tr>
+   <tr><td>Internal Worker service</td><td>Runs Temporal's own system workflows, such as replication and batch jobs.</td><td>Small</td></tr>
+   <tr><td>Persistence</td><td>PostgreSQL, MySQL or Cassandra store histories and state. An optional visibility store (SQL or Elasticsearch) indexes workflows for search.</td><td>The database is the durability boundary</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one agent turn flows</h3>
+ <ol>
+  <li>A client starts a workflow (for example <code>RefundAgent</code>, ID <code>ticket-42</code>). History writes <code>WorkflowExecutionStarted</code> and schedules a <b>workflow task</b>.</li>
+  <li>A worker long-polling that task queue receives the task and runs the workflow code until it blocks. The code emits <b>commands</b>, such as "schedule activity <code>call_model</code>". Workflow code never does I/O itself.</li>
+  <li>History turns the commands into events and puts an <b>activity task</b> on a queue. Any worker polling that queue runs the activity, which here calls the LLM. The result is recorded as <code>ActivityTaskCompleted</code>. If the activity fails or times out, it is retried under its retry policy.</li>
+  <li>That event triggers a new workflow task. The worker runs the loop again from its cache, or by replay. The model asked for a tool, so the workflow schedules another activity.</li>
+  <li>For an approval, the workflow waits on a condition. No worker is held while it waits. A human's <b>Signal</b> or <b>Update</b> is written to history and wakes the workflow, after hours or days if need be.</li>
+  <li>If a worker crashes, another one picks up the next workflow task, fetches the history, and <b>replays</b> the workflow code from the start. Commands that match already-recorded events are not executed again. The model and tool results come from the history.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 720 420" role="img" aria-label="Sequence of one agent turn in Temporal: workflow code issues commands, the event history records scheduled and completed activities and a signal, an activity worker calls the model and a refund tool, and after a crash a new worker replays the history without calling the model again.">
+   <defs>
+    <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="sb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+   </defs>
+   <g font-size="12" fill="currentColor">
+    <text x="80" y="22" text-anchor="middle" font-weight="600">Workflow code</text>
+    <text x="360" y="22" text-anchor="middle" font-weight="600">Event history (server)</text>
+    <text x="640" y="22" text-anchor="middle" font-weight="600">Activity worker</text>
+    <line x1="80" y1="32" x2="80" y2="404" stroke="currentColor" stroke-dasharray="3 4"/>
+    <line x1="640" y1="32" x2="640" y2="404" stroke="currentColor" stroke-dasharray="3 4"/>
+
+    <text x="360" y="58" text-anchor="middle">WorkflowExecutionStarted</text>
+    <line x1="232" y1="54" x2="82" y2="54" stroke="currentColor" marker-end="url(#sa)"/>
+    <text x="86" y="46" font-size="11">workflow task</text>
+
+    <text x="360" y="94" text-anchor="middle">ActivityTaskScheduled (call_model)</text>
+    <line x1="82" y1="90" x2="228" y2="90" stroke="currentColor" marker-end="url(#sa)"/>
+    <text x="86" y="82" font-size="11">command: schedule model call</text>
+    <line x1="492" y1="90" x2="638" y2="90" stroke="currentColor" marker-end="url(#sa)"/>
+    <text x="634" y="82" font-size="11" text-anchor="end">calls the LLM</text>
+
+    <text x="360" y="130" text-anchor="middle">ActivityTaskCompleted (tool_call: refund)</text>
+    <line x1="638" y1="126" x2="498" y2="126" stroke="currentColor" marker-end="url(#sa)"/>
+    <text x="634" y="118" font-size="11" text-anchor="end">model output recorded</text>
+
+    <text x="360" y="166" text-anchor="middle">workflow waits on a condition</text>
+    <text x="86" y="162" font-size="11">wait_condition(approved)</text>
+    <text x="86" y="176" font-size="11">no worker held</text>
+
+    <text x="360" y="202" text-anchor="middle">WorkflowExecutionSignaled (approve)</text>
+    <line x1="638" y1="198" x2="500" y2="198" stroke="currentColor" stroke-dasharray="4 3" marker-end="url(#sa)"/>
+    <text x="634" y="190" font-size="11" text-anchor="end">human, hours later</text>
+
+    <text x="360" y="238" text-anchor="middle">ActivityTaskScheduled (issue_refund)</text>
+    <line x1="82" y1="234" x2="236" y2="234" stroke="currentColor" marker-end="url(#sa)"/>
+    <text x="86" y="226" font-size="11">command: run tool</text>
+
+    <text x="360" y="274" text-anchor="middle">ActivityTaskCompleted (refund ok)</text>
+    <line x1="638" y1="270" x2="484" y2="270" stroke="currentColor" marker-end="url(#sa)"/>
+
+    <line x1="40" y1="300" x2="120" y2="320" style="stroke:var(--acc)" stroke-width="2"/>
+    <line x1="40" y1="320" x2="120" y2="300" style="stroke:var(--acc)" stroke-width="2"/>
+    <text x="132" y="315" font-size="11" style="fill:var(--acc)">worker crashes</text>
+
+    <text x="360" y="346" text-anchor="middle" style="fill:var(--acc)">history replayed to a new worker</text>
+    <line x1="252" y1="342" x2="82" y2="342" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#sb)"/>
+    <text x="86" y="364" font-size="11" style="fill:var(--acc)">model and refund results come</text>
+    <text x="86" y="378" font-size="11" style="fill:var(--acc)">from history; nothing re-runs</text>
+
+    <text x="360" y="398" text-anchor="middle">WorkflowExecutionCompleted</text>
+   </g>
+  </svg>
+  <figcaption>One agent turn as Temporal records it (simplified; each workflow task also adds scheduled, started and completed events). After a crash, recovery replays the history and repeats no side effects.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>Durable:</b> only the event history in the service's database. That includes inputs, every activity result, signals, updates and timer firings. Payloads pass through a pluggable <i>data converter</i> and codec, so you can encrypt them client-side.</li>
+  <li><b>Cached:</b> workers keep recent workflow state in memory ("sticky" execution) to avoid replaying on every task. The cache is an optimisation, not a source of truth.</li>
+  <li><b>Limits:</b> one execution's history is capped at 51,200 events or 50 MB, with warnings at 10,240 events or 10 MB. By default each type of pending operation (activities, child workflows, signals, cancellations) is capped at 2,000. Long agents call <i>Continue-As-New</i>, which closes the run and starts a fresh history carrying the state forward. Large prompts can go to <i>External Payload Storage</i> (S3 or a custom driver; public preview for Python and Go since 6 May 2026).</li>
+ </ul>
+
+ <h3>The 2026 AI layer</h3>
+ <p>On 30 Oct 2026 Temporal made its framework integrations GA: Google ADK (Python, Go, TS), OpenAI Agents SDK (Python, TS), AWS Strands (Python, TS), LangGraph (Python), LangSmith (Python, TS), Vercel AI SDK (TS) and Gemini SDK (Python). All are built on the public <b>Plugin API</b> in <code>temporalio/ai-integrations</code>. Partners built further integrations for Pydantic AI, Mastra and Braintrust. Every integration follows the same pattern. The framework's agent loop runs inside a workflow. Each model call becomes an activity. Tools that do I/O become activities or Nexus operations. MCP calls run as activities. Framework-level retries are turned off, so Temporal owns retries and timeouts. Token streaming goes through <b>Workflow Streams</b>, which are built on Signals and Updates (public preview, Python and TS).</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: replay over checkpoints, pull over push, the server as the only source of truth</h2>
+ <div class="dec"><h3>Event sourcing with deterministic replay, not snapshots</h3><p>Temporal persists only events. It rebuilds workflow state by re-running your code against them.</p><p class="why">Why: the workflow can be arbitrary code in a general-purpose language, with loops, branches and local variables, and nothing needs to be serialisable. The history also doubles as a complete audit log. Cost: workflow code must be deterministic. No wall clock, randomness, threads or I/O outside the SDK's APIs. Any change to the order of commands breaks in-flight runs, and the 50 MB history cap limits how much a single run can carry.</p></div>
+ <div class="dec"><h3>Workers pull; the server never calls your code</h3><p>Workers long-poll named task queues. Routing work to a given pool of machines means pointing them at a task queue name.</p><p class="why">Why: no inbound network path into your services. Workers scale independently, and you can dedicate queues to specific hardware, such as GPU hosts for a heavy model. Cost: you run and autoscale a worker fleet, and polling adds latency per step. Serverless Workers, starting with AWS Lambda, are still pre-release (May 2026).</p></div>
+ <div class="dec"><h3>A separate, sharded cluster over a pluggable database</h3><p>Frontend, History, Matching and Worker are separate services. History is split into a fixed number of shards over PostgreSQL, MySQL or Cassandra.</p><p class="why">Why: horizontal scale to very high throughput (Temporal reports 1.9 trillion billable actions in Aug 2026). Cost: running Temporal yourself is real operations work: four services, a database, and often Elasticsearch. The shard count cannot change after creation. DBOS, a competitor, cites this "separate server on the critical path" as Temporal's main cost.</p></div>
+ <div class="dec"><h3>Activities are at-least-once; idempotency is your job</h3><p>Retries are unlimited by default. Temporal guarantees an activity result is <i>recorded</i> once, but the activity body can run more than once.</p><p class="why">Why: exactly-once is impossible across arbitrary external systems. Temporal makes retries safe to record and leaves deduplication to the caller, using Workflow Run ID + Activity ID as the idempotency key. Cost: for agents, a retried model call costs tokens again, and every tool with side effects needs an idempotency key.</p></div>
+ <div class="dec"><h3>Code evolution by pinning builds, with patching as the fallback</h3><p>Worker Versioning reached GA on 30 Mar 2026. Each worker carries a Deployment name and a Build ID. A <i>Pinned</i> workflow completes on the build that started it. An <i>Auto-Upgrade</i> workflow moves to new builds and needs <code>patched()</code> branches. Rollouts can ramp by percentage.</p><p class="why">Why: versioning in-flight runs was the most-cited pain of replay engines. Pinning removes patching for runs that are short enough to drain. Cost: you need blue-green or "rainbow" deployments with several builds alive at once. Rolling deploys are incompatible. Self-hosted clusters need server v1.29.1 or later. Long-lived agents must hop builds at Continue-As-New.</p></div>
+ <div class="dec"><h3>Integrate agent frameworks; do not ship one</h3><p>Temporal provides no agent abstraction of its own. It ships plugins that make other frameworks' loops durable.</p><p class="why">Why: it stays neutral across OpenAI, Google, AWS, LangChain and Vercel ecosystems, all of which bring their users along. Cost: every integration needs a seam in the framework. OpenAI made <code>Runner</code> an abstract class so Temporal could swap in its own implementation. Depth also varies by framework: some tools are unsupported (for example <code>LocalShellTool</code> in the OpenAI integration), and streaming is still preview.</p></div>
+ <div class="dec"><h3>Price per action in Temporal Cloud</h3><p>Billing counts workflow starts, each activity attempt (retries included), timers, signals, updates, queries and other operations. Replay is free.</p><p class="why">Why: cost tracks the work the service does, and there is no base fee on pay-as-you-go. Cost: chatty agents generate many actions. A 50-step agent with tools, retries and an approval can run to a few hundred actions per run. At $50 per million (first 5M) that is fractions of a cent per run (my estimate), but it adds up at scale. Enabling Fairness adds 10%, and an active HA replica doubles the bill.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent durability and waiting; memory, evals and streaming are left to others</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>A model call is just activity code. GA plugins cover OpenAI Agents, Google ADK/Gemini, AWS Strands, LangGraph and Vercel AI SDK, which reaches most providers.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Activities can run any classifier, rules engine, RL policy or batch job. Task queues route a model to dedicated workers, such as GPU hosts. It has no ML-specific features (model registry, batching), and payloads over the size limits need External Payload Storage.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The reference implementation of durable execution. Runs survive worker crashes and deploys, completed model and tool calls are never repeated, and multi-region replication is GA with a 20-minute RTO (May 2026).</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Signals (fire-and-forget), Updates (validated, return a result) and Queries (read-only). <code>wait_condition</code> takes a timeout, and durable timers can last days or weeks without holding a worker.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Child workflows, parallel activities and Nexus calls across namespaces. Framework handoffs run inside the workflow. Temporal has no agent-level routing or shared blackboard of its own.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>In the OpenAI integration, <code>activity_as_tool</code> turns an activity into a tool, and each MCP operation runs as an activity. Durability stops at the MCP server. Plain <code>@function_tool</code> runs in the workflow and must be deterministic.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Conversation state lives in workflow variables, rebuilt by replay, and is bounded by the history cap. There is no semantic or long-term memory. Large context needs Continue-As-New or external storage.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>The Web UI shows every event of every run, and search attributes make runs findable. The OpenAI integration also emits OpenAI traces, and OpenTelemetry is in preview. It is not LLM-aware: it shows no token or cost views itself.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Nothing native. LangSmith (GA) and Braintrust (partner) integrations export runs to eval tools. Histories can be replayed in tests to check determinism, but not answer quality.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Workflow Streams are a public preview, and streaming in the OpenAI plugin is experimental (it needs <code>streaming_topic</code> and cannot use local activities). Pydantic AI notes that activity events arrive only when the activity completes.</p></div>
+ <div class="cap"><b>Scaling &amp; tenancy</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>History shards scale writes. Task Queue Priority &amp; Fairness went GA on 6 May 2026, and namespaces isolate tenants. Snap moves 414M Stories a day on Temporal (Sep 2026, Temporal's figure).</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a deterministic workflow class, side-effecting activities, and message handlers</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>What it is</th><th>Agent mapping</th></tr></thead>
+  <tbody>
+   <tr><td>Workflow</td><td>Deterministic function or class; state rebuilt by replay</td><td>The agent loop, handoffs, approvals</td></tr>
+   <tr><td>Activity</td><td>A side-effecting function with timeouts and a retry policy</td><td>One LLM call, one tool call, one MCP call</td></tr>
+   <tr><td>Signal / Update / Query</td><td>Messages into a running workflow: async write, validated write that returns a result, read-only</td><td>Approve, steer, cancel, inspect</td></tr>
+   <tr><td>Timer</td><td>Durable sleep, server-side</td><td>Approval deadlines, scheduled follow-ups</td></tr>
+   <tr><td>Child workflow / Nexus</td><td>A sub-run with its own history; durable cross-namespace calls</td><td>Sub-agents, cross-team agent services</td></tr>
+   <tr><td>Task queue</td><td>Named queue that workers poll</td><td>Route a model to its hardware pool</td></tr>
+   <tr><td>Plugin</td><td>Packaged client + worker configuration</td><td><code>OpenAIAgentsPlugin</code>, <code>GoogleAdkPlugin</code></td></tr>
+  </tbody>
+ </table></div>
+ <p>An OpenAI Agents SDK agent inside a workflow, with an activity-backed tool and a human approval that can wait a week. Built from the Temporal Python docs; imports for the integration module are omitted.</p>
+<pre><code>@workflow.defn
+class RefundAgent:
+    def __init__(self) -&gt; None:
+        self.approved: bool | None = None
+
+    @workflow.signal
+    def approve(self, ok: bool) -&gt; None:          # recorded in history
+        self.approved = ok
+
+    @workflow.run
+    async def run(self, ticket: str) -&gt; str:
+        agent = Agent(
+            name="Support",
+            instructions="Propose a refund for this ticket.",
+            tools=[temporal_agents.workflow.activity_as_tool(
+                lookup_order, start_to_close_timeout=timedelta(seconds=10))],
+        )
+        plan = await Runner.run(agent, input=ticket)   # each model call = an Activity
+        await workflow.wait_condition(lambda: self.approved is not None,
+                                      timeout=timedelta(days=7))
+        if not self.approved:
+            return "rejected"
+        return await workflow.execute_activity(
+            issue_refund, plan.final_output,
+            start_to_close_timeout=timedelta(seconds=30))
+
+# worker process
+client = await Client.connect("localhost:7233", plugins=[
+    OpenAIAgentsPlugin(model_params=ModelActivityParameters(
+        start_to_close_timeout=timedelta(seconds=30)))])
+worker = Worker(client, task_queue="agents", workflows=[RefundAgent],
+                activities=[lookup_order, issue_refund])
+await worker.run()
+
+# approver, days later
+await client.get_workflow_handle("ticket-42").signal(RefundAgent.approve, True)</code></pre>
+ <p class="meta">Note: <code>activity_as_tool</code> does not register the activity, so it must also be passed to the worker. MCP server factories are registered on the plugin and must not receive secrets, because their arguments land in history.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The most proven durable engine. It is MIT-licensed, OpenAI uses it at scale (60x growth in under a year, per Temporal), it has more than 4,300 paying customers, and it has seven years of production history going back to its Cadence roots.</li>
+  <li>Real code as orchestration. Agent loops, branches and handoffs are plain Python, Go or TS, not a DSL or a graph.</li>
+  <li>Waits are first-class and free while idle. Approvals can take days without holding a process, and Updates give a validated, acknowledged answer.</li>
+  <li>Polyglot. A Go workflow can call Python activities over task queues, so a Python ML model and a TS agent can share one run.</li>
+  <li>GA integrations for the main agent frameworks (Oct 2026) and a public Plugin API for the rest.</li>
+  <li>Strong operational features: Priority &amp; Fairness, multi-region replication, Worker Versioning with ramping, and a full event-level UI.</li>
+  <li>Replay is free on Cloud, and replay tests can catch nondeterminism before deploy.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Determinism discipline. Workflow code cannot read the clock, use randomness or do I/O directly, and agent code written by framework authors has to be adapted to fit.</li>
+  <li>History caps (51,200 events or 50 MB) force Continue-As-New or external storage for long conversations with large prompts.</li>
+  <li>Heavy to self-host: four services, a database, and often Elasticsearch. The shard count is fixed for life.</li>
+  <li>Cloud bills every activity attempt, timer, signal and query. Retries of a flaky model endpoint cost twice: in tokens and in actions.</li>
+  <li>At-least-once activities. Side-effecting tools need idempotency keys, and a success can, rarely, go unrecorded.</li>
+  <li>Polling adds latency on every step. Token streaming is still preview or experimental, which makes it awkward for chat UIs.</li>
+  <li>No memory, eval or prompt features of its own. It is infrastructure, not an agent framework.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Long-running agents with approvals</h3><p>Refunds, deployments, procurement. The agent proposes, waits days for a signed-off Update, then acts, and nothing is lost across deploys.</p></div>
+  <div><h3>Coding and research agents at scale</h3><p>Many parallel sub-agents as child workflows. Expensive model calls are never repeated after a crash. OpenAI says it uses Temporal for Codex control flows (May 2025, Temporal's claim).</p></div>
+  <div><h3>Mixed ML pipelines</h3><p>A classifier on GPU workers, an LLM on CPU workers and a rules check, each on its own task queue, under one durable run.</p></div>
+  <div><h3>Multi-tenant agent platforms</h3><p>Namespaces for isolation, Fairness for proportional capacity, and per-key workflow IDs to deduplicate starts.</p></div>
+  <div><h3>Agent-driven business processes</h3><p>Sagas with compensation: book, charge, notify, and roll back on failure, where some steps are model decisions.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that need audited, long-lived, multi-step agent runs and can run a cluster or pay per action. &nbsp; <span class="nofit">Poor fit:</span> low-latency chat that streams tokens, tiny projects that cannot justify a server, and agents whose single run holds many megabytes of context.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The core split: a deterministic agent loop that only emits intents, and effects (model calls, tool calls) executed as recorded steps. This fixes mononest's in-memory state. It also gives vian one seam (a <code>DurableContext</code>) that can target a built-in journal or Temporal.</li>
+  <li><span class="tag">Adopt</span> Treat a "model call" as an opaque, typed activity, not a prompt. Temporal does not care whether an activity calls GPT, a gradient-boosted classifier or an RL policy. vian's model interface should take typed inputs and return typed outputs plus metadata, which removes mononest's prompt-shaped interface.</li>
+  <li><span class="tag">Adopt</span> Signal/Update semantics for approvals. Make an approval a validated message that is written to the journal before it is acknowledged, and have waits carry a timeout. Then approvals survive restarts, which mononest's could not.</li>
+  <li><span class="tag">Adopt</span> Pin each run to the code and tool-catalogue version that started it, and record that version in the journal, as Worker Versioning does. Only allow upgrades at Continue-As-New-like boundaries.</li>
+  <li><span class="tag">Avoid</span> Putting whole prompts, documents or embeddings inline in the journal. Store blobs by content hash in an object store and keep only references, so neither the 50 MB cap nor per-action costs bite.</li>
+  <li><span class="tag">Avoid</span> Stacked retries. Turn off provider and framework retry loops when the engine retries, as Temporal's integrations do, or a single failure fans out into many repeated calls and duplicate charges.</li>
+  <li><span class="tag">Consider</span> Temporal as an optional backend adapter for vian (not a hard dependency, to avoid repeating mononest's single-vendor lock). Offer it for users who need multi-region or very high scale. Use task queues to route non-LLM models to GPU pools, and model action counts per run before committing to Cloud.</li>
+  <li><span class="tag">Consider</span> A runner seam like the one OpenAI exposed: make vian's loop runner pluggable so any engine can host it without forking vian.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.temporal.io/temporal-service/temporal-server">Temporal Server architecture</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/encyclopedia/event-history">Event History</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/workflow-execution/limits">Workflow Execution limits</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/production-deployment/worker-deployments/worker-versioning">Worker Versioning</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/ga-worker-versioning-public-preview-upgrade-on-continue-as-new">Worker Versioning GA</a> (Temporal blog, 30 Mar 2026)</li>
+  <li><a href="https://docs.temporal.io/develop/python/message-passing">Python message passing: Signals, Queries, Updates</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.temporal.io/develop/python/integrations/openai-agents">OpenAI Agents SDK integration, Python</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/announcing-openai-agents-sdk-integration">Announcing the OpenAI Agents SDK integration</a> (Temporal blog, 30 Jul 2025)</li>
+  <li><a href="https://temporal.io/blog/ai-framework-integrations">AI framework integrations GA</a> (Temporal blog, 30 Oct 2026)</li>
+  <li><a href="https://github.com/temporalio/ai-integrations">temporalio/ai-integrations</a> (GitHub, created 1 Sep 2026; 46 stars on 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/replay-2026-product-announcements">Replay 2026 product announcements</a> (Temporal blog, 6 May 2026)</li>
+  <li><a href="https://temporal.io/pricing">Temporal Cloud pricing</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/temporal-raises-usd550m-series-e-at-usd12-55b-valuation-ai">Temporal raises $550M Series E</a> (Temporal blog, 14 Sep 2026)</li>
+  <li><a href="https://github.com/temporalio/temporal">temporalio/temporal</a> (GitHub API: 25,185 stars, MIT, Go; release v1.33.0 on 17 Dec 2026; read 21 Dec 2026)</li>
+  <li><a href="https://temporal.io/blog/idempotency-and-durable-execution">Idempotency and durable execution</a> (Temporal blog) and <a href="https://docs.temporal.io/activity-definition">Activity definition</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/">Pydantic AI durable execution</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.dbos.dev/why-dbos">Why DBOS</a> (vendor critique of Temporal, accessed Dec 2026)</li>
+  <li><a href="https://superdurable.io/blog/durable-execution-is-still-early/">Durable execution is still early</a> (practitioner blog, 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

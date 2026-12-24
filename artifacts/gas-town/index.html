@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gas Town dissected</title>
+<meta name="claude:search" content="Architecture teardown of Gas Town, Steve Yegge's multi-agent workspace manager that runs Mayor, Witness, Refinery and polecat coding agents in tmux around a Dolt-backed Beads work ledger. Covers its roles, durability model, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Gas Town</h1>
+   <p class="lede">Steve Yegge's multi-agent workspace manager. It runs a town of role-playing coding agents (a Mayor, per-project Witnesses and Refineries, and worker "polecats") in tmux sessions and git worktrees, and coordinates them through a git-versioned work ledger called Beads.</p>
+   <p class="verdict">Gas Town's core idea is that agent sessions are disposable and work is not: every assignment, message and workflow step is a row in a versioned database, and any fresh session that finds work on its hook must run it. Treat it as a design study. Its author said in August 2026 that it "fell apart at the seams with Opus 4.7", and the README now points users to its successor, Gas City.</p>
+   <div class="facts">
+    <div><b>19,164</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Go</b><span>Language; Dolt SQL for storage, tmux for sessions</span></div>
+    <div><b>Steve Yegge</b><span>Author; repo now gastownhall/gastown</span></div>
+    <div><b>v1.2.1</b><span>6 Jun 2026; commits to Dec 2026; superseded by Gas City</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="The human overseer talks to the Mayor; the Mayor files beads and slings them onto polecat hooks stored in a Dolt SQL server; polecats in tmux sessions and git worktrees read their hook, do the work and submit with gt done; the Refinery merges to main; the Witness and the Deacon with the Go daemon watch health and nudge or restart agents.">
+    <defs>
+     <marker id="gt-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+     <marker id="gt-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="140" height="44" rx="6" stroke-dasharray="5 4"/>
+     <rect x="220" y="20" width="180" height="54" rx="6"/>
+     <rect x="460" y="20" width="160" height="54" rx="6"/>
+     <rect x="20" y="160" width="130" height="100" rx="6"/>
+     <rect x="200" y="160" width="220" height="100" rx="8" stroke="#ff4f00"/>
+     <rect x="460" y="150" width="160" height="120" rx="8"/>
+     <rect x="476" y="196" width="128" height="26" rx="4"/>
+     <rect x="476" y="230" width="128" height="26" rx="4"/>
+     <rect x="460" y="320" width="160" height="54" rx="6"/>
+     <rect x="20" y="320" width="140" height="54" rx="6"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+     <text x="90" y="40">Overseer</text>
+     <text x="90" y="56" font-size="11">(you)</text>
+     <text x="310" y="42" font-weight="600">Mayor</text>
+     <text x="310" y="60" font-size="11">Claude Code in tmux</text>
+     <text x="540" y="42" font-weight="600">Witness (per rig)</text>
+     <text x="540" y="60" font-size="11">detects stuck polecats</text>
+     <text x="85" y="186" font-weight="600">gt daemon (Go)</text>
+     <text x="85" y="206" font-size="11">Deacon patrols</text>
+     <text x="85" y="222" font-size="11">Dogs, Boot</text>
+     <text x="85" y="238" font-size="11">heartbeats</text>
+     <text x="310" y="186" font-weight="600">Beads in Dolt SQL</text>
+     <text x="310" y="206" font-size="11">hooks · mail · convoys</text>
+     <text x="310" y="222" font-size="11">molecules · agent beads</text>
+     <text x="310" y="238" font-size="11">one server, port 3307</text>
+     <text x="540" y="174" font-weight="600">Polecats</text>
+     <text x="540" y="188" font-size="11">tmux session + worktree</text>
+     <text x="540" y="214" font-size="11">polecat/toast</text>
+     <text x="540" y="248" font-size="11">polecat/nux</text>
+     <text x="540" y="344" font-weight="600">Refinery (per rig)</text>
+     <text x="540" y="362" font-size="11">merge queue, gates</text>
+     <text x="90" y="344" font-weight="600">Crew</text>
+     <text x="90" y="362" font-size="11">human full clones</text>
+    </g>
+    <g fill="none" stroke-width="1.5">
+     <path d="M160 42 L218 46" stroke="currentColor" marker-end="url(#gt-a)"/>
+     <path d="M310 74 L310 158" stroke="#ff4f00" marker-end="url(#gt-k)"/>
+     <path d="M420 210 L474 210" stroke="#ff4f00" marker-end="url(#gt-k)"/>
+     <path d="M540 270 L540 318" stroke="#ff4f00" marker-end="url(#gt-k)"/>
+     <path d="M540 374 L540 410" stroke="#ff4f00" marker-end="url(#gt-k)"/>
+     <path d="M540 74 L540 148" stroke="currentColor" marker-end="url(#gt-a)"/>
+     <path d="M150 210 L198 210" stroke="currentColor" marker-end="url(#gt-a)"/>
+     <path d="M460 330 C 380 300, 360 290, 340 262" stroke="currentColor" marker-end="url(#gt-a)"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+     <text x="166" y="34">asks</text>
+     <text x="318" y="112" fill="#ff4f00">gt sling: bead</text>
+     <text x="318" y="126" fill="#ff4f00">on polecat hook</text>
+     <text x="422" y="202" fill="#ff4f00" font-size="10">gt prime</text>
+     <text x="548" y="290" fill="#ff4f00">gt done:</text>
+     <text x="548" y="304" fill="#ff4f00">branch + MR</text>
+     <text x="548" y="402" fill="#ff4f00">main</text>
+     <text x="548" y="114">nudge,</text>
+     <text x="548" y="128">escalate</text>
+     <text x="153" y="202">restarts</text>
+     <text x="153" y="226">Dolt</text>
+     <text x="360" y="350">MERGED mail</text>
+    </g>
+   </svg>
+   <figcaption>The orange path is one unit of work: the Mayor turns a request into beads, slings one onto a polecat's hook in Dolt, a fresh session primes from that hook, and the result reaches main through the Refinery. Every hop is a database write, so a crash loses a session, not the work.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a town of role agents around one versioned work ledger</h2>
+ <p>Yegge published "Welcome to Gas Town" on 1 January 2026 and open-sourced the code as <code>steveyegge/gastown</code>; the repository now lives at <code>gastownhall/gastown</code>. It is a Go CLI, <code>gt</code>, plus a long-running Go daemon. Agents are ordinary coding-agent CLIs (Claude Code by default) running in tmux sessions. All coordination state is "beads": rows in a Dolt SQL server (a MySQL-compatible database with git-style commits), managed by the companion <code>bd</code> CLI from the Beads project.</p>
+
+ <h3>Places</h3>
+ <p>A <b>town</b> is a directory, usually <code>~/gt</code>. Each project is a <b>rig</b>: a container with a canonical clone at <code>&lt;rig&gt;/mayor/rig</code>, from which polecat and refinery directories are created as git worktrees. Humans work in <b>crew</b> directories, which are full clones. Beads are split in two levels: town beads (<code>hq-*</code> prefix) for mail, convoys and agent identity, and rig beads (project prefix such as <code>gt-*</code>) for issues and merge requests. A <code>routes.jsonl</code> table maps prefixes to databases, so <code>bd show gt-abc12</code> works from anywhere.</p>
+
+ <h3>Roles</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Role</th><th>Scope</th><th>What it does</th><th>Lifetime</th></tr></thead>
+  <tbody>
+   <tr><td>Mayor</td><td>Town</td><td>The coordinator you talk to. Breaks requests into beads, groups them in convoys, slings work, handles escalations.</td><td>Persistent session</td></tr>
+   <tr><td>Deacon</td><td>Town</td><td>"Daemon beacon": runs patrol cycles across rigs, receives heartbeats, dispatches Dogs.</td><td>Persistent</td></tr>
+   <tr><td>Boot, Dogs</td><td>Town</td><td>Short infrastructure workers: Boot triages the Deacon when it is down; Dogs do maintenance such as backups and compaction.</td><td>Ephemeral</td></tr>
+   <tr><td>Witness</td><td>Rig</td><td>Watches polecats, nudges stuck ones, escalates, creates cleanup work. It observes completion but does not gate it.</td><td>Persistent</td></tr>
+   <tr><td>Refinery</td><td>Rig</td><td>Merge queue: rebases submitted branches, runs gates, merges to main; failed MRs become new work.</td><td>Persistent</td></tr>
+   <tr><td>Polecat</td><td>Rig</td><td>Worker. Permanent identity (agent bead, work history), a worktree per assignment, and a session that is thrown away often.</td><td>Identity permanent, session ephemeral</td></tr>
+   <tr><td>Crew</td><td>Rig</td><td>Human workspaces with the same identity and mail as agents.</td><td>User-managed</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Processes and storage</h3>
+ <p><code>gt up</code> starts the Dolt server, the daemon, the Deacon, the Mayor and each rig's Witness and Refinery. The daemon checks Dolt on every heartbeat (every 30 s) and restarts it with exponential backoff; a "JSONL Dog" exports scrubbed snapshots every 15 minutes to a git-backed archive for disaster recovery. All agents write straight to Dolt's <code>main</code> branch inside <code>BEGIN</code> / <code>DOLT_COMMIT</code> / <code>COMMIT</code> transactions, so every write is visible to every agent at once and versioned. Early Gas Town stored beads as JSONL in git; the current design note (Feb 2026) says Dolt is the sole backend and JSONL is backup only.</p>
+
+ <h3>How one task flows</h3>
+ <ol>
+  <li>You tell the Mayor what to build. It files beads (issues) and groups them in a <b>convoy</b>, for example <code>gt convoy create "Auth System" gt-x7k2m gt-p9n4q --notify</code>.</li>
+  <li><code>gt sling gt-x7k2m myproject</code> picks or spawns a polecat, creates a worktree on a <code>polecat/&lt;name&gt;-&lt;timestamp&gt;</code> branch, and puts the bead on that polecat's <b>hook</b> (a pinned bead that acts as its work queue). With <code>scheduler.max_polecats</code> set, the daemon defers dispatch to respect rate limits.</li>
+  <li>The session starts in tmux. A SessionStart hook runs <code>gt prime</code>, which injects the role template, town and rig directives, the hooked work and any formula checklist. Agents without hooks (Codex, Gemini) get the same through a typed fallback and a nudge poller.</li>
+  <li>The polecat follows GUPP, the "Gas Town Universal Propulsion Principle": "If there is work on your Hook, YOU MUST RUN IT." It works through molecule steps, sends heartbeats with a self-reported state, and talks to others by mail (beads of type message) or immediate nudges (text typed into the tmux pane).</li>
+  <li>When context fills, <code>gt handoff</code> mails the next session and cycles; the next session primes from the same hook. <code>gt seance</code> lets a session question its predecessor's logs.</li>
+  <li>When finished, <code>gt done</code> pushes the branch, submits an MR, clears the hook, sends <code>POLECAT_DONE</code> to the Witness and kills its own session. The Witness forwards <code>MERGE_READY</code>; the Refinery merges and replies <code>MERGED</code>, after which the worktree is cleaned up.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 280" role="img" aria-label="Polecat states: idle to working on gt sling, working to done on gt done; working to stalled when the session dies mid-work, recovered by Witness nudge or a fresh session priming from the hook; done to zombie if cleanup fails. Identity persists across all states, the sandbox lasts per assignment, the session is ephemeral.">
+   <defs>
+    <marker id="gt-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="gt-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="40" width="120" height="44" rx="22"/>
+    <rect x="240" y="40" width="140" height="44" rx="22" stroke="#ff4f00"/>
+    <rect x="480" y="40" width="120" height="44" rx="22"/>
+    <rect x="240" y="150" width="140" height="44" rx="22" stroke-dasharray="5 4"/>
+    <rect x="480" y="150" width="120" height="44" rx="22" stroke-dasharray="5 4"/>
+    <line x1="20" y1="226" x2="620" y2="226" stroke-dasharray="2 4"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+    <text x="80" y="67">IDLE</text>
+    <text x="310" y="67" fill="#ff4f00">WORKING</text>
+    <text x="540" y="67">DONE</text>
+    <text x="310" y="177">STALLED</text>
+    <text x="540" y="177">ZOMBIE</text>
+   </g>
+   <g fill="none" stroke-width="1.5">
+    <path d="M140 62 L238 62" stroke="#ff4f00" marker-end="url(#gt-c)"/>
+    <path d="M380 62 L478 62" stroke="#ff4f00" marker-end="url(#gt-c)"/>
+    <path d="M290 84 L290 148" stroke="currentColor" marker-end="url(#gt-b)"/>
+    <path d="M330 148 L330 86" stroke="currentColor" marker-end="url(#gt-b)"/>
+    <path d="M540 84 L540 148" stroke="currentColor" marker-end="url(#gt-b)"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+    <text x="189" y="54" text-anchor="middle" fill="#ff4f00">gt sling</text>
+    <text x="429" y="54" text-anchor="middle" fill="#ff4f00">gt done</text>
+    <text x="284" y="114" text-anchor="end">crash,</text>
+    <text x="284" y="128" text-anchor="end">timeout</text>
+    <text x="336" y="114">nudge or new</text>
+    <text x="336" y="128">session primes hook</text>
+    <text x="546" y="120">cleanup failed</text>
+    <text x="20" y="250" font-weight="600">Identity</text>
+    <text x="90" y="250">agent bead, CV, mailbox: permanent</text>
+    <text x="20" y="268" font-weight="600">Sandbox</text>
+    <text x="90" y="268">worktree + branch: per assignment</text>
+    <text x="350" y="250" font-weight="600">Session</text>
+    <text x="410" y="250">tmux + context window:</text>
+    <text x="410" y="268">ephemeral, cycles per step</text>
+   </g>
+  </svg>
+  <figcaption>Polecats separate three lifetimes. Because the session is the cheapest layer, recovery from STALLED is just a new session that reads the same hook.</figcaption>
+ </figure>
+
+ <h3>Workflows: formulas, molecules, wisps</h3>
+ <p>A <b>formula</b> is a TOML template of steps with <code>needs</code> dependencies and variables, embedded in the <code>gt</code> binary. Instantiated, it becomes a <b>molecule</b>: a chain of beads that tracks each step and survives restarts. <b>Wisps</b> are ephemeral beads for transient work such as patrol cycles; "poured" wisps materialize steps as sub-beads for checkpoint recovery. Operators adjust behaviour without forking through role <b>directives</b> (Markdown injected at prime time) and formula <b>overlays</b> (replace, append or skip a step), with rig settings overriding town settings.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: durable work, disposable sessions, roles instead of a scheduler</h2>
+ <div class="dec"><h3>Work state lives outside the agent, in a versioned database</h3><p>Hooks, mail, convoys, molecules and agent identities are all beads in Dolt, with git-style history.</p><p class="why">Crashes and context resets lose nothing that matters, and every change is attributable and diffable. The cost is a database server that must be running for anything to work ("no embedded Dolt fallback"), plus compaction and garbage-collection Dogs to keep history small.</p></div>
+ <div class="dec"><h3>Propulsion instead of central dispatch (GUPP)</h3><p>Assignment is a write to the worker's hook; the worker's own prompt obliges it to start immediately on boot. There is no supervisor polling "did you start yet?".</p><p class="why">Restart is the same as start, which makes recovery simple. The cost is reliance on the model obeying a prompt rule; when a model "always wanted to fiddle with Gas Town itself" (Yegge, Aug 2026), propulsion stalls.</p></div>
+ <div class="dec"><h3>Supervision by more agents</h3><p>Witnesses, the Deacon, Boot and Dogs are themselves LLM sessions following patrol formulas, backed by a Go daemon and heartbeat files.</p><p class="why">Watchdogs can reason about odd failures and escalate. The cost is token spend and new failure modes: the repo has a promptfoo suite to test whether cheaper models can run patrols, and docs on three separate heartbeat stores written to avoid false "stuck agent" alarms.</p></div>
+ <div class="dec"><h3>tmux as the process substrate</h3><p>Every role runs in a tmux session; nudges are typed into panes, and runtimes without hooks get a poller that waits for idle before injecting text.</p><p class="why">Any terminal agent can join, and humans can attach to any agent. The cost is screen-level coupling (prompt detection, ready delays) and poor support on native Windows.</p></div>
+ <div class="dec"><h3>Identity, sandbox and session as separate lifetimes</h3><p>Polecat identity and work history are permanent; worktrees live per assignment; sessions cycle per step. Clean completion retires the session instead of returning it to an idle pool.</p><p class="why">Attribution ("who wrote this bug") and capability records survive, and stale sessions are never reused. The cost is more objects to clean up, hence the ZOMBIE state and cleanup work.</p></div>
+ <div class="dec"><h3>Merge through a dedicated queue role</h3><p>Polecats self-submit with <code>gt done</code>; a per-rig Refinery batches and verifies merges, with Bors-style batch-then-bisect planned as the core strategy.</p><p class="why">Twenty agents do not race to push to main. The cost is a serial bottleneck per rig; the architecture doc lists batching and bisect as still in progress.</p></div>
+ <div class="dec"><h3>Single machine, file and CLI interfaces</h3><p>Everything is a <code>gt</code> or <code>bd</code> command over a local directory tree, with Docker Compose as an optional sandbox and federation (Wasteland, via DoltHub) bolted on.</p><p class="why">Easy to inspect and script. The cost is a laptop-scale ceiling (the README claims 20 to 30 agents) and agents running as the user, with host credentials in reach; sandboxed execution is still a proposal.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: the richest multi-agent model of the three, with Claude-first plumbing</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Runtime presets for Claude Code, Codex, Copilot, Gemini, Cursor, OpenCode and Kiro, set per rig or per sling. Claude gets the full hook integration; others rely on startup fallbacks and nudge pollers. The README now sends mixed-agent users to Gas City.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Gates (tests, lint) and daemon jobs are code, but every role is an agent session. There is no worker abstraction for classifiers or rules.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Hooks, molecules and mail persist in Dolt with history and 15-minute JSONL backups; sessions are expected to die and re-prime; the daemon restarts Dolt and the Deacon. Weak spots: tmux processes do not survive reboot, and recovery depends on agents obeying GUPP.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Severity-routed escalation (P0 to P2) through Deacon, Mayor and the human Overseer; <code>gt mail send --human</code>; convoy notifications; you can attach to any session. No structured per-action approvals.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Named roles, mail with typed protocol messages, nudges, convoys across rigs, a merge queue, a scheduler that caps concurrent polecats, and federation between towns.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Agents use <code>gt</code> and <code>bd</code> as shell tools; Beads also ships a <code>beads-mcp</code> server on PyPI. Gas Town is not itself a tool runtime.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>gt prime</code> assembles role, directives, hook and checklist for every new session; handoff mail carries state across context resets; <code>gt seance</code> queries predecessor sessions; agent CVs accumulate history.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-agent attribution in commits and beads, a <code>gt feed</code> TUI with a problems view, a web dashboard, and OpenTelemetry logs and metrics tagged with a <code>run.id</code>.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>gt-model-eval</code> is a promptfoo suite comparing Opus, Sonnet and Haiku on patrol decisions; agent CVs record completions. Nothing evaluates task output quality in general.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Live view is attaching to tmux panes or watching <code>gt feed</code>; events go to <code>.events.jsonl</code> logs and OTel. No streaming API.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Worktrees separate code, not privileges. Agents run under the user's UID with full host access; the exitbox and Daytona backends are a March 2026 proposal. Docker Compose can contain the whole town.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>One machine and one Dolt server per town; the README claims 20 to 30 agents. The scheduler exists to stay under API rate limits.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: everything is a bead, every action is a CLI verb</h2>
+ <p>Core abstractions: <b>bead</b> (ID like <code>gt-abc12</code>: issue, message, agent, role, MR or step), <b>hook</b> (pinned bead per agent), <b>convoy</b> (bundle of beads), <b>formula</b>, <b>molecule</b> and <b>wisp</b> (workflow template, durable instance, ephemeral instance), <b>rig</b>, and the roles above. Attribution uses identities like <code>gastown/polecats/toast</code> carried in <code>BD_ACTOR</code>.</p>
+<pre><code># set up a town and a project
+gt install ~/gt --shell --git &amp;&amp; cd ~/gt
+gt up                                   # Dolt, daemon, Deacon, Mayor, Witnesses, Refineries
+gt rig add myproject https://github.com/you/repo.git
+
+# (usually typed by the Mayor) bundle work and hand it out
+gt convoy create "Auth System" gt-x7k2m gt-p9n4q --notify
+gt sling gt-x7k2m myproject              # bead goes on a polecat's hook
+gt sling gt-p9n4q myproject --agent cursor
+
+# what a polecat does inside its session
+gt hook                                  # what is on my hook?
+gt prime                                 # role context + checklist
+bd close gt-x7k2m.3 --continue           # finish a step, advance
+gt done                                  # push, submit MR, retire session
+
+# watch and talk
+gt convoy list
+gt feed --problems
+gt mail send myproject/witness -s "Blocked" -m "Need DB credentials"</code></pre>
+ <p class="meta">Commands from the README, <code>docs/reference.md</code> and <code>docs/concepts/propulsion-principle.md</code> (Dec 2026). The mail address format is illustrative.</p>
+ <p>A formula, as embedded in the binary:</p>
+<pre><code>formula = "release"
+version = 1
+
+[vars.version]
+required = true
+
+[[steps]]
+id = "run-tests"
+title = "Run tests"
+description = "Run make test"
+
+[[steps]]
+id = "create-tag"
+title = "Create release tag"
+description = "Run git tag -a v{{version}} -m 'Release v{{version}}'"
+needs = ["run-tests"]</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Work survives anything that kills a session, because work is data, not context.</li>
+  <li>Versioned, transactional ledger gives history, attribution and audit for every agent action.</li>
+  <li>Clear separation of identity, sandbox and session lifetimes.</li>
+  <li>Rich coordination vocabulary: hooks, mail, nudges, convoys, escalations, merge queue.</li>
+  <li>Workflow templates with dependencies and operator overlays, customizable without forking.</li>
+  <li>Works with several agent CLIs and lets humans attach to any agent.</li>
+  <li>Unusually candid design docs, including what is unfinished and why.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Its author reported in August 2026 that it fell apart with Opus 4.7 and that he only used it to build itself; development has moved to Gas City.</li>
+  <li>Many moving parts (Dolt server, daemon, tmux, eight role types, three heartbeat stores) and a large invented vocabulary.</li>
+  <li>Supervision by LLM agents is expensive and can fail in the same ways as the workers.</li>
+  <li>Correctness depends on prompts (GUPP) rather than enforced state transitions.</li>
+  <li>No real sandbox: agents have the user's full host access.</li>
+  <li>Single-machine scale and tmux coupling; native Windows is minimal.</li>
+  <li>Claude-first; other runtimes get weaker fallbacks.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>A solo developer running 10 to 30 agents</h3><p>Convoys and the Mayor turn a large feature into parallel polecat work that merges through a queue.</p></div>
+  <div><h3>Long, multi-step chores</h3><p>Molecules keep step state across context resets, so releases or migrations resume where they stopped.</p></div>
+  <div><h3>Agent accountability research</h3><p>Per-agent identity, CVs and versioned history let you study which agent or model does what well.</p></div>
+  <div><h3>A reference for durable multi-agent design</h3><p>Even without running it, the docs show one complete answer to "what must persist when every session is disposable".</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> experimenters comfortable with tmux, Claude Code and unstable tooling who want to explore many-agent workflows. &nbsp; <span class="nofit">Poor fit:</span> production teams needing sandboxing, approvals, vendor neutrality or long-term support; start with Gas City or another tool.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> "Sessions are disposable, work is data." Keep assignments, step progress and messages in a transactional store outside any model, so restart equals start. This fixes mononest's in-memory state flaw directly.</li>
+  <li><span class="tag">Adopt</span> The identity, sandbox and session split for every worker, including non-LLM ones: a stable worker identity with history, an isolated environment per assignment, and a replaceable execution context.</li>
+  <li><span class="tag">Adopt</span> A hook-style pinned assignment per worker, read on every boot, combined with a context-assembly step (<code>gt prime</code>) that is deterministic code, not a prompt.</li>
+  <li><span class="tag">Adopt</span> Typed protocol messages with defined routes (POLECAT_DONE, MERGE_READY, MERGED) rather than free-text chat between agents.</li>
+  <li><span class="tag">Avoid</span> Enforcing invariants through prompts. GUPP is a prompt rule; vian's runtime, not the model, should start, resume and advance work, so model changes cannot break the system.</li>
+  <li><span class="tag">Avoid</span> LLM watchdogs as the primary health mechanism. Use deterministic leases and heartbeats in code, and call a model only for triage that needs judgement.</li>
+  <li><span class="tag">Avoid</span> tmux and terminal injection as the control channel; vian needs a structured runner interface for LLMs, decision models and RL policies alike.</li>
+  <li><span class="tag">Consider</span> A versioned store (Dolt-like or event-sourced) so every state change is diffable and attributable, and workflow templates with operator overlays, applied by code at instantiation.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/gastownhall/gastown">gastownhall/gastown repository and README</a> (read 21 Dec 2026; stars from GitHub API the same day; last commit 17 Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/design/architecture.md">docs/design/architecture.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/design/dolt-storage.md">docs/design/dolt-storage.md</a> (updated 28 Feb 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/concepts/polecat-lifecycle.md">docs/concepts/polecat-lifecycle.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/concepts/propulsion-principle.md">docs/concepts/propulsion-principle.md</a> and <a href="https://github.com/gastownhall/gastown/blob/main/docs/glossary.md">docs/glossary.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/design/mail-protocol.md">docs/design/mail-protocol.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/concepts/heartbeats.md">docs/concepts/heartbeats.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/design/sandboxed-polecat-execution.md">docs/design/sandboxed-polecat-execution.md</a> (proposal, 2 Mar 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/tree/main/gt-model-eval">gt-model-eval: promptfoo patrol model comparison</a> (Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/gastown/releases/tag/v1.2.1">Release v1.2.1</a> (6 Jun 2026)</li>
+  <li><a href="https://github.com/gastownhall/gascity">gastownhall/gascity, the successor</a> (1,683 stars, 21 Dec 2026)</li>
+  <li><a href="https://github.com/gastownhall/beads">gastownhall/beads, the Beads ledger</a> (29,746 stars, 21 Dec 2026)</li>
+  <li><a href="https://simonwillison.net/2026/Aug/4/steve-yegge/">Simon Willison quoting Steve Yegge, "The Shape of Things to Come"</a> (4 Aug 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. The original "Welcome to Gas Town" post (Medium, 1 Jan 2026) was not fetched directly; its date comes from secondary listings.</p>
+</div></section>
+
+</body>
+</html>

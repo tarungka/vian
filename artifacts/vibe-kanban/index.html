@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Kanban dissected</title>
+<meta name="claude:search" content="A teardown of Vibe Kanban by BloopAI, a local Rust and React app that runs coding-agent CLIs such as Claude Code and Codex in git worktrees with diff review. The page covers architecture, design decisions, AI capabilities, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Vibe Kanban</h1>
+   <p class="lede">Vibe Kanban, from BloopAI, is a local web app for running coding-agent CLIs in isolated git worktrees. It supports Claude Code, Codex, Gemini CLI, Copilot, Amp, Cursor, OpenCode, Droid, Qwen Code and agents from the ACP registry. Around each run it adds planning, diff review with inline comments, a preview browser and pull-request creation. A Rust server with SQLite drives a React UI.</p>
+   <p class="verdict">It orchestrates other agents' processes and is not an agent loop itself. It owns the worktree, the process and a normalized log, and it relies on each agent's own resume flag for conversation durability. The company shut down in April 2026, and the open-source app now continues as a community-maintained, local-first tool.</p>
+   <div class="facts">
+    <div><b>29,063</b><span>GitHub stars (2026-12-21)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Rust + TS</b><span>Server in Rust (axum, sqlx); UI in React</span></div>
+    <div><b>BloopAI</b><span>Maker; company closed April 2026, project community-maintained</span></div>
+    <div><b>v0.1.48</b><span>Latest release (2026-12-05); launched June 2025</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="Vibe Kanban architecture: the web UI, a stdio MCP server and an optional self-hosted cloud all talk to one local Rust server. The server's ContainerService records state in SQLite and creates git worktrees. Executors spawn the agent CLI as a process group and route permission requests to in-memory approvals. Agent stdout flows into a MsgStore, is normalized into typed entries, appended to a JSONL file and streamed to the UI as JSON Patch.">
+    <defs>
+     <marker id="vk-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="vk-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="10" width="170" height="44" rx="6"/>
+     <rect x="235" y="10" width="170" height="44" rx="6"/>
+     <rect x="450" y="10" width="170" height="44" rx="6" stroke-dasharray="5 4"/>
+     <rect x="20" y="100" width="600" height="40" rx="6"/>
+     <rect x="20" y="186" width="170" height="44" rx="6"/>
+     <rect x="235" y="186" width="170" height="44" rx="6"/>
+     <rect x="450" y="186" width="170" height="44" rx="6"/>
+     <rect x="20" y="276" width="170" height="44" rx="6"/>
+     <rect x="235" y="276" width="170" height="44" rx="6"/>
+     <rect x="450" y="276" width="170" height="44" rx="6"/>
+     <rect x="20" y="366" width="170" height="44" rx="6"/>
+     <rect x="235" y="366" width="170" height="44" rx="6"/>
+     <rect x="450" y="366" width="170" height="44" rx="6"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="105" y="29" font-weight="600">Web UI or desktop app</text>
+     <text x="105" y="45" font-size="11">React, served on localhost</text>
+     <text x="320" y="29" font-weight="600">vibe-kanban --mcp</text>
+     <text x="320" y="45" font-size="11">stdio MCP server</text>
+     <text x="535" y="29" font-weight="600">Self-hosted cloud</text>
+     <text x="535" y="45" font-size="11">Postgres + ElectricSQL</text>
+     <text x="320" y="118" font-weight="600">Local server: Rust, axum, tokio</text>
+     <text x="320" y="133" font-size="11">one process per machine, binds 127.0.0.1 by default</text>
+     <text x="105" y="205" font-weight="600">ContainerService</text>
+     <text x="105" y="221" font-size="11">workspace lifecycle</text>
+     <text x="320" y="205" font-weight="600">Executors</text>
+     <text x="320" y="221" font-size="11">one adapter per agent</text>
+     <text x="535" y="205" font-weight="600">Approvals</text>
+     <text x="535" y="221" font-size="11">in memory, with timeout</text>
+     <text x="105" y="295" font-weight="600">SQLite</text>
+     <text x="105" y="311" font-size="11">workspaces, sessions, processes</text>
+     <text x="320" y="295" font-weight="600">Agent CLI process</text>
+     <text x="320" y="311" font-size="11">claude -p, codex, ACP agent</text>
+     <text x="535" y="295" font-weight="600">MsgStore</text>
+     <text x="535" y="311" font-size="11">broadcast + 100 MB history</text>
+     <text x="105" y="385" font-weight="600">Git worktree</text>
+     <text x="105" y="401" font-size="11">one per repo per workspace</text>
+     <text x="320" y="385" font-weight="600">Log normalizer</text>
+     <text x="320" y="401" font-size="11">per agent → NormalizedEntry</text>
+     <text x="535" y="385" font-weight="600">JSONL log file</text>
+     <text x="535" y="401" font-size="11">one per execution</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#vk-a)">
+     <path d="M320 54V98"/>
+     <path d="M535 54V98" stroke-dasharray="5 4"/>
+     <path d="M105 230V274"/>
+     <path d="M405 208H448" marker-start="url(#vk-a)"/>
+     <path d="M260 320V343H105V364"/>
+     <path d="M490 320V343H360V364" marker-start="url(#vk-a)"/>
+     <path d="M590 320V364"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#vk-k)">
+     <path d="M105 54V98" marker-start="url(#vk-k)"/>
+     <path d="M105 140V184"/>
+     <path d="M190 208H233"/>
+     <path d="M320 230V274"/>
+     <path d="M405 298H448"/>
+    </g>
+    <g fill="currentColor" font-size="11">
+     <text x="111" y="82">REST in, JSON Patch out</text>
+     <text x="326" y="82">HTTP</text>
+     <text x="541" y="82">issues, projects</text>
+     <text x="111" y="168">start workspace</text>
+     <text x="212" y="200" text-anchor="middle">run</text>
+     <text x="427" y="200" text-anchor="middle">asks</text>
+     <text x="111" y="258">status rows</text>
+     <text x="326" y="258">spawn process group</text>
+     <text x="427" y="290" text-anchor="middle">stdout</text>
+     <text x="180" y="338" text-anchor="middle">edits files in</text>
+     <text x="425" y="338" text-anchor="middle">raw in, entries out</text>
+     <text x="584" y="358" text-anchor="end">append</text>
+    </g>
+   </svg>
+   <figcaption>The key path (orange) runs from a UI click to a spawned agent CLI whose stdout is parsed and streamed back. Vibe Kanban never calls a model. It manages processes, files and logs.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a local Rust server that spawns agent CLIs in worktrees and streams their parsed logs</h2>
+ <p><code>npx vibe-kanban</code> downloads a platform binary and starts one local server, which serves the React UI. The Cargo workspace has about 30 crates. The ones that matter are <code>server</code> (axum routes), <code>services</code> (container, approvals, events, PR monitor), <code>local-deployment</code>, <code>executors</code> (one adapter per agent), <code>db</code> (sqlx over SQLite, 76 migrations), <code>worktree-manager</code>, <code>mcp</code> and <code>review</code>. Releases also ship separate <code>vibe-kanban-mcp</code> and <code>vibe-kanban-review</code> binaries. A Tauri desktop crate and relay crates handle remote access. The team features (organizations, issues, the kanban board) need a separate server that you host yourself: <code>crates/remote</code> runs Postgres 16, ElectricSQL 1.4.13 and Azurite under Docker Compose.</p>
+
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Entity</th><th>Meaning</th><th>Stored</th></tr></thead>
+  <tbody>
+   <tr><td>Workspace</td><td>An isolated environment for one task. It holds one or more repos, each with its own worktree and branch.</td><td>SQLite; worktrees under the Vibe Kanban temp dir</td></tr>
+   <tr><td>Session</td><td>One conversation thread with one agent. Sessions in a workspace share files but not context.</td><td>SQLite; the transcript lives with the agent</td></tr>
+   <tr><td>ExecutionProcess</td><td>One process run. Its <code>run_reason</code> is setup script, coding agent, dev server, cleanup or archive. Its status is <code>Running</code>, <code>Completed</code>, <code>Failed</code> or <code>Killed</code>. It also stores the executor action as JSON and the head commit before and after the run for each repo.</td><td>SQLite; raw output in a JSONL file per execution</td></tr>
+   <tr><td>Approval</td><td>A pending tool permission or question, with <code>timeout_at</code>.</td><td>In-memory <code>DashMap</code>; pushed to the UI over WebSocket</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One run, end to end</h3>
+ <ol>
+  <li>The user creates a workspace. <code>ContainerService</code> creates a worktree for each repo and records the workspace in SQLite.</li>
+  <li>The run is an <code>ExecutorAction</code>, a linked list of <code>typ</code> plus <code>next_action</code>, such as setup script, then coding agent, then cleanup script. Each step becomes one execution-process row.</li>
+  <li>The executor builds a command line and spawns it as a process group. For Claude Code that is <code>claude -p --output-format=stream-json --input-format=stream-json --include-partial-messages --replay-user-messages</code> plus permission flags. Codex is driven over JSON-RPC. ACP agents use the <code>agent-client-protocol</code> crate.</li>
+  <li>stdout and stderr go into a <code>MsgStore</code>, which is a tokio broadcast channel plus a replay history capped at 100 MB. Each executor's <code>normalize_logs</code> turns raw lines into <code>NormalizedEntry</code> values, such as <code>AssistantMessage</code>, <code>ToolUse{action_type, status}</code>, <code>Thinking</code>, <code>TokenUsageInfo</code> and <code>ErrorMessage</code>. These go to the UI as JSON Patch over WebSocket. Raw messages are appended to a JSONL file.</li>
+  <li>If a profile turns on <code>plan</code> or <code>approvals</code>, Claude Code runs with <code>--permission-prompt-tool=stdio</code>. Its <code>can_use_tool</code> control requests become pending approvals in the UI, and they resolve as approved, denied or timed out.</li>
+  <li>A follow-up message calls <code>spawn_follow_up(session_id, reset_to_message_id)</code>, which maps to <code>claude --resume &lt;id&gt;</code> and optionally <code>--resume-session-at</code> to cut off the history.</li>
+  <li>When a process exits, the next action runs. The after-head commit is recorded, a notification fires, and the diff panel and PR flow (GitHub or Azure Repos) take over.</li>
+ </ol>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 210" role="img" aria-label="Vibe Kanban execution chain: a setup script, then the coding agent, then a cleanup script, then diff review and pull request, linked by next_action. A user follow-up spawns a new coding-agent process that resumes the agent's own session by id. Each step is one execution_processes row.">
+   <defs>
+    <marker id="vk-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="vk-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="30" width="135" height="44" rx="6"/>
+    <rect x="180" y="30" width="135" height="44" rx="6"/>
+    <rect x="340" y="30" width="135" height="44" rx="6"/>
+    <rect x="500" y="30" width="120" height="44" rx="6"/>
+    <rect x="180" y="124" width="135" height="44" rx="6"/>
+   </g>
+   <g fill="currentColor" font-size="12" text-anchor="middle">
+    <text x="87" y="49" font-weight="600">Setup script</text>
+    <text x="87" y="65" font-size="11">install deps</text>
+    <text x="247" y="49" font-weight="600">Coding agent</text>
+    <text x="247" y="65" font-size="11">initial request</text>
+    <text x="407" y="49" font-weight="600">Cleanup script</text>
+    <text x="407" y="65" font-size="11">format, lint</text>
+    <text x="560" y="49" font-weight="600">Review</text>
+    <text x="560" y="65" font-size="11">diff, comments, PR</text>
+    <text x="247" y="143" font-weight="600">Follow-up</text>
+    <text x="247" y="159" font-size="11">--resume &lt;session&gt;</text>
+   </g>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#vk-c)">
+    <path d="M155 52H178"/>
+    <path d="M315 52H338"/>
+    <path d="M475 52H498"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#vk-b)">
+    <path d="M560 74V146H317"/>
+    <path d="M247 124V76"/>
+   </g>
+   <g fill="currentColor" font-size="11">
+    <text x="167" y="22" text-anchor="middle">next_action</text>
+    <text x="327" y="22" text-anchor="middle">next_action</text>
+    <text x="487" y="22" text-anchor="middle">on exit</text>
+    <text x="440" y="140" text-anchor="middle">inline comments sent back</text>
+    <text x="253" y="104">same session id</text>
+    <text x="20" y="196">Each box is one execution_processes row: Running → Completed | Failed | Killed.</text>
+   </g>
+  </svg>
+  <figcaption>The pipeline is a stored linked list, not a workflow engine. It has no branching, retries or mid-chain resume. Feedback from review becomes a new process that resumes the agent's own session.</figcaption>
+ </figure>
+
+ <h3>Where state lives, and what survives a restart</h3>
+ <p>Metadata lives in SQLite (<code>db.v2.sqlite</code>). Raw logs are JSONL files. Code lives in worktrees. The conversation lives in the agent's own session store, for example Claude Code's transcript, and pending approvals live only in memory. At startup, <code>cleanup_orphan_executions</code> marks every row still <code>Running</code> as <code>Failed</code> with no exit code and records each repo's current head commit. Orphaned and expired worktrees are cleaned up unless <code>DISABLE_WORKTREE_CLEANUP</code> is set. A restart therefore never resumes a live run. The user sends a follow-up, which resumes the agent's session by id. Any approval that was pending is lost.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: wrap the best agents, parse their protocols, review the diff</h2>
+ <div class="dec"><h3>Wrap agent CLIs instead of building an agent loop</h3><p>The <code>StandardCodingAgentExecutor</code> trait has <code>spawn</code>, <code>spawn_follow_up</code>, <code>spawn_review</code> and <code>normalize_logs</code>. One enum, <code>CodingAgent</code>, covers nine built-ins plus <code>AcpServer</code> for registry agents.</p><p class="why">Why: users already pay for these agents, and the best agents are CLIs. Cost: every agent needs its own parser and flags, and upstream changes break them. Recent commits pin, bump and unpin Codex and Claude Code versions to keep up.</p></div>
+ <div class="dec"><h3>Structured protocols, not screen scraping</h3><p>It uses Claude's <code>stream-json</code> with a control protocol, Codex's JSON-RPC, and ACP for everything else, instead of a terminal emulator.</p><p class="why">Why: it gets typed tool calls, token usage, approvals and the ability to fork or reset a session. Cost: only agents with a headless protocol fit, and the user gives up the agent's native TUI. A separate integrated terminal makes up for some of that.</p></div>
+ <div class="dec"><h3>A worktree per repo per workspace</h3><p>Every workspace gets fresh branches, setup and cleanup scripts, and a dev server with a preview proxy.</p><p class="why">Why: parallel agents never collide, and before and after commits make the diffs exact. Cost: disk use and repeated installs. A worktree isolates files only, not processes or the network.</p></div>
+ <div class="dec"><h3>Default profiles skip agent permissions</h3><p>The shipped defaults are <code>dangerously_skip_permissions</code> (Claude Code), <code>yolo</code> (Gemini, Qwen), <code>sandbox: danger-full-access</code> (Codex), <code>allow_all_tools</code> (Copilot) and <code>skip-permissions-unsafe</code> (Droid).</p><p class="why">Why: runs can go unattended, and review happens at the diff. Cost: an agent can do anything your user account can. Late-2026 releases fixed several GHSA advisories in the local server, including Host header checks, preview proxy exposure and git option injection.</p></div>
+ <div class="dec"><h3>A local single binary with SQLite and npx distribution</h3><p>One process per machine. It binds <code>127.0.0.1</code> and checks the Host and Origin headers.</p><p class="why">Why: no setup, no account, and it works offline once agents are installed. Cost: it runs on one machine only. Durability is whatever SQLite and the agent's resume provide, and approvals are not durable.</p></div>
+ <div class="dec"><h3>Conversation memory belongs to the agent</h3><p>Follow-ups resume by the agent's session id, with <code>SessionFork</code> as a declared capability.</p><p class="why">Why: no need to reimplement context, compaction or transcripts. Cost: history is stored in each vendor's format and location. Switching agents means starting a new session that shares files but not context.</p></div>
+ <div class="dec"><h3>Team features moved to a self-hosted server</h3><p>After the hosted cloud shut down, release builds from 0.1.47 onward no longer connect to it. They hide organizations, issues and the kanban board until you point them at your own server.</p><p class="why">Why: the company closed in April 2026 and the project continues without paid infrastructure. Cost: the feature in the product's name now needs Postgres and ElectricSQL that you run yourself.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on agent wrangling and review, weak on durability and anything non-LLM</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Agent-agnostic: nine built-in CLIs plus agents installed from the ACP registry, with model, effort and mode set per profile variant. It never calls a model itself.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. Everything is shaped around coding-agent CLIs.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>SQLite records, JSONL logs and worktrees survive. Running processes become <code>Failed</code> on restart. Conversations come back only through the agent's own <code>--resume</code>. Approvals are lost.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Tool approvals and question answers with timeouts, plan mode, and inline diff comments sent back to the agent. Defaults bypass approvals, and pending approvals are in memory only.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Many workspaces and sessions run in parallel. Through the MCP server, an agent can create workspaces and start sessions for other agents. There is no coordination beyond that.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>It edits each agent's MCP config from one settings page and exposes its own local MCP server (workspaces, sessions, repos, and issues when a cloud is connected). Tools themselves belong to the agents.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>A context-usage gauge from <code>TokenUsageInfo</code>, and advice to start a new session when it runs high. There is no shared memory.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Normalized timelines with tool status, a processes tab, token usage, live diffs and <code>tracing</code> logs. There is no OpenTelemetry export. Usage analytics and crash reports were turned off in November 2026.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. A <code>qa-mode</code> mock executor exists only for testing Vibe Kanban itself.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Logs, diffs and state stream over WebSocket as JSON Patch, plus an SSE event route. Partial messages from Claude are included.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Worktrees only. Agents run as the local user, with permission bypass on by default.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one Rust trait per agent, JSON profiles, and an MCP server</h2>
+ <p>Core abstractions: <code>CodingAgent</code> (an enum dispatched to each executor), <code>StandardCodingAgentExecutor</code> (the trait below), <code>ExecutorAction</code> (a linked list of steps), <code>ExecutorApprovalService</code> (create and wait for tool or question approvals), <code>MsgStore</code> (broadcast plus history), <code>NormalizedEntry</code> (the common log schema), and <code>ContainerService</code> (workspace lifecycle). Users configure agents through <code>profiles.json</code> variants and drive the app from outside through MCP.</p>
+<pre><code>// crates/executors/src/executors/mod.rs (abridged)
+#[async_trait]
+pub trait StandardCodingAgentExecutor {
+    async fn spawn(&amp;self, current_dir: &amp;Path, prompt: &amp;str, env: &amp;ExecutionEnv)
+        -&gt; Result&lt;SpawnedChild, ExecutorError&gt;;
+    /// Continue a session, optionally resetting to a specific message.
+    async fn spawn_follow_up(&amp;self, current_dir: &amp;Path, prompt: &amp;str,
+        session_id: &amp;str, reset_to_message_id: Option&lt;&amp;str&gt;, env: &amp;ExecutionEnv)
+        -&gt; Result&lt;SpawnedChild, ExecutorError&gt;;
+    fn normalize_logs(&amp;self, raw: Arc&lt;MsgStore&gt;, worktree: &amp;Path) -&gt; Vec&lt;JoinHandle&lt;()&gt;&gt;;
+    fn default_mcp_config_path(&amp;self) -&gt; Option&lt;PathBuf&gt;;
+}
+
+// profiles.json: named variants per agent
+{
+  "executors": {
+    "CLAUDE_CODE": {
+      "DEFAULT": { "CLAUDE_CODE": { "dangerously_skip_permissions": true } },
+      "PLAN":    { "CLAUDE_CODE": { "plan": true } }
+    },
+    "CODEX": {
+      "HIGH": { "CODEX": { "sandbox": "danger-full-access", "model_reasoning_effort": "high" } }
+    }
+  }
+}
+
+// Any MCP client (or an agent inside Vibe Kanban) can drive it
+{ "mcpServers": { "vibe_kanban": { "command": "npx", "args": ["-y", "vibe-kanban@latest", "--mcp"] } } }</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The widest agent coverage of the review-centric apps: nine CLIs plus the ACP registry, each with model and mode variants.</li>
+  <li>Parses structured agent protocols into one <code>NormalizedEntry</code> schema with tool status and token usage. That beats screen scraping.</li>
+  <li>An excellent review loop: exact before and after commits, inline diff comments sent back to the agent, a preview browser with devtools, and PR creation.</li>
+  <li>Multi-repo workspaces with several sessions and setup, cleanup and dev-server scripts.</li>
+  <li>Exposes an MCP server, so agents can plan and launch work for other agents.</li>
+  <li>Local-first with no account. Release 0.1.47 turned off telemetry and the hosted cloud.</li>
+  <li>Apache-2.0, with a well-factored Rust workspace that is easy to borrow from.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>The company shut down in April 2026. Maintenance now rests mostly on one active committer (most late-2026 commits).</li>
+  <li>Restarts fail running processes, and pending approvals live in memory, so neither is durable.</li>
+  <li>Default profiles bypass agent permissions, with no sandbox beyond worktrees.</li>
+  <li>Per-agent parsers are brittle and need constant version chasing.</li>
+  <li>The kanban board and issues now need a self-hosted Postgres and ElectricSQL stack.</li>
+  <li>A security-sensitive local server. Several advisories were fixed in November and December 2026.</li>
+  <li>Built for coding only. No model API, no non-LLM support, no evals.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Plan, run, review</h3><p>An engineer breaks work into workspaces, runs an agent on each and spends their time on diff review and inline feedback.</p></div>
+  <div><h3>Comparing agents</h3><p>Run the same task with Claude Code, Codex and an ACP agent in separate workspaces, then merge the best diff.</p></div>
+  <div><h3>Frontend iteration</h3><p>The dev server, preview browser, inspect mode and device emulation inside the workspace shorten the UI feedback loop.</p></div>
+  <div><h3>Agent-driven backlog</h3><p>A planning agent uses the MCP tools (<code>start_workspace</code>, sessions) to fan tasks out to other agents.</p></div>
+  <div><h3>Multi-repo changes</h3><p>One workspace spans frontend and backend repos, with separate sessions and one review.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> individual developers who review agent output by diff on their own machine. &nbsp; <span class="nofit">Poor fit:</span> unattended production automation, untrusted code, durable approvals, or non-coding models.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A normalized event schema across heterogeneous backends. <code>NormalizedEntry</code> (assistant message, tool use with action type and status, thinking, token usage, error) is a working example of one stream over many vendors. This is the fix for mononest's single-vendor runtime.</li>
+  <li><span class="tag">Adopt</span> The executor trait split: <code>spawn</code>, <code>spawn_follow_up(session_id, reset_to)</code> and <code>normalize_logs</code>, with declared capabilities such as <code>SessionFork</code> and <code>ContextUsage</code>. vian backends should declare capabilities instead of assuming a chat API.</li>
+  <li><span class="tag">Adopt</span> Recording state before and after each step (head commits here). For vian, snapshot the inputs and outputs of each step so review and rollback are exact.</li>
+  <li><span class="tag">Avoid</span> In-memory approvals and "Running means Failed after restart". This is mononest's durability flaw again. vian approvals must be persisted records that a restarted process can resume.</li>
+  <li><span class="tag">Avoid</span> Permission bypass as the default. Unattended runs need a real sandbox or a policy gate, not a <code>yolo</code> flag.</li>
+  <li><span class="tag">Avoid</span> Leaving conversation memory to each vendor. It makes runs impossible to move across backends. vian should own the event history and treat vendor session ids as optional accelerators.</li>
+  <li><span class="tag">Consider</span> A stored action chain (<code>ExecutorAction</code> with <code>next_action</code>) for simple pipelines, but back it with a durable step log so a chain can resume mid-way.</li>
+  <li><span class="tag">Consider</span> Exposing vian itself over MCP so agents can schedule and inspect runs, with approval policies on that privileged surface.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/BloopAI/vibe-kanban">BloopAI/vibe-kanban repository and README</a> (GitHub API metadata read 2026-12-21; last push 2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/releases">Vibe Kanban releases</a> (v0.1.48, 2026-12-05; release assets list MCP and review binaries)</li>
+  <li><a href="https://www.vibekanban.com/blog/shutdown">bloop / Vibe Kanban shutdown announcement</a> (2026-04-10)</li>
+  <li><a href="https://vibekanban.com/docs">Vibe Kanban docs</a>: workspaces, sessions, self-hosting, agent configurations, MCP server (repo docs/ at 2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/executors/src/executors/mod.rs">crates/executors/src/executors/mod.rs</a>: CodingAgent, StandardCodingAgentExecutor (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/executors/src/executors/claude.rs">crates/executors/src/executors/claude.rs</a>: Claude Code flags, resume, control protocol (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/executors/default_profiles.json">crates/executors/default_profiles.json</a>: default permission settings (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/services/src/services/container.rs">crates/services/src/services/container.rs</a>: orphan cleanup at startup (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/services/src/services/approvals.rs">crates/services/src/services/approvals.rs</a>: in-memory approvals with timeouts (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/blob/main/crates/utils/src/msg_store.rs">crates/utils/src/msg_store.rs</a>: broadcast plus 100 MB history (2026-12-05)</li>
+  <li><a href="https://github.com/BloopAI/vibe-kanban/commits/main">Commit history</a>: security fixes (GHSA advisories), telemetry off, cloud removed (November and December 2026)</li>
+  <li>vian research notes: rex_herdr_and_agent_supervisors.md (2026-12-21)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

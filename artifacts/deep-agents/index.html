@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Agents dissected</title>
+<meta name="claude:search" content="An architecture teardown of LangChain&#x27;s Deep Agents, the batteries-included agent harness built on create_agent and LangGraph: its middleware stack, virtual filesystem backends, sub-agents, context compaction, skills, memory and approvals. Covers architectural decisions, AI capability ratings, API, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Deep Agents</h1>
+   <p class="lede">Deep Agents (<code>deepagents</code>) is LangChain Inc.'s "batteries-included agent harness". It is an opinionated tool-calling agent, built on LangChain's <code>create_agent</code> and the LangGraph runtime, that comes with a virtual filesystem, sub-agents, context compaction, skills, memory and approvals. It began in July 2025 as an attempt to generalize what makes Claude Code work.</p>
+   <p class="verdict">It adds no new runtime. Deep Agents is an ordered stack of middleware plus a pluggable file and shell backend, assembled on top of LangGraph. Its real ideas are about managing context: files as working memory, isolated sub-agents that return only a final answer, and compaction that saves the history before shrinking it. Durability and pausing come entirely from LangGraph.</p>
+   <div class="facts">
+    <div><b>32,124</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>~11.5M</b><span>PyPI downloads / month (Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python</b><span>Plus deepagents.js (TypeScript)</span></div>
+    <div><b>LangChain Inc.</b><span>Maker; repo created 27 Jul 2025</span></div>
+    <div><b>0.7.53</b><span>Pre-1.0; released 14 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="Deep Agents architecture: create_deep_agent assembles a middleware stack around a chat model and tools. The task tool delegates to sub-agents with their own context. File tools go to a pluggable backend: state, store, disk, sandbox or a composite that routes by path. The whole agent is built on LangChain create_agent, which compiles to the LangGraph runtime.">
+    <defs>
+     <marker id="da-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+     <marker id="da-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="20" y="20" width="400" height="250" rx="10" stroke-dasharray="5 4"/>
+     <rect x="40" y="56" width="160" height="196" rx="6"/>
+     <rect x="240" y="56" width="160" height="56" rx="6"/>
+     <rect x="240" y="172" width="160" height="80" rx="6"/>
+     <rect x="460" y="20" width="160" height="110" rx="6"/>
+     <rect x="460" y="160" width="160" height="110" rx="6"/>
+     <rect x="20" y="300" width="600" height="44" rx="6"/>
+     <rect x="20" y="364" width="600" height="44" rx="6"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.4" marker-end="url(#da-a)">
+     <path d="M200 84 H236"/>
+     <path d="M200 212 H236"/>
+     <path d="M350 172 V116"/>
+     <path d="M400 236 H456" marker-start="url(#da-a)"/>
+     <path d="M220 270 V296"/>
+     <path d="M320 344 V360"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2">
+     <path d="M300 112 V168" marker-end="url(#da-k)"/>
+     <path d="M404 190 H430 V75 H456" marker-start="url(#da-k)" marker-end="url(#da-k)"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="220" y="42" font-weight="600">create_deep_agent() · main agent</text>
+     <text x="120" y="76" font-weight="600">Middleware stack</text>
+     <text x="320" y="80" font-weight="600">Chat model</text>
+     <text x="320" y="98" font-size="11">any tool-calling LLM</text>
+     <text x="320" y="194" font-weight="600">Tools</text>
+     <text x="540" y="42" font-weight="600">Sub-agents</text>
+     <text x="540" y="182" font-weight="600">Backend</text>
+     <text x="320" y="319" font-weight="600">LangChain create_agent</text>
+     <text x="320" y="335" font-size="11">model ⇄ tools loop · middleware hooks · HITL middleware</text>
+     <text x="320" y="383" font-weight="600">LangGraph runtime</text>
+     <text x="320" y="399" font-size="11">state channels · checkpoints · interrupts · streaming · store</text>
+    </g>
+    <g fill="currentColor" font-size="11" text-anchor="middle">
+     <text x="120" y="98">Filesystem</text>
+     <text x="120" y="116">SubAgent (task)</text>
+     <text x="120" y="134">Summarization</text>
+     <text x="120" y="152">PatchToolCalls</text>
+     <text x="120" y="170" font-style="italic">your middleware</text>
+     <text x="120" y="188">Skills · Memory</text>
+     <text x="120" y="206">Prompt caching</text>
+     <text x="120" y="224">Human-in-the-loop</text>
+     <text x="120" y="242">Refusal · exclusions</text>
+     <text x="320" y="211">ls · read_file · write_file</text>
+     <text x="320" y="226">edit_file · delete · glob</text>
+     <text x="320" y="241">grep · execute · task</text>
+     <text x="540" y="62">general-purpose + yours</text>
+     <text x="540" y="80">own context window</text>
+     <text x="540" y="98">return final text only</text>
+     <text x="540" y="116">sync · async · fork</text>
+     <text x="540" y="202">State · Store · Disk</text>
+     <text x="540" y="220">Sandbox (execute)</text>
+     <text x="540" y="238">Composite: route by path</text>
+     <text x="540" y="256">permissions checked first</text>
+    </g>
+    <g fill="currentColor" font-size="11">
+     <text x="218" y="78" text-anchor="middle">wraps</text>
+     <text x="218" y="206" text-anchor="middle">guards</text>
+     <text x="306" y="144" style="fill:var(--acc)">calls</text>
+     <text x="356" y="144">results</text>
+     <text x="434" y="140" style="fill:var(--acc)">task</text>
+     <text x="440" y="230" text-anchor="middle">files</text>
+     <text x="226" y="288">built on</text>
+    </g>
+   </svg>
+   <figcaption>Deep Agents is a configuration of a LangChain agent: middleware decides what the model sees, the <code>task</code> tool (orange) moves work into a separate context, and file tools go through one backend interface. Graph state, checkpoints and interrupts belong to LangGraph underneath.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a middleware harness on top of the LangChain agent loop</h2>
+ <p>The repository's own architecture note describes three layers. <b>LangGraph</b> is the runtime: state, checkpoints, streaming and interrupts. <b>LangChain <code>create_agent()</code></b> is the agent abstraction (model + tools + middleware → loop). <b>Deep Agents</b> is "an opinionated harness <i>on top of</i> <code>create_agent()</code>. It does not introduce a new runtime." Almost all Deep Agents code falls into three areas: <b>middleware</b> (harness behavior), <b>backends</b> (where files, memory and shell execution live) and <b>profiles</b> (per-provider and per-model tuning).</p>
+
+ <h3>Construction: what <code>create_deep_agent()</code> assembles</h3>
+ <ol>
+  <li>Resolves the chat model (a <code>provider:model</code> string or a <code>BaseChatModel</code>) and any matching provider or harness profile.</li>
+  <li>Resolves the backend used by file tools, skills, memory and <code>execute</code>. If none is given, it uses <code>StateBackend</code>, which keeps files in graph state.</li>
+  <li>Builds the main middleware stack in a fixed order (below). A caller middleware with the same <code>.name</code> replaces the default.</li>
+  <li>Builds the default <code>general-purpose</code> sub-agent and any sub-agents the caller supplies.</li>
+  <li>Assembles the system prompt as <code>USER</code> → profile <code>BASE</code> → profile <code>SUFFIX</code>. Since 0.7 the built-in base prompt is empty.</li>
+  <li>Calls LangChain <code>create_agent(...)</code> and returns a LangGraph <code>CompiledStateGraph</code>. You run it with <code>invoke</code> or <code>stream</code>, like any graph.</li>
+ </ol>
+
+ <h3>The default middleware order (0.7.53)</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Position</th><th>Middleware</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td>Base</td><td><code>FilesystemMiddleware</code></td><td>Adds <code>ls</code>, <code>read_file</code>, <code>write_file</code>, <code>edit_file</code>, <code>delete</code>, <code>glob</code>, <code>grep</code>, and <code>execute</code> when the backend can run commands. Saves oversized tool results to <code>/large_tool_results/</code> and enforces permissions.</td></tr>
+   <tr><td>Base</td><td><code>SubAgentMiddleware</code></td><td>Adds the <code>task(description, subagent_type)</code> tool for synchronous sub-agents.</td></tr>
+   <tr><td>Base</td><td><code>SummarizationMiddleware</code></td><td>When tokens pass a threshold (default 85% of the model's window, or 170k tokens if the window is unknown), it summarizes older messages, keeps the most recent 10% (or the last 6 messages), and writes the full history to the backend.</td></tr>
+   <tr><td>Base</td><td><code>PatchToolCallsMiddleware</code></td><td>Repairs dangling tool calls, for example after an interrupted turn, so the message history stays valid for providers.</td></tr>
+   <tr><td>Base</td><td><code>AsyncSubAgentMiddleware</code></td><td>Only if async sub-agents are configured. Adds tools to launch, check, update, cancel and list background tasks on remote Agent Protocol servers.</td></tr>
+   <tr><td>Middle</td><td><i>caller middleware</i></td><td>Your hooks: <code>before_agent</code>, <code>before_model</code>, <code>wrap_model_call</code>, <code>wrap_tool_call</code>, <code>after_model</code>, <code>after_agent</code>.</td></tr>
+   <tr><td>Tail</td><td>Profile extras, <code>SkillsMiddleware</code></td><td>Skills use progressive disclosure: only <code>SKILL.md</code> frontmatter goes into the prompt, and the full skill loads on demand.</td></tr>
+   <tr><td>Tail</td><td>Prompt caching (Anthropic, Bedrock, Fireworks)</td><td>Always installed. Each no-ops for models from other providers.</td></tr>
+   <tr><td>Tail</td><td><code>MemoryMiddleware</code></td><td>Loads <code>AGENTS.md</code> memory files into the system prompt at startup.</td></tr>
+   <tr><td>Tail</td><td><code>HumanInTheLoopMiddleware</code></td><td>If <code>interrupt_on</code> or interrupt-mode permissions are set. Pauses before tool calls for approve, edit, reject or respond decisions.</td></tr>
+   <tr><td>Tail</td><td>Unsupported content, model refusal, tool exclusion</td><td>Strip content the model cannot accept, handle refusals, and hide tools that a profile excludes.</td></tr>
+  </tbody>
+ </table></div>
+ <p>Ordering matters. Before-hooks run first to last, after-hooks run in reverse, and wrap-hooks nest. Skills sit after caller middleware so that disclosure sees the compacted conversation and whichever model a fallback actually chose. One consequence: caller middleware cannot edit the skills section of the prompt.</p>
+
+ <h3>Backends: one file and shell interface, many stores</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Backend</th><th>Where files live</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td><code>StateBackend</code> (default)</td><td>A <code>files</code> channel in LangGraph state</td><td>Scoped to one thread. Checkpointed with the run, so it survives a resume.</td></tr>
+   <tr><td><code>StoreBackend</code></td><td>LangGraph <code>BaseStore</code> under a namespace you compute per run</td><td>Persists across threads. Used for long-term memories.</td></tr>
+   <tr><td><code>FilesystemBackend</code></td><td>Local disk under <code>root_dir</code></td><td><code>virtual_mode=True</code> is the default since 0.7: paths are anchored under the root and <code>..</code> is rejected.</td></tr>
+   <tr><td><code>LocalShellBackend</code></td><td>Disk plus a host shell</td><td>Supports <code>execute</code> but provides no isolation. It runs on your machine.</td></tr>
+   <tr><td><code>BaseSandbox</code> / <code>LangSmithSandbox</code></td><td>A remote sandbox</td><td>Partner packages for Daytona, Modal, Runloop and Vercel. Only sandbox backends expose <code>execute</code>.</td></tr>
+   <tr><td><code>CompositeBackend</code></td><td>Routes by path prefix</td><td>For example, <code>/memories/</code> goes to the store and everything else to state. Also sets the artifacts root used for offloads.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one turn flows</h3>
+ <p>LangGraph drives the loop. Middleware prepares the request: it adds or removes tools, injects file, memory, skill and HITL instructions, and compacts history if it is too long. The model replies or requests tool calls. File tools check permissions, then call the backend. A <code>task</code> call runs a sub-agent graph to completion inside the tool call. A tool with <code>interrupt_on</code> raises a LangGraph interrupt, and the turn pauses at a checkpoint until <code>Command(resume={"decisions": [...]})</code> arrives. The loop ends when the model stops calling tools. If <code>RubricMiddleware</code> is installed, a grader sub-agent may instead send the agent back to work.</p>
+
+ <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="Sub-agent context boundary: the task tool sends the task text plus parent state without messages, todos, structured response and skill metadata. The sub-agent runs its own loop. It returns its last AI message text as a ToolMessage, plus any changed shared state keys such as files.">
+   <defs>
+    <marker id="da-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+    <marker id="da-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="20" y="20" width="200" height="200" rx="8"/>
+    <rect x="420" y="20" width="200" height="200" rx="8"/>
+    <path d="M420 170 H224" marker-end="url(#da-b)"/>
+   </g>
+   <path d="M220 70 H416" fill="none" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#da-c)"/>
+   <g fill="currentColor" font-size="12" text-anchor="middle">
+    <text x="120" y="44" font-weight="600">Main agent state</text>
+    <text x="520" y="44" font-weight="600">Sub-agent run</text>
+   </g>
+   <g fill="currentColor" font-size="11" text-anchor="middle">
+    <text x="120" y="72">messages: full history</text>
+    <text x="120" y="92">files</text>
+    <text x="120" y="112">custom state keys</text>
+    <text x="120" y="132">todos (if enabled)</text>
+    <text x="120" y="152">skills metadata</text>
+    <text x="120" y="196">checkpoint_ns kept on the</text>
+    <text x="120" y="210">ToolMessage for history</text>
+    <text x="520" y="72">messages: [task text]</text>
+    <text x="520" y="92">files (copied in)</text>
+    <text x="520" y="112">custom keys (non-private)</text>
+    <text x="520" y="132">own model, tools, prompt,</text>
+    <text x="520" y="146">middleware, permissions</text>
+    <text x="520" y="196">fork mode (experimental):</text>
+    <text x="520" y="210">inherits the parent history</text>
+    <text x="320" y="60" style="fill:var(--acc)">task(description, subagent_type)</text>
+    <text x="320" y="90">sends task text + state minus</text>
+    <text x="320" y="104">messages, todos, skills,</text>
+    <text x="320" y="118">structured_response</text>
+    <text x="320" y="160">ToolMessage = last AI text</text>
+    <text x="320" y="190">+ changed shared keys</text>
+    <text x="320" y="204">(e.g. files written)</text>
+   </g>
+  </svg>
+  <figcaption>Isolation is the point. The parent never sees the sub-agent's tool calls or intermediate messages, only its final text and any changed shared state such as files. The sub-agent's own checkpoints stay addressable by namespace.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>Graph state</b> (<code>DeepAgentState</code>): messages, files (with <code>StateBackend</code>), and fields that middleware adds. <code>messages</code> uses a LangGraph <code>DeltaChannel</code> with a snapshot every 50 steps, so checkpoint growth is linear rather than O(N²) over long threads. Fields marked <code>PrivateStateAttr</code> are never passed to sub-agents.</li>
+  <li><b>Checkpoints:</b> whatever LangGraph checkpointer you pass. Without one, there is no resume and no HITL across processes.</li>
+  <li><b>Files and memory:</b> in the backend. State files last for one thread, store files persist across threads, and disk or sandbox files live wherever those systems keep them.</li>
+  <li><b>Offloads:</b> summarized history and large tool outputs are written as files under the artifacts root. The agent can <code>grep</code> them later.</li>
+ </ul>
+
+ <h3>Deployment model and surrounding products</h3>
+ <p>It runs in-process as a library. It deploys like any LangGraph graph to LangSmith Deployment / Agent Server, and the docs also point to "LangSmith Managed Agents" for hosted use. Async sub-agents call remote graphs by <code>graph_id</code> through the LangGraph SDK. The monorepo also ships <code>deepagents-code</code> (a terminal coding agent, 0.2.27), <code>deepagents-acp</code> (an Agent Client Protocol bridge for editors), partner sandbox packages and <code>deepagents-evals</code>.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: everything is middleware, and context is managed with files</h2>
+ <div class="dec"><h3>A harness, not a runtime</h3><p>It builds on <code>create_agent</code> and LangGraph and adds no new execution engine.</p><p class="why">Why: it gets streaming, checkpoints, interrupts and deployment for free, and any LangGraph graph can be plugged in as a sub-agent. Cost: it inherits LangGraph's node-level resume. The model and tool loop is a few graph nodes, so a resumed turn re-runs a whole tools step. Debugging also spans three packages.</p></div>
+ <div class="dec"><h3>Harness behavior lives in middleware, not tools</h3><p>Planning, files, delegation, compaction, skills, memory, caching and approvals are each a middleware in a fixed order. Callers insert their own middleware in the middle or replace a default by name.</p><p class="why">Why: middleware can change the prompt and tool list <i>before</i> the model call, which a tool cannot do. Cost: correctness depends on ordering, and behavior can come from four different stacks (main, declarative sub-agent, compiled sub-agent, async sub-agent).</p></div>
+ <div class="dec"><h3>A virtual filesystem as the agent's working memory</h3><p>Notes, plans, offloaded results and skills are files behind <code>BackendProtocol</code>, with <code>CompositeBackend</code> routing paths to different stores.</p><p class="why">Why: models are fluent with <code>ls</code>/<code>grep</code>/<code>edit</code>, files let context leave the prompt and come back when needed, and the storage can be swapped without changing prompts. Cost: everything is modelled as a file. State-backed files make checkpoints larger, and the convenient <code>LocalShellBackend</code> is not a sandbox.</p></div>
+ <div class="dec"><h3>Sub-agents return only their final answer</h3><p>The <code>task</code> tool starts a sub-agent with a fresh message list containing just the task text. Only its last AI text comes back, as a <code>ToolMessage</code>. Shared keys such as files merge back.</p><p class="why">Why: the main context stays small, and deep exploration happens off to the side. Cost: the result is lossy, and the docs say sub-agents "are stateless and cannot send multiple messages back". Fork mode (inherit the parent history) and async sub-agents are the experimental ways out.</p></div>
+ <div class="dec"><h3>Compact by saving to files, not by deleting</h3><p>At about 85% of the context window it summarizes the older messages and keeps 10%. The full history is written to the backend first. Oversized tool outputs are replaced by a file path.</p><p class="why">Why: compaction can be reversed, because the agent can re-read what was dropped. Cost: an extra LLM call per compaction, results that depend on summary quality, and more files to manage.</p></div>
+ <div class="dec"><h3>Lean defaults since 0.7: planning and the long prompt became opt-in</h3><p>The July 2025 design named four pillars: a detailed system prompt, a planning tool, sub-agents and a filesystem. Version 0.7.0 (29 Jul 2026) removed <code>write_todos</code> and the authored base prompt from the defaults, and trimmed "tool-usage prose that duplicates tool schemas".</p><p class="why">Why: per the changelog, prose that repeats tool schemas is redundant. Cost: a breaking behavior change. Users who relied on the old prompt must add <code>TodoListMiddleware</code> and <code>BASE_AGENT_PROMPT</code> back themselves.</p></div>
+ <div class="dec"><h3>Per-model harness profiles</h3><p>Built-in profiles tune prompts, excluded tools and extra middleware for specific models (several Claude, OpenAI, Kimi and Nemotron models), plus provider profiles for OpenAI, OpenRouter and NVIDIA.</p><p class="why">Why: models differ in how they use tools, so model neutrality needs per-model tuning, not just a common API. Cost: a list that needs constant upkeep. Models without a profile get only generic defaults.</p></div>
+ <div class="dec"><h3>"Trust the LLM" security model</h3><p>"The agent can do anything its tools allow." Boundaries go at the tool and sandbox level. Filesystem permissions are first-match rules (allow, deny or interrupt), and anything not matched is allowed.</p><p class="why">Why: the model cannot be relied on to police itself, so enforcement belongs in the environment. Cost: the defaults allow everything. Since 0.7 a recursive <code>delete</code> tool appears whenever the backend supports it, and existing write rules also authorize deletes.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on context and delegation, borrowed durability, LLM-only</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>It works with any LangChain chat model that supports tool calling, including frontier, open-weight and local models (Ollama, vLLM, llama.cpp). Harness profiles add per-model tuning. Deprecated defaults still assume Claude Sonnet 4.6 when no model is given.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The core is an LLM tool-calling loop. A classifier or policy can only be a tool, or a <code>CompiledSubAgent</code> graph that returns <code>messages</code>.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Inherited from LangGraph when you pass a checkpointer, and state-backed files are checkpointed too. Shell and sandbox side effects are not journaled. A resumed tools step can repeat them.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>interrupt_on</code> per tool with approve, edit, reject or respond decisions (batched or per call). Permission rules can require approval for paths. Sub-agents inherit or override these settings.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Declarative, compiled, async/remote (Agent Protocol) and fork sub-agents. The structure is strictly hierarchical delegation. There are no peer-to-peer handoffs or group chat.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Built-in file and shell tools, any LangChain tool, and MCP servers through LangChain adapters. An experimental QuickJS code interpreter (0.6) adds programmatic tool calling.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Its strongest area: compaction that saves history first, large-result offload, sub-agent isolation, <code>AGENTS.md</code> memory, on-demand skills, store-backed long-term files, and delta-encoded message history.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A clean <code>SandboxBackendProtocol</code> with LangSmith, Daytona, Modal, Runloop and Vercel backends, and path anchoring by default. But the local shell backend runs on the host, and the default policy is allow.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>LangSmith tracing out of the box, sub-agent checkpoint namespaces on each <code>ToolMessage</code>, and <code>stream_events</code> v3. Tooling outside LangSmith is thin.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>RubricMiddleware</code> runs a grader sub-agent that can send the agent back to revise. The repo has a behavioral eval suite with Harbor / Terminal Bench 2.0 runs that report to LangSmith.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>All of LangGraph's stream modes, including sub-agent output, plus <code>version="v3"</code> event streaming since 0.6.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one factory function, configured with specs and backends</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td><code>create_deep_agent(model, tools, *, system_prompt, middleware, subagents, skills, memory, permissions, backend, interrupt_on, response_format, checkpointer, store, …)</code></td><td>The single entry point. Returns a LangGraph <code>CompiledStateGraph</code>.</td></tr>
+   <tr><td><code>SubAgent</code> / <code>CompiledSubAgent</code> / <code>AsyncSubAgent</code></td><td>A declarative spec (name, description, system_prompt, tools, model, middleware, …), a prebuilt runnable, or a remote <code>graph_id</code> with <code>url</code>.</td></tr>
+   <tr><td><code>BackendProtocol</code> / <code>SandboxBackendProtocol</code></td><td><code>ls</code>, <code>read</code>, <code>write</code>, <code>edit</code>, <code>grep</code>, <code>glob</code>, <code>upload_files</code>, <code>download_files</code>, plus <code>execute</code> for sandboxes.</td></tr>
+   <tr><td><code>FilesystemPermission(operations, paths, mode)</code></td><td>First-match rules over <code>read</code>/<code>write</code> with mode <code>allow</code>, <code>deny</code> or <code>interrupt</code>.</td></tr>
+   <tr><td><code>HarnessProfile</code> / <code>ProviderProfile</code></td><td>Per-model and per-provider tuning: prompt base and suffix, excluded tools and middleware, default sub-agent.</td></tr>
+   <tr><td><code>RubricMiddleware</code>, <code>MemoryMiddleware</code>, <code>FilesystemMiddleware</code></td><td>Exported building blocks for custom stacks.</td></tr>
+  </tbody>
+ </table></div>
+ <p>A research agent with a store-backed memory path, a specialist sub-agent, guarded writes and an approval gate:</p>
+<pre><code>from deepagents import create_deep_agent, FilesystemPermission
+from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.store.postgres import PostgresStore
+from langgraph.types import Command
+
+backend = CompositeBackend(
+    default=StateBackend(),                     # scratch files: per thread, checkpointed
+    routes={"/memories/": StoreBackend(namespace=lambda rt: ("memories",))},
+)
+
+researcher = {
+    "name": "researcher",
+    "description": "Searches the web and returns a sourced summary.",
+    "system_prompt": "Research the question. Return findings with links only.",
+    "tools": [web_search],
+}
+
+with PostgresSaver.from_conn_string(DB_URI) as saver, \
+     PostgresStore.from_conn_string(DB_URI) as store:
+    saver.setup(); store.setup()
+    agent = create_deep_agent(
+        model="openai:gpt-5.5",
+        tools=[send_report],
+        system_prompt="You write supplier-risk reports.",
+        subagents=[researcher],
+        backend=backend,
+        memory=["/memories/AGENTS.md"],
+        permissions=[FilesystemPermission(operations=["write"],
+                                          paths=["/memories/**"], mode="interrupt")],
+        interrupt_on={"send_report": True},
+        checkpointer=saver,
+        store=store,
+    )
+    cfg = {"configurable": {"thread_id": "risk-acme"}}
+    agent.invoke({"messages": "Assess Acme Corp's supplier risk"}, cfg)
+    # Paused before send_report; resume later, from any process:
+    agent.invoke(Command(resume={"decisions": [{"type": "approve"}]}), cfg)</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>A working long-horizon agent in one call, with files, delegation, compaction, skills, memory and approvals wired in the right order.</li>
+  <li>Careful context engineering: history is saved before summarizing, large results are offloaded, sub-agents are isolated, and delta-encoded messages keep checkpoints linear.</li>
+  <li><code>BackendProtocol</code> and <code>CompositeBackend</code> cleanly separate the agent's file view from storage: state, store, disk or a remote sandbox, routed by path.</li>
+  <li>Everything can be replaced. Middleware replaces defaults by name, profiles can exclude tools, and any LangGraph graph can be a sub-agent.</li>
+  <li>Durable pauses and approvals come from LangGraph with no extra work once you pass a checkpointer.</li>
+  <li>Model-neutral in practice, with per-model profiles and an eval suite that runs across model groups.</li>
+  <li>Fast adoption (about 11.5M downloads a month, 32k stars within 17 months) and very active development (several releases a week in Dec 2026).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Pre-1.0 with heavy churn. 0.7.0 alone carried about a dozen breaking changes, including removal of planning, prompt changes, a new <code>delete</code> tool and changed <code>write_file</code> semantics.</li>
+  <li>LLM-only by design. There is no place for classifiers, rules or policies except as tools.</li>
+  <li>Sub-agents are stateless and lossy: one task in, one final message out.</li>
+  <li>Security defaults to allow. <code>LocalShellBackend</code> runs on the host, and write permission implies recursive delete.</li>
+  <li>Behavior depends on middleware order across several stacks, which makes it hard to reason about and debug.</li>
+  <li>Durability stops at the graph. Shell, sandbox and external tool side effects are not journaled and can repeat on resume.</li>
+  <li>Strongest with LangSmith (tracing, sandboxes, deployment, Managed Agents), which pulls toward one vendor's platform.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Research and report writing</h3><p>Sub-agents research in parallel without filling the main context. Findings collect as files and the final report is written from them.</p></div>
+  <div><h3>Coding agents</h3><p>File tools plus a sandbox <code>execute</code>. Deep Agents Code is LangChain's own terminal coding agent built this way.</p></div>
+  <div><h3>Long-running operations assistants</h3><p>Multi-hour tasks that need compaction, durable approvals on risky tools, and memory that persists across sessions in a store.</p></div>
+  <div><h3>Skill-packaged domain agents</h3><p>Teams ship procedures as <code>SKILL.md</code> folders that load on demand, so prompts stay small.</p></div>
+  <div><h3>Background delegation</h3><p>Async sub-agents start remote graphs and the main agent checks on them, for work that should not block a chat turn.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> open-ended, multi-step LLM tasks where managing context is the hard part and the LangGraph and LangSmith stack is acceptable. &nbsp; <span class="nofit">Poor fit:</span> deterministic pipelines, decision-model orchestration, strict side-effect guarantees, or teams that need a stable API now.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A backend protocol that separates what an agent can do with files and commands from where the data lives, plus path-prefix routing. One agent can then mix thread-scoped scratch space, durable memory and a sandbox.</li>
+  <li><span class="tag">Adopt</span> Context valves as harness features, not prompt advice: save history before summarizing, replace oversized tool outputs with file paths, and isolate sub-runs so they return only a result. Each valve should be durable and reversible.</li>
+  <li><span class="tag">Adopt</span> Per-model profiles layered on a neutral model interface. Vendor neutrality (mononest flaw 2) needs per-model tool and prompt tuning, not just a shared call signature.</li>
+  <li><span class="tag">Adopt</span> Permission rules whose third mode is "interrupt", so a policy decision becomes a durable approval checkpoint instead of an in-memory prompt. This fixes mononest flaw 3.</li>
+  <li><span class="tag">Avoid</span> Making the LLM tool loop the root abstraction. That is mononest's prompt-shaped interface again. In vian, a deep-agent loop should be one node type next to classifiers, rules and policies.</li>
+  <li><span class="tag">Avoid</span> Default-allow security and host-shell backends as the easy path, and harness behavior that depends on implicit middleware order. Make order and policy explicit and inspectable.</li>
+  <li><span class="tag">Avoid</span> Shipping a pre-1.0 harness surface that churns weekly. Version the harness contract separately from the defaults.</li>
+  <li><span class="tag">Consider</span> Async sub-agents over a standard run protocol (Agent Protocol here; A2A elsewhere) for remote, long-running delegation that a parent can check, update and cancel.</li>
+  <li><span class="tag">Consider</span> A rubric or grader loop at the end of a run as a general "done?" gate. It could also be a non-LLM decision model in vian.</li>
+  <li><span class="tag">Consider</span> The 0.7 lesson: start with lean prompts and make planning opt-in. Measure with evals before adding scaffolding.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/langchain-ai/deepagents">langchain-ai/deepagents on GitHub</a>: README, stars, license and creation date via GitHub API (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/deepagents/blob/main/libs/ARCHITECTURE.md">Deep Agents ARCHITECTURE.md</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/deepagents/blob/main/libs/deepagents/CHANGELOG.md">Deep Agents changelog</a>: 0.6.0 (12 May 2026), 0.7.0 (29 Jul 2026), 0.7.53 (14 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/deepagents/tree/main/libs/deepagents/deepagents">Deep Agents source</a>: <code>graph.py</code>, <code>middleware/subagents.py</code>, <code>middleware/summarization.py</code>, <code>middleware/filesystem.py</code>, <code>middleware/rubric.py</code>, <code>backends/</code> at 0.7.53 (read 21 Dec 2026)</li>
+  <li><a href="https://docs.langchain.com/oss/python/deepagents/overview">Deep Agents docs: overview</a> (read 21 Dec 2026)</li>
+  <li><a href="https://www.langchain.com/blog/deep-agents">Harrison Chase, "Deep Agents"</a>, LangChain blog (30 Jul 2025)</li>
+  <li><a href="https://pypistats.org/packages/deepagents">pypistats: deepagents</a> (about 11.5M downloads/month, Dec 2026)</li>
+  <li><a href="https://docs.langchain.com/oss/python/langchain/human-in-the-loop">LangChain docs: Human-in-the-loop middleware</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.langchain.com/oss/python/langchain/middleware/custom">LangChain docs: custom middleware hooks</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/deepagents/tree/main/libs/evals">deepagents-evals README</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/agent-protocol">Agent Protocol</a>, used by async sub-agents (read Dec 2026)</li>
+  <li><a href="https://docs.langchain.com/langsmith/agent-server">LangSmith docs: Agent Server</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/langchain-ai/deepagentsjs">deepagents.js</a>, the TypeScript port (Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

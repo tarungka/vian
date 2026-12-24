@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrewAI dissected</title>
+<meta name="claude:search" content="An architecture teardown of CrewAI, the Python framework that combines role-playing agent Crews with event-driven, stateful Flows. It covers components, run lifecycle, checkpointing and human feedback, capability ratings, pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>CrewAI</h1>
+   <p class="lede">An MIT-licensed Python framework from CrewAI Inc. for multi-agent automation. It pairs Crews, teams of role-playing LLM agents that work through tasks, with Flows, event-driven Python classes that own state and control flow. CrewAI Inc. sells a paid control plane, AMP, on top.</p>
+   <p class="verdict">Use Flows as the backbone and run Crews as steps inside them. Flows give you deterministic routing, persisted state and resumable human feedback. LLM-driven hierarchical delegation is the least reliable part of the framework.</p>
+   <div class="facts">
+    <div><b>62,090</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>2.47M</b><span>PyPI downloads, last month (Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python 3.10–3.13</b><span>Language</span></div>
+    <div><b>CrewAI Inc.</b><span>Maker; sells CrewAI AMP</span></div>
+    <div><b>1.15.54</b><span>19 Dec 2026; 1.0 shipped 20 Oct 2025</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 432" role="img" aria-label="A Flow class routes between Python methods and calls a Crew from one of them. The Crew runs agents through tasks via an LLM, emits events that drive checkpoints, and uses scoped memory and tools.">
+    <defs>
+     <marker id="ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="cb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="20" y="16" width="600" height="136" rx="8"/>
+     <rect x="40" y="52" width="150" height="46" rx="6"/>
+     <rect x="245" y="52" width="150" height="46" rx="6"/>
+     <rect x="430" y="52" width="170" height="46" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="40" y="108" width="370" height="36" rx="4" stroke-dasharray="4 3"/>
+     <rect x="190" y="196" width="280" height="124" rx="8"/>
+     <rect x="20" y="196" width="120" height="56" rx="6"/>
+     <rect x="20" y="280" width="120" height="60" rx="6"/>
+     <rect x="20" y="368" width="120" height="52" rx="6" stroke-dasharray="4 3"/>
+     <rect x="510" y="196" width="110" height="56" rx="6"/>
+     <rect x="510" y="280" width="110" height="60" rx="6"/>
+     <rect x="190" y="360" width="280" height="62" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ca)">
+     <path d="M190 75H243"/>
+     <path d="M395 75H428"/>
+     <path d="M465 196V100"/>
+     <path d="M190 224H142"/>
+     <path d="M80 252V278"/>
+     <path d="M80 340V366"/>
+     <path d="M470 224H508"/>
+     <path d="M470 304H508"/>
+    </g>
+    <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#cb)">
+     <path d="M440 98V194"/>
+     <path d="M330 320V358"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="32" y="38" font-weight="600">Flow[State] (Python class, event-driven)</text>
+     <text x="115" y="72" text-anchor="middle" font-weight="600">@start()</text>
+     <text x="115" y="88" text-anchor="middle">classify</text>
+     <text x="320" y="72" text-anchor="middle" font-weight="600">@router(classify)</text>
+     <text x="320" y="88" text-anchor="middle">returns a label</text>
+     <text x="515" y="72" text-anchor="middle" font-weight="600">@listen("general")</text>
+     <text x="515" y="88" text-anchor="middle">draft: kicks off a crew</text>
+     <text x="217" y="68" text-anchor="middle" font-size="11">output</text>
+     <text x="412" y="68" text-anchor="middle" font-size="11">label</text>
+     <text x="50" y="123" font-size="11">self.state: Pydantic model with a uuid id</text>
+     <text x="50" y="138" font-size="11">@persist saves it to SQLite after each method</text>
+     <text x="434" y="178" text-anchor="end" font-size="11" style="fill:var(--acc)">kickoff(inputs)</text>
+     <text x="472" y="178" font-size="11">result.raw into state</text>
+     <text x="202" y="218" font-weight="600">Crew</text>
+     <text x="202" y="240" font-size="11">Agents: role · goal · backstory · tools</text>
+     <text x="202" y="260" font-size="11">Tasks: description, expected_output</text>
+     <text x="202" y="280" font-size="11">Process: sequential | hierarchical</text>
+     <text x="202" y="300" font-size="11">AgentExecutor loop per task</text>
+     <text x="166" y="216" text-anchor="middle" font-size="11">emits</text>
+     <text x="80" y="220" text-anchor="middle" font-weight="600">Event bus</text>
+     <text x="80" y="238" text-anchor="middle" font-size="11">crewai_event_bus</text>
+     <text x="86" y="270" font-size="11">on events</text>
+     <text x="80" y="304" text-anchor="middle" font-weight="600">Checkpoints</text>
+     <text x="80" y="322" text-anchor="middle" font-size="11">JSON files or SQLite</text>
+     <text x="86" y="358" font-size="11">restore_from</text>
+     <text x="80" y="390" text-anchor="middle" font-weight="600">Resume / fork</text>
+     <text x="80" y="408" text-anchor="middle" font-size="11">crewai checkpoint</text>
+     <text x="490" y="216" text-anchor="middle" font-size="11">recall</text>
+     <text x="565" y="220" text-anchor="middle" font-weight="600">Memory</text>
+     <text x="565" y="238" text-anchor="middle" font-size="11">LanceDB, scoped</text>
+     <text x="490" y="296" text-anchor="middle" font-size="11">calls</text>
+     <text x="565" y="304" text-anchor="middle" font-weight="600">Tools · MCP</text>
+     <text x="565" y="322" text-anchor="middle" font-size="11">A2A agents</text>
+     <text x="338" y="344" font-size="11" style="fill:var(--acc)">prompt + tool schemas</text>
+     <text x="330" y="380" text-anchor="middle" font-weight="600">LLM(model="provider/model")</text>
+     <text x="330" y="397" text-anchor="middle" font-size="11">native SDK: OpenAI, Anthropic, Gemini,</text>
+     <text x="330" y="412" text-anchor="middle" font-size="11">Azure, Bedrock; anything else via LiteLLM</text>
+    </g>
+   </svg>
+   <figcaption>Flows own control and state. A Crew is something a Flow method calls, and events from the run, not the Crew object, drive checkpoints.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: two engines, a deterministic Flow runtime wrapped around a prompt-driven Crew runtime</h2>
+ <p>CrewAI is a single Python package with no server of its own. Everything runs in your process. It has two execution models that compose: <b>Crews</b>, where LLM agents work through a task list, and <b>Flows</b>, where your Python methods fire in response to other methods finishing. The README describes it as "a standalone Python framework with its own primitives"; it does not depend on LangChain.</p>
+
+ <h3>Components</h3>
+ <ul>
+  <li><b>Agent</b>: a role, goal and backstory (all required), an <code>llm</code>, tools, and limits such as <code>max_iter</code> (default 20), <code>max_rpm</code> and <code>max_execution_time</code> (both unset by default). <code>allow_delegation</code> defaults to <code>False</code>. An agent can also run alone with <code>Agent.kickoff()</code>, which returns a <code>LiteAgentOutput</code>.</li>
+  <li><b>Task</b>: a description with <code>{placeholders}</code>, an <code>expected_output</code>, an assigned agent, optional <code>context</code> from earlier tasks, an optional Pydantic output model and guardrails.</li>
+  <li><b>Crew</b>: agents plus tasks plus a <b>Process</b>. Sequential runs tasks in list order and passes each output as context to the next. Hierarchical needs a <code>manager_llm</code> or <code>manager_agent</code>. The manager is given the "Delegate work to coworker" and "Ask question to coworker" tools and picks a coworker by its role string.</li>
+  <li><b>AgentExecutor</b>: the loop that prompts the model, runs tools and checks for a final answer. It replaced <code>CrewAgentExecutor</code>, which was deprecated in 1.14.5 (May 2026) and removed in 1.15.29 (23 Oct 2026). The same release changed agent behaviour: oversized tool results go to temporary files, conversations are summarized before they overflow the context window, and a fifth identical tool call stops the task.</li>
+  <li><b>Flow</b>: since late 2026 the Flow code is split into three layers. An authoring DSL (<code>@start</code>, <code>@listen</code>, <code>@router</code>, <code>or_</code>, <code>and_</code>); a serializable <code>FlowDefinition</code> contract, which the source describes as "independent of the Python authoring layer that may have produced it and of the engine that runs it"; and a runtime. JSON-first crews (<code>.jsonc</code> files, June 2026) and declarative flow loading build on that contract.</li>
+  <li><b>Event bus</b>: a process-wide singleton, <code>crewai_event_bus</code>, that emits typed events for crews, agents, tasks, tools, LLM calls and stream chunks, memory, knowledge, MCP, A2A, flows and human feedback. Listeners subclass <code>BaseEventListener</code>. Tracing, checkpoints and AMP all hang off this bus.</li>
+  <li><b>Memory</b>: one <code>Memory</code> class replaced the separate short-term, long-term, entity and external memories. Records live in a filesystem-like scope tree (<code>/agent/researcher</code>). An LLM infers scope, categories and importance on save and merges near-duplicates. Recall ranks by similarity, recency and importance. Storage is LanceDB by default, with Qdrant Edge or a custom <code>StorageBackend</code>. The default embedder is OpenAI <code>text-embedding-3-large</code>.</li>
+  <li><b>LLM</b>: one <code>LLM</code> class routed by the provider prefix in the model string. OpenAI, Anthropic, Gemini, Azure and Bedrock use native SDKs. Snowflake Cortex, DeepInfra and several OpenAI-compatible hosts are also native. Everything else goes through the optional <code>crewai[litellm]</code> extra.</li>
+ </ul>
+
+ <h3>How one run flows end to end</h3>
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="Task lifecycle inside a crew: kickoff interpolates inputs, a prompt is built from the agent persona and task, the executor loops between the LLM and tools until a final answer passes the guardrail, a TaskOutput event fires, a checkpoint may be written, and the next task starts with the prior output as context.">
+   <defs>
+    <marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="40" width="120" height="56" rx="6"/>
+    <rect x="150" y="40" width="150" height="56" rx="6"/>
+    <rect x="320" y="40" width="120" height="56" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="460" y="40" width="170" height="56" rx="6"/>
+    <rect x="320" y="150" width="120" height="50" rx="6"/>
+    <rect x="460" y="150" width="170" height="50" rx="6"/>
+    <rect x="460" y="236" width="170" height="50" rx="6"/>
+    <rect x="10" y="140" width="190" height="84" rx="6" stroke-dasharray="4 3"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#la)">
+    <path d="M130 68H148"/>
+    <path d="M405 150V98"/>
+    <path d="M545 96V148"/>
+    <path d="M545 200V234"/>
+    <path d="M460 261H225V98"/>
+   </g>
+   <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#lb)">
+    <path d="M300 68H318"/>
+    <path d="M440 68H458"/>
+    <path d="M355 96V148"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit">
+    <text x="70" y="64" text-anchor="middle" font-weight="600">kickoff(inputs)</text>
+    <text x="70" y="82" text-anchor="middle" font-size="11">fills {placeholders}</text>
+    <text x="225" y="62" text-anchor="middle" font-weight="600">Build prompt</text>
+    <text x="225" y="78" text-anchor="middle" font-size="11">role, goal, backstory</text>
+    <text x="225" y="91" text-anchor="middle" font-size="11">+ task + context</text>
+    <text x="380" y="64" text-anchor="middle" font-weight="600">LLM call</text>
+    <text x="380" y="82" text-anchor="middle" font-size="11">AgentExecutor</text>
+    <text x="545" y="64" text-anchor="middle" font-weight="600">Final answer?</text>
+    <text x="545" y="82" text-anchor="middle" font-size="11">then guardrail check</text>
+    <text x="350" y="124" text-anchor="end" font-size="11" style="fill:var(--acc)">tool call</text>
+    <text x="410" y="124" font-size="11">observation</text>
+    <text x="380" y="172" text-anchor="middle" font-weight="600">Run tool</text>
+    <text x="380" y="189" text-anchor="middle" font-size="11">result appended</text>
+    <text x="551" y="124" font-size="11">passes</text>
+    <text x="545" y="172" text-anchor="middle" font-weight="600">TaskOutput</text>
+    <text x="545" y="189" text-anchor="middle" font-size="11">event: task_completed</text>
+    <text x="545" y="258" text-anchor="middle" font-weight="600">Checkpoint written</text>
+    <text x="545" y="275" text-anchor="middle" font-size="11">if checkpoint is enabled</text>
+    <text x="240" y="254" font-size="11">next task, prior output as context</text>
+    <text x="20" y="160" font-size="11" font-weight="600">Hierarchical process</text>
+    <text x="20" y="177" font-size="11">manager agent gets tools:</text>
+    <text x="20" y="192" font-size="11">Delegate work to coworker,</text>
+    <text x="20" y="207" font-size="11">Ask question to coworker;</text>
+    <text x="20" y="220" font-size="11">target picked by role name</text>
+   </g>
+  </svg>
+  <figcaption>A crew task is a prompt loop. The task boundary is the unit of checkpointing; a crash inside the loop repeats that task.</figcaption>
+ </figure>
+ <p>A Flow run works one level up. <code>kickoff(inputs)</code> writes the inputs into state and fires every satisfied <code>@start</code> method. When a method returns, the runtime calls its listeners with the return value. Satisfied starts and listeners can run concurrently. Routers return a label, and <code>@listen("label")</code> methods fire on it. <code>and_</code> waits for all named methods and <code>or_</code> for any. The run returns the output of the last method to finish. A Crew runs only when some Flow method calls <code>crew.kickoff()</code>, and its result goes into state like any other value.</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Store</th><th>Written when</th><th>Recovery</th></tr></thead>
+  <tbody>
+   <tr><td>Flow state</td><td><code>SQLiteFlowPersistence</code> (default) or a custom <code>FlowPersistence</code></td><td>After each <code>@persist</code>-decorated method</td><td><code>kickoff(inputs={"id": ...})</code> resumes; <code>restore_from_state_id</code> forks with a new id</td></tr>
+   <tr><td>Run checkpoints</td><td><code>JsonProvider</code> (write-then-rename) or <code>SqliteProvider</code> (WAL)</td><td>On listed events; default <code>task_completed</code>, <code>method_execution_finished</code>, <code>conversation_turn_completed</code>; can also be set to fire on SIGTERM or SIGINT</td><td>Rebuilds the run from the file, skips finished tasks. Callbacks on the original object are not restored.</td></tr>
+   <tr><td>Pending human feedback</td><td>The flow persistence backend</td><td>When a provider raises <code>HumanFeedbackPending</code></td><td><code>Flow.from_pending(flow_id).resume(feedback)</code></td></tr>
+   <tr><td>Memory</td><td>LanceDB under <code>CREWAI_STORAGE_DIR</code>, or Qdrant Edge or a custom backend</td><td><code>remember()</code>, or automatically when crews have memory on</td><td>Survives restarts; not part of the checkpoint contract</td></tr>
+   <tr><td>Traces</td><td>Your OTel backend, or CrewAI AMP</td><td>From event-bus listeners</td><td>Read-only</td></tr>
+  </tbody>
+ </table></div>
+ <p><b>Deployment model.</b> A crew or flow is a Python process you run yourself, via the <code>crewai</code> CLI or your own server. There is no built-in worker pool, queue or multi-replica coordination in the open-source package. Managed deployment, a "Crew Control Plane", tracing and governance are what the paid AMP suite sells, in cloud or on-premises.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: persona-prompted agents for ease, a Flow runtime for control, and durability bolted on through events</h2>
+ <div class="dec"><h3>Agents are personas: role, goal, backstory</h3><p>Every agent is configured as a human-like job description that is turned into a system prompt.</p><p class="why">It makes the first crew fast to write and easy to explain to non-engineers. The cost is that behaviour is controlled through prose, which is hard to test, and the abstraction says nothing about non-LLM components.</p></div>
+ <div class="dec"><h3>Delegation is a tool the manager LLM calls</h3><p>In hierarchical crews the manager gets delegation tools and names the target coworker by role string. Tasks are not pre-assigned.</p><p class="why">No routing code is needed. But routing quality depends entirely on the manager model. Issue #4783 (9 Mar 2026), "manager agents cannot delegate to worker agents", was closed as not planned by the stale bot on 16 Apr 2026 with no maintainer reply. Third-party reviews also call hierarchical delegation unreliable.</p></div>
+ <div class="dec"><h3>Flows: methods wired by decorators, not an explicit graph</h3><p>Control flow is declared by decorating methods with what they listen to. The graph is derived and can be plotted with <code>flow.plot()</code>.</p><p class="why">Python developers can mix plain code, crews and single agents in one class. The trade-off is that the graph is implicit until you plot it. CrewAI has since added a serializable <code>FlowDefinition</code> so a flow can exist without the Python class.</p></div>
+ <div class="dec"><h3>One event bus for everything observable</h3><p>All lifecycle points emit typed events on a singleton bus, and features subscribe to it.</p><p class="why">Tracing, AMP, checkpoints and HITL telemetry were all added without rewriting the executor. The cost is global, process-wide state. Listeners must be imported and kept alive to register, and the singleton is awkward when several runs share one process.</p></div>
+ <div class="dec"><h3>Durability via event-triggered snapshots, added in 2026</h3><p>Checkpointing (1.14.0, 7 Apr 2026) writes a full snapshot when a configured event fires. Resume, fork with lineage and a TUI followed in 1.14.2.</p><p class="why">It fits the existing architecture and gives fork and edit-then-replay cheaply. But the snapshot is taken at task or method boundaries. Work inside a task is repeated after a crash, there is no worker lease or queue, and callbacks are not restored.</p></div>
+ <div class="dec"><h3>Native SDKs first, LiteLLM as fallback</h3><p>Since 2026, major providers use their own SDKs; LiteLLM moved to an optional extra (1.15.53 moved <code>instructor</code> into it too).</p><p class="why">Fewer transitive dependencies and better use of provider features. The cost is two code paths with different behaviour, and you need to know which path a given prefix takes.</p></div>
+ <div class="dec"><h3>Open core plus AMP</h3><p>The OSS package is the runtime; deployment, the control plane, RBAC and hosted tracing are commercial.</p><p class="why">It funds fast development: there were 50+ patch releases in the 1.15 line during 2026. The cost is that production features such as hosted traces, and <code>crewai eval</code> against traced runs, lean on AMP. Anonymous telemetry is on by default; set <code>OTEL_SDK_DISABLED=true</code> to turn it off.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: broad and improving, but durability and multi-agent routing are shallower than the feature list suggests</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Native SDKs for five major providers and several OpenAI-compatible hosts (OpenRouter, DeepSeek, Ollama, vLLM, Cerebras, DashScope since 1.12.1), and LiteLLM for the rest. The memory embedder defaults to OpenAI.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>A Flow method can call a classifier, rules engine or RL policy and route on its result. There is no model abstraction beyond the LLM, and nothing typed for decision models. Crews are LLM-only.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>@persist</code> for flow state, event-triggered checkpoints with resume, fork and a TUI, and a paginated SQLite state history (1.15.51). It is all in-process: there is no queue, no lease and no exactly-once tool semantics.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>@human_feedback</code> (1.8.0) with an LLM that maps free text to outcomes. An async provider can raise <code>HumanFeedbackPending</code>, persist, and later <code>from_pending(...).resume(feedback)</code>. The default provider blocks on the console. Tool approval for conversational flows arrived in 1.15.48.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Sequential and hierarchical crews, flows that orchestrate several crews, and A2A delegation events. Hierarchical delegation has a documented reliability problem; prefer explicit flow routing.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Large <code>crewai-tools</code> catalog, MCP client support hardened through 2026 (cyclic schemas, stdio env-leak prevention, per-request <code>httpx.Auth</code>), and A2A. Built-in code execution (<code>allow_code_execution</code>) is now deprecated and has no effect.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Unified scoped memory with LLM consolidation and composite ranking, plus knowledge sources. Context overflow is summarized automatically since 1.15.29. Memory writes and deep recall cost extra LLM calls.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Rich typed event stream, OTel spans that carry the release version (1.15.16), a Datadog guide, and AMP tracing. Built-in telemetry is anonymous usage data, not a trace store.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>crewai eval</code> (Sep–Oct 2026) evaluates the last traced run through AMP, swaps models per role, and reports cost and time. It depends on the commercial tracing path.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>LLM stream and thinking chunks are emitted as events, and conversational flows have a chat API (stable since 1.15.18). There is no typed end-to-end stream protocol comparable to graph frameworks.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The old Docker-backed "safe" code execution mode is deprecated and no longer does anything. Sandboxing is left to your tools.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a Flow class holds the control logic, and a Crew is called from one of its methods</h2>
+ <p>Core types: <code>Agent</code>, <code>Task</code>, <code>Crew</code>, <code>Process</code>, <code>LLM</code>, <code>Flow[State]</code> with <code>@start</code>, <code>@listen</code>, <code>@router</code>, <code>or_</code>, <code>and_</code>, <code>@persist</code>, <code>@human_feedback</code>, <code>Memory</code>, <code>CheckpointConfig</code>, and <code>BaseEventListener</code>. Projects are usually scaffolded with <code>crewai create flow NAME</code>, which puts crews in a <code>crews/</code> folder.</p>
+<pre><code>from pydantic import BaseModel
+from crewai import Agent, Crew, LLM, Process, Task
+from crewai.flow.flow import Flow, listen, router, start
+from crewai.flow.persistence import persist
+
+class TicketState(BaseModel):
+    ticket: str = ""
+    category: str = ""
+    draft: str = ""
+
+llm = LLM(model="anthropic/claude-sonnet-4-6")   # prefix picks the provider
+
+writer = Agent(role="Support writer", goal="Draft accurate replies",
+               backstory="You write short, correct support answers.", llm=llm)
+draft_task = Task(description="Draft a reply to: {ticket}",
+                  expected_output="A reply under 150 words", agent=writer)
+reply_crew = Crew(agents=[writer], tasks=[draft_task],
+                  process=Process.sequential, checkpoint=True)
+
+@persist  # SQLiteFlowPersistence by default
+class TicketFlow(Flow[TicketState]):
+    @start()
+    def classify(self):
+        # plain Python: a rules engine or classifier fits here
+        self.state.category = "billing" if "invoice" in self.state.ticket else "general"
+
+    @router(classify)
+    def route(self):
+        return self.state.category
+
+    @listen("general")
+    def draft(self):
+        result = reply_crew.kickoff(inputs={"ticket": self.state.ticket})
+        self.state.draft = result.raw
+        return self.state.draft
+
+    @listen("billing")
+    def escalate(self):
+        return "Sent to the billing queue"
+
+TicketFlow().kickoff(inputs={"ticket": "Where is my invoice?"})</code></pre>
+ <p>Resume and fork: pass the saved state id as <code>kickoff(inputs={"id": ...})</code> or <code>kickoff(restore_from_state_id=...)</code>; for crews, use <code>crewai checkpoint resume [id]</code> or <code>Crew.fork(config, branch="experiment-a")</code>. Inspect flow states with <code>crewai flow states FLOW_UUID</code>.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Fastest path from idea to a working multi-agent demo; the persona model is easy to explain to stakeholders.</li>
+  <li>Flows give real control: plain Python methods, routers and <code>and_</code>/<code>or_</code> joins, with typed Pydantic state.</li>
+  <li>Durability features are now real: persisted flow state, event-triggered checkpoints, resume, fork with lineage and a TUI to edit outputs and replay downstream.</li>
+  <li>Async human feedback that persists and resumes across processes via <code>from_pending</code>.</li>
+  <li>The serializable <code>FlowDefinition</code> separates what a flow is from the Python that wrote it and the engine that runs it.</li>
+  <li>Typed event bus covers almost every lifecycle point, which makes custom tracing straightforward.</li>
+  <li>Very active: 50+ releases in the 1.15 line during 2026 and a large community (62K stars).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Hierarchical delegation is unreliable, and the main bug report (#4783) was auto-closed without a maintainer response.</li>
+  <li>Prompt personas are the control surface, so behaviour is hard to test and version.</li>
+  <li>Recovery granularity is a whole task or flow method; there is no queue, worker lease or idempotency support.</li>
+  <li>Breaking churn in 2026: executor class removed, <code>function_calling_llm</code> deprecated, explicit project definitions required, behaviour changes in 1.15.29.</li>
+  <li>Download volume is low relative to stars (2.47M per month vs 62K stars), so production usage is weaker than visibility suggests.</li>
+  <li>Evals and hosted tracing lean on the commercial AMP product; anonymous telemetry is on by default.</li>
+  <li>Memory and HITL outcome mapping spend extra LLM calls by default, and the default embedder needs an OpenAI key.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Content and research pipelines</h3><p>Researcher, writer and editor agents in a sequential crew match the persona model well, and failures are cheap to retry.</p></div>
+  <div><h3>Back-office automations with review</h3><p>A flow classifies, routes and calls a crew, then pauses for <code>@human_feedback</code> through a Slack or webhook provider before acting.</p></div>
+  <div><h3>Prototyping agent teams</h3><p>Quick experiments with role splits and task chains before committing to a stricter graph runtime.</p></div>
+  <div><h3>What-if replays</h3><p>Fork a checkpoint, edit one task output in the TUI and re-run downstream tasks to compare outcomes.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Python teams automating text-heavy business processes, where a flow can hold the control logic. &nbsp; <span class="nofit">Poor fit:</span> long-running, multi-replica services that need exactly-once side effects, or systems where non-LLM models make the key decisions.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> CrewAI's three-way split: authoring DSL, serializable definition, runtime. vian's graph should be a data contract that the Python API produces, so runs can be replayed, inspected and edited without the original code.</li>
+  <li><span class="tag">Adopt</span> Human-in-the-loop as a persisted pending state: raise a "pending" signal, store the context, then rehydrate by run id and resume with the answer. This is exactly what mononest's approvals lacked after a restart.</li>
+  <li><span class="tag">Adopt</span> Atomic checkpoint writes (write then rename for files, WAL for SQLite) and checkpoints on termination signals. Both are cheap and catch real failures.</li>
+  <li><span class="tag">Avoid</span> LLM-chosen delegation by role-name string as the only routing mechanism. vian should route through explicit edges or a typed decision-model node, with the LLM as one possible router.</li>
+  <li><span class="tag">Avoid</span> Making the persona prompt the core model interface. That repeats mononest's LLM-shaped interface. Keep "agent persona" as one adapter over a model-neutral node.</li>
+  <li><span class="tag">Avoid</span> Recovery that drops callbacks. Hooks should be registered by name in the definition so a resumed run behaves like the original.</li>
+  <li><span class="tag">Consider</span> Provider-prefix routing with native SDKs plus a generic fallback. It fixes single-vendor lock-in, but vian must expose per-provider capability flags so the two paths do not diverge silently.</li>
+  <li><span class="tag">Consider</span> Event-triggered checkpoint policies (which events cause a snapshot), but over a step-level journal so a crash inside a step does not repeat completed tool calls.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/crewAIInc/crewAI">crewAIInc/crewAI README and repository</a> (accessed 21 Dec 2026; stars via GitHub API)</li>
+  <li><a href="https://pypistats.org/packages/crewai">pypistats: crewai</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/flows">CrewAI docs: Flows</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/checkpointing">CrewAI docs: Checkpointing</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/processes">CrewAI docs: Processes</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/agents">CrewAI docs: Agents</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/memory">CrewAI docs: Memory</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/llms">CrewAI docs: LLMs</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/en/concepts/event-listener">CrewAI docs: Event listeners</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.crewai.com/edge/en/changelog">CrewAI changelog</a> (entries Mar–Dec 2026)</li>
+  <li><a href="https://github.com/crewAIInc/crewAI/tree/main/lib/crewai/src/crewai/flow">CrewAI source: flow package (flow.py, flow_definition.py, runtime, async_feedback)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/crewAIInc/crewAI/blob/main/lib/crewai/src/crewai/tools/agent_tools/delegate_work_tool.py">CrewAI source: delegate_work_tool.py</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/crewAIInc/crewAI/issues/4783">Issue #4783: hierarchical delegation fails</a> (opened 9 Mar 2026, closed 16 Apr 2026)</li>
+  <li><a href="https://www.speakeasy.com/blog/ai-agent-framework-comparison">Speakeasy: AI agent framework comparison</a> (2026)</li>
+  <li><a href="https://towardsdatascience.com/why-crewais-manager-worker-architecture-fails-and-how-to-fix-it/">Towards Data Science: why CrewAI's manager-worker architecture fails</a> (third-party analysis)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

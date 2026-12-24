@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent2Agent (A2A) dissected</title>
+<meta name="claude:search" content="An architecture teardown of the Agent2Agent (A2A) protocol v1.0: its protobuf data model, abstract operations and JSON-RPC, gRPC and REST bindings, Agent Cards, Parts and the Task state machine, plus governance and the IBM ACP merger. Includes design decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Agent2Agent (A2A)</h1>
+   <p class="lede">An open protocol that lets one AI agent discover another agent, send it work and follow that work through a shared Task lifecycle, without either side exposing its internals. Google created it in April 2025. It is now a Linux Foundation project, hosted by the Agentic AI Foundation since August 2026.</p>
+   <p class="verdict">A2A is a protocol for tasks, not tools. A remote agent owns a Task with an explicit state machine that includes <code>INPUT_REQUIRED</code> and <code>AUTH_REQUIRED</code>. The client follows the Task by blocking, streaming, polling or webhook. Its Task, Part and Agent Card model is a ready-made public schema for a durable, modality-neutral run record.</p>
+   <div class="facts">
+    <div><b>v1.0.1</b><span>Spec version (v1.0.0 on 12 Mar 2026; 1.0.1 on 26 May 2026)</span></div>
+    <div><b>27k</b><span>GitHub stars, a2aproject/A2A (Dec 2026)</span></div>
+    <div><b>150+</b><span>Supporting orgs (LF-reported, Apr 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License (spec and SDKs)</span></div>
+    <div><b>Python, JS, Java, Go, .NET</b><span>Official SDKs; normative <code>a2a.proto</code></span></div>
+    <div><b>9-seat TSC</b><span>Governance: Google, Microsoft, AWS, IBM, Cisco, Salesforce, SAP, ServiceNow, Bloomberg</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="A2A topology: a client agent fetches the remote agent's Agent Card, sends a message over one of three equivalent bindings, and receives the Task by blocking response, stream, polling or push webhook. The remote agent's internals, including MCP tools, stay opaque.">
+    <defs>
+     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="16" y="140" width="170" height="160" rx="10"/>
+     <rect x="16" y="340" width="170" height="56" rx="6"/>
+     <rect x="250" y="16" width="230" height="74" rx="6"/>
+     <rect x="400" y="130" width="224" height="236" rx="10" stroke-dasharray="6 4"/>
+     <rect x="412" y="166" width="62" height="28" rx="4"/>
+     <rect x="480" y="166" width="58" height="28" rx="4"/>
+     <rect x="544" y="166" width="70" height="28" rx="4"/>
+     <rect x="412" y="234" width="92" height="56" rx="6"/>
+     <rect x="514" y="234" width="100" height="56" rx="6"/>
+     <rect x="514" y="306" width="100" height="44" rx="6"/>
+     <path d="M100 140V53H248" marker-end="url(#ah)"/>
+     <path d="M400 226H188" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+     <path d="M400 256H188" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+     <path d="M188 286H400" marker-end="url(#ah)"/>
+     <path d="M458 366V378H188" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+     <path d="M514 262H506" marker-end="url(#ah)"/>
+     <path d="M564 290V304" marker-end="url(#ah)"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2.2">
+     <path d="M186 186H410" marker-end="url(#aa)"/>
+     <path d="M513 194V232" marker-end="url(#aa)"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="101" y="174" font-size="13" font-weight="600">Client agent</text>
+     <text x="101" y="194" font-size="11">orchestrator, app,</text>
+     <text x="101" y="210" font-size="11">or another agent</text>
+     <text x="101" y="364" font-weight="600">Client webhook</text>
+     <text x="101" y="382" font-size="11">receives push</text>
+     <text x="365" y="40" font-weight="600">Agent Card</text>
+     <text x="365" y="58" font-size="11">/.well-known/agent-card.json</text>
+     <text x="365" y="76" font-size="11">skills, media modes, interfaces, JWS</text>
+     <text x="108" y="110" font-size="11" text-anchor="start">1  fetch card</text>
+     <text x="296" y="178" font-size="11">2  SendMessage (Parts)</text>
+     <text x="294" y="220" font-size="11">3a  Task or Message</text>
+     <text x="294" y="250" font-size="11">3b  stream: status, artifact</text>
+     <text x="294" y="280" font-size="11">3c  GetTask / Subscribe</text>
+     <text x="320" y="396" font-size="11">3d  push: POST StreamResponse</text>
+     <text x="512" y="152" font-weight="600">Remote agent (opaque)</text>
+     <text x="443" y="184" font-size="11">JSON-RPC</text>
+     <text x="509" y="184" font-size="11">gRPC</text>
+     <text x="579" y="184" font-size="11">HTTP+JSON</text>
+     <text x="512" y="214" font-size="11">equivalent bindings</text>
+     <text x="458" y="258" font-weight="600">Task store</text>
+     <text x="458" y="276" font-size="11">state, artifacts</text>
+     <text x="564" y="258" font-weight="600">Agent logic</text>
+     <text x="564" y="276" font-size="11">LLM, rules, any</text>
+     <text x="564" y="326" font-size="11">tools via MCP</text>
+     <text x="564" y="340" font-size="11">(not visible)</text>
+    </g>
+   </svg>
+   <figcaption>A2A covers only the boundary between agents. The accent path sends a message into whichever binding the card lists. Results come back by one of four delivery modes, and the remote agent&#8217;s model, tools and plans stay hidden.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one protobuf data model, abstract operations, and interchangeable transport bindings</h2>
+ <p>The v1.0 specification has three layers. <b>Layer 1</b> is a canonical data model written as Protocol Buffers; <code>spec/a2a.proto</code> is normative. <b>Layer 2</b> is a set of abstract operations every agent supports. <b>Layer 3</b> is the protocol bindings (JSON-RPC 2.0, gRPC and HTTP+JSON/REST), which must behave equivalently. Custom bindings such as WebSocket and AGNTCY SLIMRPC are in Experimental incubation. JSON payloads follow ProtoJSON (ADR-001). As a result, enums appear as <code>TASK_STATE_COMPLETED</code> and <code>ROLE_USER</code>.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Operation</th><th>JSON-RPC / gRPC</th><th>REST</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Send message</td><td><code>SendMessage</code></td><td><code>POST /message:send</code></td><td>Returns a <code>Task</code> or a <code>Message</code>. Waits for a terminal or interrupted state unless <code>returnImmediately</code> is set.</td></tr>
+   <tr><td>Send streaming message</td><td><code>SendStreamingMessage</code></td><td><code>POST /message:stream</code></td><td>SSE or gRPC stream of <code>task</code>, <code>message</code>, <code>statusUpdate</code> and <code>artifactUpdate</code>.</td></tr>
+   <tr><td>Get / list tasks</td><td><code>GetTask</code>, <code>ListTasks</code></td><td><code>GET /tasks/{id}</code>, <code>GET /tasks</code></td><td>List is cursor-paginated (default 50, max 100) and newest first.</td></tr>
+   <tr><td>Cancel task</td><td><code>CancelTask</code></td><td><code>POST /tasks/{id}:cancel</code></td><td>Idempotent. Fails with <code>TaskNotCancelableError</code> on terminal tasks.</td></tr>
+   <tr><td>Subscribe to task</td><td><code>SubscribeToTask</code></td><td><code>POST /tasks/{id}:subscribe</code></td><td>Re-attaches to a running task. Several streams per task get the same events.</td></tr>
+   <tr><td>Push config CRUD</td><td><code>CreateTaskPushNotificationConfig</code> and related</td><td><code>/tasks/{id}/pushNotificationConfigs</code></td><td>Webhook payload is a <code>StreamResponse</code>. The agent must authenticate to the webhook.</td></tr>
+   <tr><td>Extended card</td><td><code>GetExtendedAgentCard</code></td><td><code>GET /extendedAgentCard</code></td><td>Authenticated callers can see more skills than the public card shows.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One delegation, end to end</h3>
+ <ol>
+  <li><b>Discover.</b> The client fetches <code>/.well-known/agent-card.json</code> (with HTTP caching and an <code>ETag</code>), checks the JWS signatures if any are present, and picks a <code>supportedInterfaces</code> entry by binding and <code>protocolVersion</code>.</li>
+  <li><b>Authenticate</b> using a scheme the card declares: API key, HTTP auth, OAuth 2.0 (device code or PKCE), OpenID Connect or mTLS. Credentials travel in protocol headers or metadata on every request.</li>
+  <li><b>Send</b> a <code>Message</code> (<code>role</code>, <code>parts</code>, <code>messageId</code>, optional <code>contextId</code> and <code>taskId</code>) with the <code>A2A-Version</code> header and, if needed, <code>A2A-Extensions</code>.</li>
+  <li>The agent either answers with a stateless <code>Message</code> or creates a <code>Task</code>. It generates <code>id</code> and <code>contextId</code> on the server. A client cannot choose a task id.</li>
+  <li><b>Progress</b> reaches the client in one of four ways: the blocking response, an SSE or gRPC stream, <code>GetTask</code> polling, or a push to a registered webhook. Artifacts can stream in chunks (<code>append</code>, <code>lastChunk</code>).</li>
+  <li><b>Interrupt.</b> At <code>INPUT_REQUIRED</code> or <code>AUTH_REQUIRED</code> the stream closes and the task stays open. The client replies with a new message that reuses the same <code>taskId</code> and <code>contextId</code>, or supplies credentials out of band.</li>
+  <li><b>Finish.</b> At a terminal state the task is immutable. Any refinement becomes a new task in the same <code>contextId</code> and points to the earlier work with <code>referenceTaskIds</code>.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="A2A task state machine: SUBMITTED to WORKING, WORKING to and from INPUT_REQUIRED and AUTH_REQUIRED, WORKING to COMPLETED, FAILED or CANCELED, and SUBMITTED to REJECTED.">
+   <defs>
+    <marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="ba" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="120" width="120" height="36" rx="18"/>
+    <rect x="200" y="120" width="120" height="36" rx="18"/>
+    <rect x="190" y="30" width="140" height="36" rx="18" stroke-dasharray="5 3"/>
+    <rect x="190" y="210" width="140" height="36" rx="18" stroke-dasharray="5 3"/>
+    <rect x="458" y="10" width="166" height="240" rx="8" stroke-dasharray="2 4" stroke-width="1"/>
+    <rect x="470" y="20" width="140" height="36" rx="6"/>
+    <rect x="470" y="80" width="140" height="36" rx="6"/>
+    <rect x="470" y="140" width="140" height="36" rx="6"/>
+    <rect x="470" y="200" width="140" height="36" rx="6"/>
+    <path d="M240 120V68" marker-end="url(#bh)"/>
+    <path d="M280 66V118" marker-end="url(#bh)"/>
+    <path d="M240 156V208" marker-end="url(#bh)"/>
+    <path d="M280 210V158" marker-end="url(#bh)"/>
+    <path d="M320 140L468 100" marker-end="url(#bh)"/>
+    <path d="M320 146L468 158" marker-end="url(#bh)"/>
+    <path d="M80 156V266H440V218H468" marker-end="url(#bh)"/>
+   </g>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2.2">
+    <path d="M140 138H198" marker-end="url(#ba)"/>
+    <path d="M320 132L468 42" marker-end="url(#ba)"/>
+   </g>
+   <g fill="currentColor" font-size="12" text-anchor="middle">
+    <text x="80" y="142" font-weight="600">SUBMITTED</text>
+    <text x="260" y="142" font-weight="600">WORKING</text>
+    <text x="260" y="52" font-weight="600">INPUT_REQUIRED</text>
+    <text x="260" y="232" font-weight="600">AUTH_REQUIRED</text>
+    <text x="540" y="42" font-weight="600">COMPLETED</text>
+    <text x="540" y="102" font-weight="600">FAILED</text>
+    <text x="540" y="162" font-weight="600">CANCELED</text>
+    <text x="540" y="222" font-weight="600">REJECTED</text>
+    <text x="234" y="98" font-size="11" text-anchor="end">needs input</text>
+    <text x="286" y="98" font-size="11" text-anchor="start">reply</text>
+    <text x="234" y="188" font-size="11" text-anchor="end">needs auth</text>
+    <text x="286" y="188" font-size="11" text-anchor="start">credential</text>
+    <text x="88" y="204" font-size="11" text-anchor="start">agent</text>
+    <text x="88" y="218" font-size="11" text-anchor="start">declines</text>
+    <text x="541" y="264" font-size="11">terminal, immutable</text>
+    <text x="20" y="290" font-size="12" text-anchor="start">Dashed states are interrupted: the stream closes but the task stays open for the same taskId.</text>
+   </g>
+  </svg>
+  <figcaption>The Task state machine (enum values carry a <code>TASK_STATE_</code> prefix on the wire). Pauses are first-class states, not side channels. Terminal tasks never restart: follow-ups start a new Task in the same <code>contextId</code>.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>The <b>remote agent</b> owns the authoritative Task: status, history and artifacts. The protocol does not say how it is stored. The Python SDK, for example, ships optional PostgreSQL, MySQL and SQLite task stores. The <b>client</b> keeps <code>taskId</code> and <code>contextId</code> and its webhook configs, and can recover a running task with <code>GetTask</code> or <code>SubscribeToTask</code>. <code>contextId</code> groups related tasks and messages. How an agent maps that to LLM memory is left to the implementation. Push configs persist until the task completes or the config is deleted.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: opaque peers, an explicit task lifecycle, and transport neutrality enforced by a protobuf core</h2>
+ <div class="dec"><h3>Opaque execution</h3><p>Agents collaborate on declared capabilities and exchanged messages, and never share internal thoughts, plans or tools.</p><p class="why">Why: vendors can expose agents without leaking IP, and agents built on different frameworks can interoperate. Cost: the caller cannot inspect or constrain how work is done. It sees only states and artifacts, which limits auditing and debugging across the boundary.</p></div>
+ <div class="dec"><h3>Task as the unit of work, immutable once terminal</h3><p>A server-generated <code>Task</code> moves through nine enum values (including <code>UNSPECIFIED</code>). <code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELED</code> and <code>REJECTED</code> are terminal and never restart.</p><p class="why">Why: clients get a stable reference for tracing, billing and orchestration, and every refinement becomes a separate, traceable unit. Cost: multi-step conversations produce many tasks, and clients must follow artifact lineage through <code>referenceTaskIds</code> themselves.</p></div>
+ <div class="dec"><h3>Interrupts as states: <code>INPUT_REQUIRED</code> and <code>AUTH_REQUIRED</code></h3><p>A paused task stays open, and the client resumes it with a message on the same <code>taskId</code>. For auth, the agent may resume as soon as credentials arrive out of band. A client that is itself an agent may pass the request upstream, forming a chain of tasks in <code>AUTH_REQUIRED</code>.</p><p class="why">Why: human approval and just-in-time consent fit the protocol without a side channel, and they compose across hops. Cost: the protocol leaves the scope, validity and revocation of the resulting authorization undefined, so each agent or extension must define them.</p></div>
+ <div class="dec"><h3>Protobuf as the normative source, ProtoJSON for JSON (ADR-001, Nov 2025)</h3><p>One <code>a2a.proto</code> defines every object. JSON-RPC and REST payloads are its ProtoJSON encoding.</p><p class="why">Why: the three bindings cannot drift, and every language gets generated types. Cost, as the ADR records: breaking enum casing (SCREAMING_SNAKE_CASE), no round-tripping of unknown fields in JSON, required <code>UNSPECIFIED</code> enum values, and a dependency on protobuf conventions even in bindings that have nothing to do with gRPC.</p></div>
+ <div class="dec"><h3>Multiple bindings with mandated equivalence</h3><p>The Agent Card lists <code>supportedInterfaces</code>, each with <code>url</code>, <code>protocolBinding</code>, <code>protocolVersion</code> and an optional <code>tenant</code>. Clients choose one.</p><p class="why">Why: enterprises can use gRPC internally and JSON over the web, one endpoint can serve many agents (multi-tenancy), and several protocol versions can run side by side. Cost: implementers must test every binding they advertise, and error mapping differs between HTTP status codes, gRPC codes and JSON-RPC codes.</p></div>
+ <div class="dec"><h3>Modality-neutral Parts instead of typed parameters</h3><p>v1.0 merged TextPart, FilePart and DataPart into one <code>Part</code>. Each Part holds exactly one of <code>text</code>, <code>raw</code>, <code>url</code> or <code>data</code> (any JSON), plus <code>mediaType</code>, <code>filename</code> and <code>metadata</code>.</p><p class="why">Why: text, files, audio and structured payloads share one envelope, and capability matching works through media types (<code>defaultInputModes</code>, per-skill <code>inputModes</code>). Cost: skills have no input or output JSON Schema. The spec&#8217;s structured-data example puts a schema in part metadata by convention, so typing is weaker than MCP&#8217;s <code>outputSchema</code>.</p></div>
+ <div class="dec"><h3>Signed, cacheable Agent Cards for discovery</h3><p>The card can carry JWS signatures (RFC 7515) over a JCS-canonicalized body (RFC 8785). It is served from a well-known URI with <code>Cache-Control</code> and <code>ETag</code>, and an authenticated extended card can show more.</p><p class="why">Why: clients can verify who published a capability claim, and discovery uses ordinary web infrastructure. Cost: A2A defines no registry or search. Finding agents beyond a known domain needs external directories, such as AGNTCY ADS or vendor catalogs.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong for delegation, pauses and streaming; silent on tools, memory and evals</h2>
+ <p class="meta">Ratings measure what the protocol enables for a harness built on it, not what any one SDK ships.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Nothing in the protocol refers to a model, because execution is opaque by design. Agents on Google Cloud, Azure AI Foundry and Bedrock AgentCore interoperate (LF-reported).</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A rules engine or classifier can be an A2A agent, taking <code>data</code> parts in and returning <code>data</code> artifacts. Media types are first-class. But skills have no typed I/O schema, and there are no determinism or version fields per result beyond <code>metadata</code>.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Tasks are addressable by id, can be re-attached with <code>SubscribeToTask</code>, listed, and pushed to webhooks, so a client can crash and resume. Whether the agent itself survives a crash depends on its implementation, and the protocol has no replay or checkpoint semantics.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>INPUT_REQUIRED</code> and <code>AUTH_REQUIRED</code> are core states, and auth requests can chain across agents. Structured, schema-validated input is only an Experimental extension so far.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>This is the protocol&#8217;s purpose: discovery, delegation, parallel follow-up tasks in one context, and cross-organization trust. Shared and collaborative tasks among several peers are still draft extensions.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>A2A defines no tool calling. The spec&#8217;s Appendix B places MCP inside the remote agent. A harness needs both.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>contextId</code> groups tasks, and <code>history</code> and <code>referenceTaskIds</code> carry lineage. The protocol has no shared memory model.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Task states and timestamps give a coarse trace. The SDKs offer OpenTelemetry, and the OTel GenAI conventions added A2A client and server spans in v0.1.0 (Nov 2026, Development). The spec has no trace propagation field like MCP&#8217;s <code>_meta</code> traceparent, and the Traceability extension is only a sample.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Not addressed. The a2a-inspector and conformance suites check protocol compliance, not agent quality.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Over SSE or gRPC, events arrive in order, multiple subscribers are allowed, and artifacts can be chunked with <code>append</code> and <code>lastChunk</code>. Webhooks cover disconnected clients. Streaming is an optional capability the agent must declare.</p></div>
+ <div class="cap"><b>Auth &amp; security</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Available pieces: OpenAPI-style security schemes (OAuth 2.0 with PKCE and device code, OIDC, mTLS, API key), signed cards, extended cards behind auth, and webhook authentication and replay guidance. Verifiable-credential auth (OID4VP, SD-JWT) is Experimental.</p></div>
+ <div class="cap"><b>Discovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>The well-known Agent Card describes skills, tags, examples and modes. There is no registry, search or ranking in the protocol.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: Message in, Task out, Parts everywhere</h2>
+ <h3>Core types (v1.0)</h3>
+ <ul>
+  <li><b>AgentCard</b> (required fields): <code>name</code>, <code>description</code>, <code>supportedInterfaces</code>, <code>version</code>, <code>capabilities</code> (<code>streaming</code>, <code>pushNotifications</code>, <code>extendedAgentCard</code>, <code>extensions</code>), <code>defaultInputModes</code>, <code>defaultOutputModes</code>, <code>skills</code>. Optional: <code>securitySchemes</code>, <code>securityRequirements</code>, <code>signatures</code>.</li>
+  <li><b>AgentSkill</b>: <code>id</code>, <code>name</code>, <code>description</code>, <code>tags</code>. Optional: <code>examples</code>, <code>inputModes</code>, <code>outputModes</code>, <code>securityRequirements</code>.</li>
+  <li><b>Message</b>: <code>messageId</code>, <code>role</code>, <code>parts</code>, <code>contextId</code>, <code>taskId</code>, <code>referenceTaskIds</code>, <code>extensions</code>, <code>metadata</code>.</li>
+  <li><b>Task</b>: <code>id</code>, <code>contextId</code>, <code>status</code> (<code>state</code>, <code>message</code>, <code>timestamp</code>), <code>artifacts</code>, <code>history</code>, <code>metadata</code>.</li>
+  <li><b>Artifact</b>: <code>artifactId</code>, <code>parts</code> (at least one), <code>name</code>, <code>description</code>, <code>metadata</code>, <code>extensions</code>.</li>
+  <li><b>Extensions</b>: URIs declared in the card and activated per request with the <code>A2A-Extensions</code> header. If the card marks an extension <code>required: true</code> and the client did not declare it, the server returns <code>ExtensionSupportRequiredError</code>. Four types: data-only, profile, method and state machine.</li>
+ </ul>
+ <h3>Wire sample: delegating a structured job, pausing for input, resuming</h3>
+ <p>JSON-RPC binding. Shapes follow the v1.0 specification. The agent and values are illustrative.</p>
+<pre><code>POST /a2a/v1 HTTP/1.1
+Content-Type: application/json
+A2A-Version: 1.0
+Authorization: Bearer &lt;token&gt;
+
+{ "jsonrpc": "2.0", "id": 1, "method": "SendMessage",
+  "params": { "message": {
+    "messageId": "m-1", "role": "ROLE_USER",
+    "parts": [
+      { "text": "Score these claims and flag anything above 0.8" },
+      { "data": { "claims": ["C-881", "C-882"] }, "mediaType": "application/json" } ] } } }
+
+// agent pauses: the task stays open, the stream (if any) closes
+{ "jsonrpc": "2.0", "id": 1, "result": { "task": {
+    "id": "t-42", "contextId": "ctx-7",
+    "status": { "state": "TASK_STATE_INPUT_REQUIRED",
+      "message": { "messageId": "m-2", "role": "ROLE_AGENT",
+                   "parts": [ { "text": "C-882 needs PII access. Approve?" } ] } } } } }
+
+// client resumes the SAME task
+{ "jsonrpc": "2.0", "id": 2, "method": "SendMessage",
+  "params": { "message": { "messageId": "m-3", "role": "ROLE_USER",
+    "taskId": "t-42", "contextId": "ctx-7",
+    "parts": [ { "data": { "approved": true }, "mediaType": "application/json" } ] } } }
+
+// terminal: typed output arrives as an artifact
+{ "jsonrpc": "2.0", "id": 2, "result": { "task": {
+    "id": "t-42", "contextId": "ctx-7",
+    "status": { "state": "TASK_STATE_COMPLETED", "timestamp": "2026-12-21T10:04:12.311Z" },
+    "artifacts": [ { "artifactId": "a-1", "name": "scores",
+      "parts": [ { "data": [ { "claim": "C-881", "score": 0.91, "flag": true },
+                             { "claim": "C-882", "score": 0.12, "flag": false } ],
+                   "mediaType": "application/json" } ] } ] } } }</code></pre>
+ <p class="meta">Version rules: clients send <code>A2A-Version</code> (Major.Minor), and an empty value means 0.3. Unsupported versions return <code>VersionNotSupportedError</code>. Timestamps are UTC ISO 8601 with milliseconds.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Its task lifecycle is the most complete public one for agents. Pauses for input and for auth are states, and terminal tasks are immutable.</li>
+  <li>Delivery modes are flexible: blocking, streaming, polling and push webhooks all share one event type (<code>StreamResponse</code>).</li>
+  <li>The canonical protobuf model makes JSON-RPC, gRPC and REST provably equivalent and gives generated types in every SDK language.</li>
+  <li><code>Part</code> with <code>mediaType</code> is a clean, modality-neutral envelope for text, bytes, URLs and JSON.</li>
+  <li>Enterprise features ship in core: signed cards, multi-tenancy through <code>tenant</code>, modern OAuth flows, mTLS, and extended cards for authenticated callers.</li>
+  <li>Vendor-neutral governance: a 9-company TSC under the Linux Foundation and AAIF. IBM&#8217;s ACP merged in (Aug 2025), which removed a competing standard.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>v1.0 broke v0.3: every method was renamed, the <code>kind</code> discriminators were removed, enum casing changed, Parts were restructured and errors moved to <code>google.rpc.Status</code>. SDKs need compatibility modes.</li>
+  <li>Skills are described in prose with tags and media types, with no JSON Schema for inputs or outputs. Callers often end up sending natural language and parsing replies.</li>
+  <li>Opacity cuts both ways: the caller cannot see or bound the remote agent&#8217;s tool use, cost or data handling beyond what it reports.</li>
+  <li>Durability of the agent&#8217;s side is out of scope. A server that crashes mid-task may never move it to a terminal state.</li>
+  <li>The extension ecosystem is young. No extension has reached Official status (Dec 2026). Payments (AP2, x402) and UI (A2UI) are independent and mostly target v0.3.</li>
+  <li>Production scale is not independently measured. Adoption figures come from the LF and vendors, and secondary sources say deployment is much smaller than MCP&#8217;s.</li>
+  <li>There is no discovery registry and no trace propagation field in core, so cross-agent debugging needs extra conventions.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Cross-vendor delegation</h3><p>A support agent hands a billing dispute to a partner&#8217;s billing agent and follows the task to completion without seeing its tools.</p></div>
+  <div><h3>Long-running back-office work</h3><p>Supply-chain or finance agents run for hours. The client registers a webhook and disconnects.</p></div>
+  <div><h3>Approval chains across agents</h3><p><code>AUTH_REQUIRED</code> propagates up a chain of agents until a human or credential issuer resolves it.</p></div>
+  <div><h3>Platform assistants calling app agents</h3><p>The AAIF reports OS assistants reaching app agents this way, such as Huawei&#8217;s Celia to HarmonyOS app agents.</p></div>
+  <div><h3>Exposing a decision service as a peer</h3><p>A rules or scoring engine published as an A2A agent with <code>data</code> parts can be called by any orchestrator.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> delegating whole, possibly long-running and human-gated jobs to agents you do not control. &nbsp; <span class="nofit">Poor fit:</span> fine-grained, strongly typed function calls (use MCP), or calls inside one process, where the protocol overhead buys nothing.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A2A&#8217;s Task state machine as vian&#8217;s internal run lifecycle, persisted on every transition. With <code>INPUT_REQUIRED</code> and <code>AUTH_REQUIRED</code> as durable states, an approval is a stored task waiting for a message on a known id. That fixes mononest&#8217;s approvals that could not resume after a restart.</li>
+  <li><span class="tag">Adopt</span> <code>Part</code> (<code>text</code> | <code>raw</code> | <code>url</code> | <code>data</code> plus <code>mediaType</code>) as the payload envelope of vian&#8217;s model interface. A prompt is just one text part, so classifiers, rules engines and RL policies use the same envelope with their own media types. This removes mononest&#8217;s LLM-shaped interface.</li>
+  <li><span class="tag">Adopt</span> the Agent Card pattern (skills, tags, input and output modes, version, signatures) as vian&#8217;s capability descriptor for every model and agent, and serve it as an A2A card when vian agents are exposed outside.</li>
+  <li><span class="tag">Adopt</span> &quot;one canonical schema, many bindings&quot;: define vian&#8217;s contract once in protobuf or JSON Schema and generate the adapters. Vendor SDKs (OpenAI, Anthropic, OIP models) then stay at the edge, which avoids mononest&#8217;s single-vendor runtime.</li>
+  <li><span class="tag">Avoid</span> using A2A as the call path for vian&#8217;s own in-process models or tools. It is built for opaque peers, has no typed skill I/O, and adds HTTP overhead. Use typed MCP-style schemas internally and A2A at organizational boundaries.</li>
+  <li><span class="tag">Avoid</span> assuming a remote agent is durable. Store remote <code>taskId</code> and <code>contextId</code> in vian&#8217;s own run log, re-attach with <code>SubscribeToTask</code> or <code>GetTask</code> after a restart, and set timeouts for tasks that never reach a terminal state.</li>
+  <li><span class="tag">Consider</span> extending vian&#8217;s copy of the model with what A2A lacks: a JSON Schema per skill, determinism and model-version fields on artifacts, and W3C trace context on every message.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://a2a-protocol.org/latest/specification/">A2A Protocol Specification (latest, v1.0.x)</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://a2a-protocol.org/latest/whats-new-v1/">A2A: What&#8217;s new in v1.0</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/a2aproject/A2A/blob/main/CHANGELOG.md">A2A CHANGELOG: v1.0.0 (12 Mar 2026), v1.0.1 (26 May 2026)</a></li>
+  <li><a href="https://github.com/a2aproject/A2A/blob/main/adrs/adr-001-protojson-serialization.md">A2A ADR-001: ProtoJSON serialization</a> (18 Nov 2025)</li>
+  <li><a href="https://github.com/a2aproject/A2A/blob/main/GOVERNANCE.md">A2A GOVERNANCE.md: Technical Steering Committee</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://a2a-protocol.org/latest/topics/life-of-a-task/">A2A: Life of a Task</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://a2a-protocol.org/latest/topics/extensions-list/">A2A Extensions List</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://a2a-protocol.org/latest/topics/a2a-and-mcp/">A2A and MCP: Detailed Comparison</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/a2aproject/a2a-python">a2a-python SDK README, v1.4.1</a> (8 Dec 2026)</li>
+  <li><a href="https://www.linuxfoundation.org/press/a2a-protocol-surpasses-150-organizations-lands-in-major-cloud-platforms-and-sees-enterprise-production-use-in-first-year">Linux Foundation: A2A surpasses 150 organizations</a> (9 Apr 2026)</li>
+  <li><a href="https://aaif.io/blog/a2a-joins-aaif">AAIF: A2A joins the Agentic AI Foundation</a> (17 Aug 2026)</li>
+  <li><a href="https://lfaidata.foundation/?p=7689">LF AI &amp; Data: ACP joins forces with A2A</a> (29 Aug 2025)</li>
+  <li><a href="https://developers.googleblog.com/en/google-cloud-donates-a2a-to-linux-foundation/">Google: A2A donated to the Linux Foundation</a> (Jun 2025)</li>
+  <li><a href="https://github.com/a2aproject/A2A">GitHub: a2aproject/A2A, 27k stars</a> (21 Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/releases">OpenTelemetry semantic-conventions-genai v0.1.0 (A2A spans)</a> (21 Nov 2026)</li>
+  <li><a href="https://www.glukhov.org/ai-systems/comparisons/a2a-protocol-2026-adoption/">R. Glukhov: A2A protocol adoption in 2026 (skeptical view)</a> (2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. Adoption counts are Linux Foundation or vendor-reported.</p>
+</div></section>
+
+</body>
+</html>

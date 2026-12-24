@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hatchet dissected</title>
+<meta name="claude:search" content="An architecture teardown of Hatchet, the MIT-licensed Postgres-backed task queue and durable workflow engine with Python, TypeScript, Go and Ruby workers. Covers its engine, gRPC worker slots, durable tasks with eviction and replay, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Hatchet</h1>
+   <p class="lede">An MIT-licensed task orchestration engine built on Postgres. It provides queues, DAG workflows and durable tasks for background jobs and AI agents. A Go engine pushes work over gRPC to long-lived workers written in Python, TypeScript, Go or Ruby. Hatchet Technologies (YC W24) runs Hatchet Cloud.</p>
+   <p class="verdict">Hatchet is a task queue first and a durable execution engine second. Most work runs as ordinary retryable tasks. A durable task may only wait and spawn children, and it is evicted from its worker while it waits. That gives a sharp, simple model for agent loops. The price is that it has no workflow patching and side effects must live in child tasks.</p>
+   <div class="facts">
+    <div><b>8,483</b><span>GitHub stars, hatchet-dev/hatchet (21 Dec 2026)</span></div>
+    <div><b>MIT</b><span>Engine, SDKs and self-hosting</span></div>
+    <div><b>Go engine</b><span>SDKs: Python, TypeScript, Go, Ruby</span></div>
+    <div><b>Hatchet Technologies</b><span>YC W24, New York. Founders Alexander Belanger and Gabe Ruttner</span></div>
+    <div><b>10k tasks/s</b><span>Load-tested throughput (README, Dec 2026)</span></div>
+    <div><b>v0.124.6 / py 2.1.1</b><span>Engine and CLI 14 Dec 2026. Python SDK 2.0 GA 1 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Hatchet architecture: your app triggers runs through the API server; state is written to Postgres; the engine's scheduler and dispatcher assign ready tasks to worker slots over bidirectional gRPC; a durable task spawns child tasks, is evicted while waiting, and is replayed from its durable event log when the wait is satisfied.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="30" width="160" height="52" rx="6"/>
+     <rect x="225" y="20" width="395" height="215" rx="10" stroke-dasharray="6 5"/>
+     <rect x="245" y="44" width="150" height="48" rx="6"/>
+     <rect x="245" y="152" width="150" height="62" rx="6"/>
+     <rect x="450" y="44" width="150" height="170" rx="6"/>
+     <rect x="20" y="280" width="600" height="135" rx="10"/>
+     <rect x="36" y="314" width="220" height="86" rx="6" stroke="var(--acc)" stroke-width="2"/>
+     <rect x="300" y="314" width="140" height="86" rx="6"/>
+     <rect x="460" y="314" width="140" height="86" rx="6"/>
+     <path d="M180 60 H237"/>
+     <path d="M395 68 H442"/>
+     <path d="M256 357 H292"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2">
+     <path d="M442 180 H403"/>
+     <path d="M320 214 V306"/>
+     <path d="M146 306 V250 H300 V222"/>
+    </g>
+    <g fill="currentColor"><path d="M237 56 l8 4 -8 4z"/><path d="M442 64 l8 4 -8 4z"/><path d="M292 353 l8 4 -8 4z"/></g>
+    <g fill="var(--acc)"><path d="M403 176 l-8 4 8 4z"/><path d="M316 306 l4 8 4-8z"/><path d="M296 222 l4 -8 4 8z"/></g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="100" y="52" text-anchor="middle" font-weight="600">Your app</text>
+     <text x="100" y="70" text-anchor="middle">task.aio_run / events</text>
+     <text x="320" y="64" text-anchor="middle" font-weight="600">API server</text>
+     <text x="320" y="82" text-anchor="middle">REST, webhooks, UI</text>
+     <text x="320" y="174" text-anchor="middle" font-weight="600">Engine</text>
+     <text x="320" y="190" text-anchor="middle">scheduler, dispatcher,</text>
+     <text x="320" y="205" text-anchor="middle">controllers, ticker</text>
+     <text x="525" y="66" text-anchor="middle" font-weight="600">Postgres</text>
+     <text x="525" y="86" text-anchor="middle" fill="var(--mute)">source of truth</text>
+     <text x="462" y="110">v1_task (daily</text>
+     <text x="462" y="125">  partitions)</text>
+     <text x="462" y="145">v1_task_event</text>
+     <text x="462" y="165">durable event log</text>
+     <text x="462" y="185">streams, rate limits</text>
+     <text x="462" y="203" fill="var(--mute)">RabbitMQ optional</text>
+     <text x="200" y="52" text-anchor="middle">trigger</text>
+     <text x="418" y="60" text-anchor="middle">writes</text>
+     <text x="420" y="172" text-anchor="middle">reads</text>
+     <text x="330" y="270">gRPC (bidi): assign to slot</text>
+     <text x="150" y="244">checkpoint: wait / spawn</text>
+     <text x="470" y="300" text-anchor="middle" fill="var(--mute)">Workers: your processes, fixed slots each</text>
+     <text x="146" y="334" text-anchor="middle" font-weight="600">Durable task (agent loop)</text>
+     <text x="48" y="354">aio_run(child)  aio_wait_for</text>
+     <text x="48" y="372">evicted while waiting,</text>
+     <text x="48" y="390">replayed from event log</text>
+     <text x="370" y="334" text-anchor="middle" font-weight="600">Task</text>
+     <text x="370" y="354" text-anchor="middle">LLM call, tool,</text>
+     <text x="370" y="372" text-anchor="middle">DB write, retries</text>
+     <text x="370" y="390" text-anchor="middle" fill="var(--mute)">no determinism rules</text>
+     <text x="530" y="334" text-anchor="middle" font-weight="600">GPU worker</text>
+     <text x="530" y="354" text-anchor="middle">affinity labels,</text>
+     <text x="530" y="372" text-anchor="middle">other language</text>
+     <text x="274" y="350" text-anchor="middle">spawn</text>
+    </g>
+   </svg>
+   <figcaption>All state lives in Postgres. The engine pushes ready tasks into worker slots over gRPC. A durable task only checkpoints waits and child spawns (orange path) and does its real work in child tasks.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a Postgres-backed scheduler pushing work to long-lived gRPC workers</h2>
+ <p>Hatchet's own architecture page names three moving parts: the <b>API server</b>, the <b>engine</b> and <b>workers</b>. Postgres is the source of truth for definitions, queued, running and finished state, inputs, outputs and retries. The engine source (<code>internal/services</code>) splits into an ingestor, scheduler, dispatcher, controllers, ticker (crons and timeouts), partition management and streams. Workers hold bidirectional gRPC connections, and the engine pushes assignments to them, which the docs compare to Temporal's push model. Each worker has a fixed number of <b>slots</b> that bound its concurrency. A worker only receives work when it has a free slot.</p>
+
+ <h3>How the v1 engine stores work</h3>
+ <p>The v1 engine (launched March 2025) was a rewrite. The team argued that a naive <code>FOR UPDATE SKIP LOCKED</code> queue does not hold up at their scale. The engine buffers writes in memory and batch-inserts on an interval. It uses triggers for task state transitions and keeps monitoring tables apart from queue tables. The large tables, <code>v1_task</code> and <code>v1_task_event</code>, are range-partitioned by day on <code>inserted_at</code>. Retention works by detaching and dropping old partitions (<code>DETACH PARTITION … CONCURRENTLY</code>), with no extension such as pg_partman, so it runs on any managed Postgres. The README cites load tests at 10k tasks/s. It says Hatchet uses more resources than Redis- or RabbitMQ-based queues. The docs call 10,000+ tasks/s sustained a poor fit without sharding or tuning.</p>
+
+ <h3>Durable tasks: checkpoint on wait and spawn, evict, replay</h3>
+ <figure style="max-width:780px">
+  <svg viewBox="0 0 640 270" role="img" aria-label="Hatchet durable task lifecycle: running, then a wait or spawn writes a checkpoint and the task is evicted to free its slot; when the sleep, event or child completes it is re-queued, its durable event log is replayed up to the checkpoint, and it continues running until it returns.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="10" y="100" width="100" height="44" rx="22"/>
+    <rect x="150" y="100" width="110" height="44" rx="22" stroke="var(--acc)" stroke-width="2"/>
+    <rect x="340" y="20" width="130" height="44" rx="22"/>
+    <rect x="340" y="180" width="130" height="44" rx="22"/>
+    <rect x="520" y="100" width="110" height="44" rx="22"/>
+    <path d="M110 122 H142"/>
+    <path d="M405 64 V172"/>
+    <path d="M260 122 H512" stroke-dasharray="4 3"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2">
+    <path d="M240 100 C 250 50, 290 42, 332 42"/>
+    <path d="M340 202 C 260 202, 215 190, 205 152"/>
+   </g>
+   <g fill="currentColor"><path d="M142 118 l8 4 -8 4z"/><path d="M401 172 l4 8 4-8z"/><path d="M512 118 l8 4 -8 4z"/></g>
+   <g fill="var(--acc)"><path d="M332 38 l8 4 -8 4z"/><path d="M201 153 l4 -9 5 8z"/></g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="60" y="126" text-anchor="middle" font-weight="600">QUEUED</text>
+    <text x="205" y="126" text-anchor="middle" font-weight="600">RUNNING</text>
+    <text x="405" y="46" text-anchor="middle" font-weight="600">EVICTED</text>
+    <text x="405" y="206" text-anchor="middle" font-weight="600">RE-QUEUED</text>
+    <text x="575" y="126" text-anchor="middle" font-weight="600">COMPLETED</text>
+    <text x="126" y="114" text-anchor="middle">slot</text>
+    <text x="230" y="30" text-anchor="end">wait / spawn:</text>
+    <text x="230" y="44" text-anchor="end">checkpoint,</text>
+    <text x="230" y="58" text-anchor="end">free slot</text>
+    <text x="413" y="92">sleep, event or</text>
+    <text x="413" y="106">child done</text>
+    <text x="470" y="140" text-anchor="middle" fill="var(--mute)">return</text>
+    <text x="150" y="240">replay event log to</text>
+    <text x="150" y="256">last checkpoint, continue</text>
+   </g>
+  </svg>
+  <figcaption>A durable task holds no slot while it waits. On resume Hatchet re-runs the code path up to the last checkpoint, without re-executing completed waits or children. Eviction policies (TTL, capacity eviction, priority) decide when a waiting task gives up its slot.</figcaption>
+ </figure>
+ <p>Each time a sleep, an event wait or a child run finishes, Hatchet appends a checkpoint to the task's durable event log. Replay re-runs your function and feeds it recorded results. That is why the docs say "the code between checkpoints must be deterministic" and tell you to push database and API calls into child tasks. Ordinary <b>tasks</b> (Temporal's "activities") are at-least-once with retries and backoff, and have no determinism rules. <b>DAG workflows</b> declare their tasks and <code>parents</code> up front, plus conditions such as <code>wait_for</code>, <code>skip_if</code> and <code>cancel_if</code>.</p>
+
+ <h3>Deployment</h3>
+ <p>Hatchet Cloud and self-hosted Hatchet run the same architecture. Self-hosting options are <code>hatchet-lite</code> (one container), Docker Compose, Helm, or <code>hatchet server start</code> from the CLI. Postgres alone is enough for most loads, and RabbitMQ is optional for high throughput. Embedded mode (2026) runs a complete engine with embedded Postgres in-process (Go) or as a sidecar binary (Python and TS) for tests and CI. The "Hatchet v2" announcement (24 Nov 2026) widens scheduling beyond long-lived workers. It adds sandboxes (with providers such as e2b), serverless runtimes (<code>@hatchet-dev/serverless</code>), a programmable operator model, and durable streams as a signalling primitive. The architecture docs still list serverless-only worker models as a poor fit.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: keep durability narrow and make the queue do the heavy lifting</h2>
+ <div class="dec"><h3>Durable tasks may only wait and spawn</h3><p>"Durable tasks must only either call methods on the durable context or spawn children." All I/O goes into child tasks.</p><p class="why">Why: the replayed surface stays tiny, so the determinism burden is easy to see. Every real side effect becomes a separately retried, observable task. Cost: each LLM or tool call becomes a child task with queueing latency and a run record. It is more verbose than a <code>step.run</code> closure. The SDK does have <code>aio_now()</code> and an internal <code>_aio_memo</code> helper, but the public story is "spawn a child".</p></div>
+ <div class="dec"><h3>Postgres only, with hand-rolled partitioning</h3><p>One datastore for the queue, state, durable logs, streams and observability. Date-partitioned task tables, buffered batch writes, and triggers for state transitions.</p><p class="why">Why: it is easy to self-host and runs on any managed Postgres. It was MIT and air-gap friendly from the start. Cost: lower ceiling and higher resource use than Redis or RabbitMQ queues. Operators must watch autovacuum and ANALYZE on partitioned tables, a lesson the team documented.</p></div>
+ <div class="dec"><h3>Push dispatch to worker slots over gRPC</h3><p>Workers keep a bidirectional stream open. The engine assigns tasks only into free slots, and durable tasks can use a separate durable slot type.</p><p class="why">Why: you can reason about each worker's capacity locally, dispatch has low latency, and status updates are frequent. Cost: long-lived workers are the main model, so you run a fleet. Serverless support is new.</p></div>
+ <div class="dec"><h3>Eviction instead of parked threads</h3><p>A waiting durable task can be evicted after a TTL or under slot pressure, ordered by priority, and later restored by replay. Go handlers can tell eviction apart from cancellation (<code>ErrTaskEvicted</code> vs <code>ErrTaskCancelled</code>).</p><p class="why">Why: thousands of agents waiting on humans should not pin worker capacity. Cost: cleanup handlers run on every eviction. Code before a checkpoint re-runs on each restore, so non-idempotent work there repeats.</p></div>
+ <div class="dec"><h3>No patching. Deploy a new definition and drain the old one</h3><p>The Temporal migration guide says: "Hatchet has no equivalent" to <code>workflow.patched</code>. For breaking changes, deploy a new durable task and let old work drain.</p><p class="why">Why: a narrow durable surface makes breaking changes rarer, and DAG changes can be additive. Cost: long-lived agent loops (days-long approvals) block refactors, or you run two definitions side by side.</p></div>
+ <div class="dec"><h3>Fairness and flow control as task config</h3><p>Concurrency keys with strategies such as <code>GROUP_ROUND_ROBIN</code>, <code>CANCEL_IN_PROGRESS</code> and <code>CANCEL_NEWEST</code>. Static and dynamic per-key rate limits, priority, sticky workers, and worker-affinity labels.</p><p class="why">Why: multi-tenant agent products need per-user fairness and provider rate-limit control at dispatch time. Cost: the policy space is large, and some strategies (<code>QUEUE_NEWEST</code>/<code>OLDEST</code>) were dropped in the v1 engine.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong scheduling and waiting for agent fleets; little agent-specific logic</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Model calls are ordinary tasks in any of four languages. Examples use the Anthropic SDK, the Claude Agent SDK and the OpenAI Agents SDK. Pydantic AI offers a <code>HatchetDurability</code> backend (engine ≥ v0.80.0).</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Worker-affinity labels (required or weighted) and slots route classifier, RL or GPU inference tasks to suitable workers, even ones in another language. Durable streams carry up to 64 MB messages, though under 4 MB is much faster.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Durable event log, replay from the last checkpoint, at-least-once tasks with retries and backoff, <code>NonRetryableError</code>, timeouts, and bulk retry or cancel. There are no patching APIs, so changing in-flight durable code is risky.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>ctx.aio_wait_for(or_(SleepCondition(...), UserEventCondition(event_key=..., scope=...)))</code> gives a scoped approval with a timeout. Evicted tasks free their slots while waiting. The maximum wait duration is not documented.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Durable tasks spawn children dynamically (<code>aio_run</code>, <code>aio_run_many</code>) and decide at runtime what to run next. There are no agent, router or handoff types.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Repository examples wrap a Hatchet workflow as a tool in an in-process MCP server for the Claude Agent SDK. Tools are otherwise just tasks. Docs pages target coding agents ("Using coding agents").</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>No memory API. The <code>pi-durable</code> package (Nov 2026, experimental) stores agent sessions in a durable stream topic so a session can fail over to any worker.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Real-time dashboard, run history, logs, alerting, OpenTelemetry (automatic traceparent propagation) and Prometheus metrics.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Durable streams (Labs, Nov 2026) are Postgres-backed topics with per-publisher ordering, resumable cursors and reset-on-retry. Legacy run streaming via <code>ctx.aio_put_stream</code>.</p></div>
+ <div class="cap"><b>Scaling &amp; flow control</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Round-robin fairness per group, dynamic per-key rate limits, priorities, slots, sticky workers and affinity. Load-tested to 10k tasks/s (README).</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Sandbox orchestration through providers (e2b example) and self-hostable sandboxes (brickie), announced with Hatchet v2. The sandbox package was a release candidate in Dec 2026.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: tasks do the work, durable tasks decide and wait</h2>
+ <div class="two">
+  <div>
+   <h3>Core abstractions</h3>
+   <ul>
+    <li><b>Task</b> (<code>@hatchet.task()</code>): ordinary retryable code with an input validator (Pydantic), retries, <code>execution_timeout</code>, concurrency, rate limits and priority.</li>
+    <li><b>Durable task</b> (<code>@hatchet.durable_task()</code>): receives a <code>DurableContext</code> with <code>aio_sleep_for</code>, <code>aio_wait_for_event</code>, <code>aio_wait_for</code>, <code>aio_now</code>, an <code>eviction_policy</code>, and child spawning.</li>
+    <li><b>Workflow / DAG</b> (<code>hatchet.workflow(...)</code>): tasks with <code>parents=[...]</code> and conditions.</li>
+    <li><b>Worker</b> (<code>hatchet.worker(name, workflows=[...])</code>): registers tasks and owns slots and labels.</li>
+    <li><b>Events</b>: pushed events trigger runs and satisfy <code>UserEventCondition</code>s, optionally scoped to a key.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Temporal mapping (from Hatchet's migration guide)</h3>
+   <ul>
+    <li>Activity → task. Workflow → durable task.</li>
+    <li>Signal → event plus <code>aio_wait_for_event</code>. Query → run history or streams.</li>
+    <li>Child workflow → <code>await child.aio_run()</code>.</li>
+    <li><code>workflow.patched</code> → no equivalent. Deploy a new definition.</li>
+    <li>Task-queue partitioning → concurrency, rate limits, priority and slots.</li>
+   </ul>
+  </div>
+ </div>
+ <h3>A support agent that waits for a customer reply or escalates (Python, from the repository's <code>examples/support_agent</code>, trimmed)</h3>
+<pre><code>from datetime import timedelta
+from hatchet_sdk import (Context, DurableContext, Hatchet, OrGroupResult,
+                         SleepCondition, SleepResult, UserEventCondition, or_)
+
+hatchet = Hatchet()
+
+@hatchet.task(input_validator=SupportTicketInput)
+async def generate_reply(input: SupportTicketInput, ctx: Context) -&gt; ReplyOutput:
+    response = await client.messages.create(model=MODEL, max_tokens=300,
+                                            messages=[...])   # side effect lives here
+    return ReplyOutput(message=response.content[0].text)
+
+@hatchet.durable_task(input_validator=SupportTicketInput)
+async def support_agent(input: SupportTicketInput, ctx: DurableContext) -&gt; dict:
+    triage = await triage_ticket.aio_run(input)      # child task, checkpointed
+    reply = await generate_reply.aio_run(input)      # child task, checkpointed
+
+    now = await ctx.aio_now()                        # durable clock, replay-safe
+    wait_result = await ctx.aio_wait_for(            # task may be evicted here
+        or_(
+            SleepCondition(timedelta(hours=24)),
+            UserEventCondition(event_key="support:customer-reply",
+                               scope=input.ticket_id,
+                               consider_events_since=now - timedelta(minutes=5)),
+        ),
+    )
+    or_result = next((r for r in wait_result if isinstance(r, OrGroupResult)), None)
+    if or_result is None or isinstance(or_result.result, SleepResult):
+        await escalate_ticket.aio_run(input)
+        return {"status": "escalated", "reply": reply.message}
+    return {"status": "resolved", "category": triage.category}
+
+hatchet.worker("support-agent-worker",
+               workflows=[support_agent, triage_ticket, generate_reply,
+                          escalate_ticket]).start()</code></pre>
+ <p class="meta">The repository example uses a 5-second timeout for tests. 24 hours is shown here to illustrate a real approval window. <code>SupportTicketInput</code>, <code>ReplyOutput</code>, <code>triage_ticket</code>, <code>escalate_ticket</code>, <code>client</code> and <code>MODEL</code> are defined elsewhere. In Python SDK 2.0, durations must be <code>timedelta</code> and durable tasks must be async.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Everything is MIT, including the engine. It is the cleanest licence of the three for embedding or reselling inside a hosted product.</li>
+  <li>Postgres is the only required dependency. Self-hosting can be one container, and an embedded mode runs a full engine in tests and CI.</li>
+  <li>The durable model is easy to reason about: only waits and spawns replay, and real work is ordinary retryable tasks.</li>
+  <li>Eviction lets many waiting agents (human approvals, long sleeps) share a small worker pool.</li>
+  <li>Rich fairness and flow control: round-robin per group, dynamic rate limits, priorities, slots, and affinity for GPU routing.</li>
+  <li>Polyglot workers (Python, TS, Go, Ruby) on one engine, plus a real-time UI, OpenTelemetry and Prometheus out of the box.</li>
+  <li>Durable streams give resumable, ordered output for agent UIs without an extra broker.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>No workflow patching. Breaking changes to durable tasks mean a new definition and draining in-flight runs.</li>
+  <li>Every LLM or tool call in a durable loop becomes a child task, which adds queueing latency, rows and UI noise compared with inline steps.</li>
+  <li>Long-lived worker fleets are the main model. Serverless and sandbox runtimes are new (Nov–Dec 2026) and partly release candidates.</li>
+  <li>Postgres-based queueing has a throughput ceiling. Sustained 10k+ tasks/s needs sharding or tuning, per the docs.</li>
+  <li>Fast-moving APIs: Python SDK 2.0 (Dec 2026) removed many deprecated methods, enums and string durations.</li>
+  <li>No agent abstractions, memory or evals. You bring the framework.</li>
+  <li>Funding is unconfirmed beyond YC. A reported $5.7M seed (Nov 2026) appears in only one secondary source.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Agent fleets with human approvals</h3><p>Thousands of agent loops waiting on scoped reply events or timeouts, evicted so the worker pool stays small.</p></div>
+  <div><h3>Celery or BullMQ replacement with durability</h3><p>Background jobs that need retries, history, fairness and a dashboard, on Postgres the team already runs.</p></div>
+  <div><h3>Mixed CPU, GPU and LLM pipelines</h3><p>Affinity labels and slots send inference tasks to GPU workers. Durable tasks orchestrate the dynamic fan-out.</p></div>
+  <div><h3>Multi-tenant SaaS task processing</h3><p>Round-robin concurrency per tenant and dynamic rate limits per API key keep one customer from starving the rest.</p></div>
+  <div><h3>Runtime-built DAGs</h3><p>A durable task decides at run time which child workflows to launch from upstream results, for example drag-and-drop pipeline builders.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that want a self-hostable, permissively licensed queue plus durable agent orchestration on Postgres, with polyglot or GPU workers. &nbsp; <span class="nofit">Poor fit:</span> pure serverless deployments; agent code that changes often and must not break week-long in-flight runs; very high throughput without sharding work.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Split the harness into a thin deterministic controller that only decides, waits and spawns, and effect units (model, tool, decision-model calls) that are retryable tasks. That is vian's step boundary, and it keeps replay cheap whatever the model type.</li>
+  <li><span class="tag">Adopt</span> Eviction semantics for waits: a waiting run gives up its slot after a TTL or under pressure and is restored by replay. vian's approvals then cost nothing while pending, and a process restart is just another restore. This fixes mononest's approvals that died on restart.</li>
+  <li><span class="tag">Adopt</span> Scoped event waits (<code>event_key</code> + <code>scope</code> + <code>consider_events_since</code>) combined with timeouts through OR groups. They handle "approval arrived just before we started waiting" races.</li>
+  <li><span class="tag">Adopt</span> Worker slots and affinity labels as the way to route heterogeneous models (GPU classifiers, RL policies, LLM API callers) to the right executors. This addresses mononest's LLM-only model interface at the scheduling layer.</li>
+  <li><span class="tag">Avoid</span> Shipping without a patch or version story. Hatchet shows the cost: long-running agent loops then block refactors. Record a code version per run and offer a <code>patch()</code> marker.</li>
+  <li><span class="tag">Avoid</span> Making every model call a separately queued child when latency matters. Allow inline journaled steps, as Inngest and DBOS do, alongside spawned tasks.</li>
+  <li><span class="tag">Consider</span> Hatchet as vian's self-hostable, MIT-licensed adapter for multi-language worker fleets. It is the safest licence if vian becomes a hosted product. Its Postgres partitioning and durable-streams designs are good references for vian's own journal retention and token streaming.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/hatchet-dev/hatchet">hatchet-dev/hatchet README</a> (stars, licence and releases via GitHub API, 21 Dec 2026)</li>
+  <li><a href="https://docs.hatchet.run/home/architecture">Hatchet architecture and guarantees</a> (accessed 21 Dec 2026; source <code>frontend/docs/content/docs/v1/architecture-and-guarantees.mdx</code>)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/blob/main/frontend/docs/content/docs/v1/durable-tasks.mdx">Durable tasks docs (source)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/blob/main/frontend/docs/content/docs/v1/task-eviction.mdx">Task eviction docs (source)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.hatchet.run/home/durable-execution">Durable execution overview</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/blob/main/frontend/docs/content/docs/v1/from-temporal-to-hatchet.mdx">From Temporal to Hatchet migration guide (source)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/tree/main/sdks/python/examples">Python SDK examples: durable, support_agent, agent</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/releases/tag/py%2F2.0.0">Python SDK 2.0.0 release notes</a> (1 Dec 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/blob/main/frontend/docs/content/docs/v1/durable-streams.mdx">Durable streams docs</a> and <a href="https://hatchet.run/blog/durable-streams">Building durable streams on Postgres</a> (10 Nov 2026)</li>
+  <li><a href="https://github.com/hatchet-dev/hatchet/blob/main/frontend/docs/content/docs/v1/embedded.mdx">Embedded mode docs (source)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://hatchet.run/blog/your-application-now-runs-your-compute">Your application now runs your compute (Hatchet v2)</a> (24 Nov 2026)</li>
+  <li><a href="https://hatchet.run/blog/postgres-partitioning">Postgres partitioning at Hatchet</a> (2025)</li>
+  <li><a href="https://hatchet.run/launch-week-01/v1-engine">Launching our v1 engine</a> (Mar 2025; summary via search, page not retrievable on 21 Dec 2026)</li>
+  <li><a href="https://hatchet.run/blog/durable-execution">How to think about durable execution</a> (11 Dec 2025)</li>
+  <li><a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/hatchet/">Pydantic AI: Hatchet durability</a> (accessed Dec 2026)</li>
+  <li><a href="https://www.ycombinator.com/companies/hatchet-run">YC company page: Hatchet</a> and <a href="https://www.everydev.ai/developers/hatchet-technologies">EveryDev (seed report, unverified)</a> (Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Squad dissected</title>
+<meta name="claude:search" content="A teardown of Claude Squad by smtg-ai, a Go terminal UI that runs several coding agents in tmux sessions and git worktrees. The page covers architecture, design decisions, AI capabilities, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Claude Squad</h1>
+   <p class="lede">Claude Squad (<code>cs</code>) is a Go terminal UI from smtg-ai. It runs several terminal coding agents side by side: Claude Code by default, or Codex, Gemini CLI, Aider or any other command. Each agent gets its own detached tmux session and its own git worktree on its own branch.</p>
+   <p class="verdict">It is a thin supervisor of about 7,300 lines of Go. tmux holds the processes, git holds the work, and one JSON file holds the list. It finds an agent's status by hashing the terminal screen, so it can tell that output changed but not what the agent is doing.</p>
+   <div class="facts">
+    <div><b>9,005</b><span>GitHub stars (2026-12-21)</span></div>
+    <div><b>AGPL-3.0</b><span>License (contributors sign a CLA)</span></div>
+    <div><b>Go</b><span>Language; needs tmux and gh</span></div>
+    <div><b>smtg-ai</b><span>Maker; 2 main contributors (116 and 87 commits)</span></div>
+    <div><b>v1.0.20</b><span>Latest release (2026-08-20); last push 2026-11-13</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 356" role="img" aria-label="Claude Squad architecture: the cs TUI creates one Instance per task. Each Instance owns a detached tmux session running the agent CLI and a git worktree on its own branch. The TUI polls each tmux pane every 500 ms and hashes it to set status. A JSON state file stores the list, and an optional daemon presses Enter on prompts.">
+    <defs>
+     <marker id="cs-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="cs-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="16" width="385" height="44" rx="6"/>
+     <rect x="450" y="16" width="170" height="44" rx="6" stroke-dasharray="5 4"/>
+     <rect x="20" y="110" width="385" height="44" rx="6"/>
+     <rect x="450" y="110" width="170" height="44" rx="6"/>
+     <rect x="20" y="204" width="170" height="44" rx="6"/>
+     <rect x="235" y="204" width="170" height="44" rx="6"/>
+     <rect x="450" y="204" width="170" height="44" rx="6"/>
+     <rect x="20" y="298" width="170" height="44" rx="6"/>
+     <rect x="235" y="298" width="170" height="44" rx="6"/>
+     <rect x="450" y="298" width="170" height="44" rx="6"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="212" y="35" font-weight="600">cs TUI (Go, Bubble Tea)</text>
+     <text x="212" y="51" font-size="11">session list · Preview · Diff · Terminal tabs</text>
+     <text x="535" y="35" font-weight="600">AutoYes daemon</text>
+     <text x="535" y="51" font-size="11">cs --daemon, 1 s poll</text>
+     <text x="212" y="129" font-weight="600">session.Instance, one per task</text>
+     <text x="212" y="145" font-size="11">title, branch, status, program, AutoYes</text>
+     <text x="535" y="129" font-weight="600">~/.claude-squad</text>
+     <text x="535" y="145" font-size="11">config.json, state.json</text>
+     <text x="105" y="223" font-weight="600">tmux session</text>
+     <text x="105" y="239" font-size="11">claudesquad_&lt;title&gt;</text>
+     <text x="320" y="223" font-weight="600">git worktree</text>
+     <text x="320" y="239" font-size="11">worktrees/&lt;branch&gt;_&lt;hex&gt;</text>
+     <text x="535" y="223" font-weight="600">git push + gh</text>
+     <text x="535" y="239" font-size="11">s: commit, push, sync</text>
+     <text x="105" y="317" font-weight="600">agent CLI in a PTY</text>
+     <text x="105" y="333" font-size="11">claude, codex, gemini, aider</text>
+     <text x="320" y="317" font-weight="600">branch &lt;user&gt;/&lt;title&gt;</text>
+     <text x="320" y="333" font-size="11">diffs vs recorded base commit</text>
+     <text x="535" y="317" font-weight="600">origin remote</text>
+     <text x="535" y="333" font-size="11">open PR in browser</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#cs-a)">
+     <path d="M60 60V108"/>
+     <path d="M60 154V202"/>
+     <path d="M320 154V202"/>
+     <path d="M405 132H448"/>
+     <path d="M450 46H427V120H407"/>
+     <path d="M190 226H233"/>
+     <path d="M320 248V296"/>
+     <path d="M405 226H448"/>
+     <path d="M535 248V296"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#cs-k)">
+     <path d="M160 60V108"/>
+     <path d="M160 154V202"/>
+     <path d="M105 248V296"/>
+    </g>
+    <g fill="currentColor" font-size="11">
+     <text x="66" y="89">new</text>
+     <text x="166" y="89">poll every 500 ms</text>
+     <text x="420" y="89" text-anchor="end">Enter on prompts</text>
+     <text x="66" y="183">start</text>
+     <text x="166" y="183">capture-pane, hash</text>
+     <text x="326" y="183">worktree add</text>
+     <text x="427" y="148" text-anchor="middle">save</text>
+     <text x="212" y="220" text-anchor="middle">cwd</text>
+     <text x="427" y="220" text-anchor="middle">push</text>
+     <text x="111" y="277">runs program</text>
+     <text x="326" y="277">checked out</text>
+     <text x="541" y="277">git push -u</text>
+    </g>
+   </svg>
+   <figcaption>The TUI owns nothing durable itself. tmux keeps the agent process alive, the worktree and branch keep the code, and state.json keeps the list. The orange path is how it learns status: it reads the screen.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one TUI process, tmux for processes, git worktrees for files, a JSON file for the list</h2>
+ <p>Claude Squad is a single Go binary. It never talks to a model and never parses agent output. It starts programs, watches their screens and manages git. Everything else is the agent's own business.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Package</th><th>Role</th><th>How it works</th></tr></thead>
+  <tbody>
+   <tr><td><code>app</code></td><td>Bubble Tea model</td><td>The list plus three tabs (Preview, Diff, Terminal). The preview refreshes every 100 ms. A metadata tick runs every 500 ms and only reschedules itself after it finishes, so ticks never overlap.</td></tr>
+   <tr><td><code>session</code></td><td>Instance lifecycle</td><td>An <code>Instance</code> has a title, path, branch, program, AutoYes flag and one of four statuses: <code>Running</code>, <code>Ready</code>, <code>Loading</code>, <code>Paused</code>. Its methods are Start, Pause, Resume and Kill.</td></tr>
+   <tr><td><code>session/tmux</code></td><td>Process host</td><td>Runs <code>tmux new-session -d -s claudesquad_&lt;title&gt; -c &lt;worktree&gt; &lt;program&gt;</code>. It attaches through a PTY (<code>creack/pty</code>), sets <code>history-limit 10000</code>, reads the screen with <code>capture-pane</code> and hashes it with SHA-256.</td></tr>
+   <tr><td><code>session/git</code></td><td>Workspace</td><td>Creates a worktree at <code>~/.claude-squad/worktrees/&lt;branch&gt;_&lt;hex time&gt;</code> on branch <code>&lt;username&gt;/&lt;title&gt;</code>. It records the base commit SHA so diffs stay stable. Push runs <code>git add .</code>, <code>commit --no-verify</code>, <code>push -u origin</code> and <code>gh repo sync</code>.</td></tr>
+   <tr><td><code>config</code></td><td>Settings and state</td><td><code>config.json</code> holds the default program, profiles, <code>auto_yes</code>, <code>daemon_poll_interval</code> (1000 ms) and <code>branch_prefix</code>. <code>state.json</code> holds the serialized instances and a bitmask of help screens already seen.</td></tr>
+   <tr><td><code>daemon</code></td><td>AutoYes in the background</td><td>When AutoYes is on, quitting the TUI launches <code>cs --daemon</code> and writes <code>daemon.pid</code>. The daemon loads the instances, polls them and presses Enter when it sees a prompt. Starting the TUI again kills the daemon.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One task, end to end</h3>
+ <ol>
+  <li><code>cs</code> refuses to start outside a git repository. On start it stops any running daemon.</li>
+  <li><kbd>n</kbd> (or <kbd>N</kbd> with a prompt) creates an Instance. <code>Start</code> adds a worktree, either a new branch from HEAD or an existing branch you pick. It then starts the program in a detached tmux session whose working directory is that worktree. The status becomes <code>Running</code>.</li>
+  <li>Every 500 ms the TUI captures each pane. A changed hash means <code>Running</code>. An unchanged hash with a known approval prompt on screen means it presses Enter, but only if AutoYes is on. Otherwise the status is <code>Ready</code>. Diff stats are computed in the background, with full content only for the selected instance.</li>
+  <li><kbd>Enter</kbd> attaches your terminal to the tmux session through the PTY. <kbd>ctrl-q</kbd> detaches.</li>
+  <li><kbd>s</kbd> commits and pushes the branch. <kbd>c</kbd> (checkout) commits dirty work as <code>[claudesquad] update from '&lt;title&gt;' … (paused)</code>, detaches tmux, removes the worktree, keeps the branch and copies its name to the clipboard. The status becomes <code>Paused</code>. <kbd>r</kbd> re-adds the worktree and either restores the tmux session or starts a new one.</li>
+  <li>Quitting saves every instance to <code>state.json</code>. The tmux sessions keep running.</li>
+ </ol>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 250" role="img" aria-label="Claude Squad instance status machine. Loading moves to Running once tmux is up. Running and Ready switch back and forth based on whether the screen hash changed. Either can be paused, which commits work and removes the worktree. Resume re-adds the worktree and returns to Running. If the tmux session is gone at load time, the instance is parked as Paused.">
+   <defs>
+    <marker id="cs-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="cs-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="100" width="120" height="40" rx="20"/>
+    <rect x="220" y="40" width="130" height="40" rx="20"/>
+    <rect x="220" y="160" width="130" height="40" rx="20"/>
+    <rect x="470" y="100" width="140" height="40" rx="20"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-weight="600" text-anchor="middle">
+    <text x="80" y="124">Loading</text>
+    <text x="285" y="64">Running</text>
+    <text x="285" y="184">Ready</text>
+    <text x="540" y="124">Paused</text>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#cs-b)">
+    <path d="M140 112L218 70"/>
+    <path d="M350 64L468 108"/>
+    <path d="M350 176L468 132"/>
+    <path d="M540 100V22H300V38"/>
+    <path d="M540 212V142" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2.5" marker-end="url(#cs-c)">
+    <path d="M265 80V158"/>
+    <path d="M305 158V82"/>
+   </g>
+   <g fill="currentColor" font-size="11">
+    <text x="150" y="80">tmux up</text>
+    <text x="259" y="124" text-anchor="end">screen unchanged</text>
+    <text x="311" y="124">screen changed</text>
+    <text x="420" y="16" text-anchor="middle">r: re-add worktree, restore or restart tmux</text>
+    <text x="415" y="76" text-anchor="middle">c: commit, remove worktree</text>
+    <text x="408" y="168">c (from Ready)</text>
+    <text x="540" y="230" text-anchor="middle">on load, tmux gone (reboot)</text>
+    <text x="540" y="244" text-anchor="middle">→ Paused, worktree kept</text>
+    <text x="20" y="230">Ready + approval prompt + AutoYes → press Enter</text>
+   </g>
+  </svg>
+  <figcaption>Status is inferred, not reported. "Ready" only means the screen did not change for one 500 ms tick. Only Claude Code, Aider and Gemini have prompt strings it recognizes.</figcaption>
+ </figure>
+
+ <h3>Where state lives, and what survives</h3>
+ <p>There are four places: the tmux server (live processes and scrollback), the git worktree and branch (code), <code>~/.claude-squad/state.json</code> (the list, including worktree path, branch, base commit SHA and last diff stats), and the agent's own files, such as Claude Code's transcript. Closing the TUI loses nothing. A reboot or <code>tmux kill-server</code> kills every agent process. On the next load, each affected instance is parked as <code>Paused</code> with its worktree left in place. The code comments explain why: <code>LoadInstances</code> aborts on the first error, so failing would hide every other instance. Resuming starts the program again from scratch. Claude Squad keeps no session reference, so the agent's conversation is not resumed.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: borrow every hard part from tmux and git</h2>
+ <div class="dec"><h3>tmux is the process supervisor</h3><p>Each agent runs in a detached tmux session named <code>claudesquad_&lt;title&gt;</code>. The TUI attaches to it through a PTY.</p><p class="why">Why: sessions outlive the TUI, users get the agent's native interface, and there is no terminal server to write. Cost: tmux is a hard dependency and Windows support is marginal. There are no structured events. A reboot ends every process.</p></div>
+ <div class="dec"><h3>Status comes from hashing the screen</h3><p><code>HasUpdated()</code> captures the pane, compares its SHA-256 with the previous tick and looks for hard-coded prompt strings, such as "No, and tell Claude what to do differently".</p><p class="why">Why: it works with any program and needs no changes to the agent. Cost: "Running" and "Ready" mean only "screen changed" and "screen still". Prompt detection covers three agents and breaks whenever their UI text changes.</p></div>
+ <div class="dec"><h3>One worktree and one branch per instance</h3><p>A new branch <code>&lt;user&gt;/&lt;title&gt;</code> comes from HEAD, or the user picks an existing branch. The base commit SHA is recorded for diffs.</p><p class="why">Why: parallel agents cannot overwrite each other's files, and every diff has a fixed baseline. Cost: every worktree needs its own dependency install. The agent can still reach anything on the host, because a worktree isolates files only by convention.</p></div>
+ <div class="dec"><h3>Pause means commit, drop the worktree, keep the branch</h3><p>Checkout commits dirty work locally, removes the worktree and prunes it. Resume re-adds it from the branch.</p><p class="why">Why: the branch is the durable artifact, and disk is freed while the task waits. Cost: the agent's process and in-memory context are gone after a pause unless the tmux session happens to survive.</p></div>
+ <div class="dec"><h3>Auto-approve by pressing Enter</h3><p>AutoYes (<code>-y</code>, marked experimental) presses Enter when a prompt string appears. A detached daemon keeps doing it after the TUI exits.</p><p class="why">Why: agents keep working unattended. Cost: every prompt the string match catches is approved blindly. Nothing records what was approved, and it is poll-based (1 s in the daemon).</p></div>
+ <div class="dec"><h3>A single JSON state file</h3><p>Instances are written in full to <code>state.json</code> on changes and on quit.</p><p class="why">Why: it is simple and easy to inspect, and <code>cs reset</code> can wipe it together with the tmux sessions and worktrees. Cost: there is no event history and no record of what any agent did or why. Only the final snapshot exists.</p></div>
+ <div class="dec"><h3>AGPL-3.0 with a CLA</h3><p>The project uses strong copyleft. Contributors sign a CLA.</p><p class="why">Why: the maintainers keep relicensing options. Cost: embedding or modifying it in a hosted product brings AGPL obligations, so treat it as a reference design, not a library.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: a session manager, not an agent harness</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Any command runs (<code>-p "aider --model ollama_chat/gemma3:1b"</code>), and profiles let you pick one per session. Prompt detection and trust-prompt dismissal exist only for Claude Code, Aider and Gemini.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. A classifier CLI could run in a pane, but nothing would understand its output.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Survives closing the TUI. After a reboot, branches, worktrees and the list survive, but processes and conversations do not, because no resume reference is stored.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>You attach and type into the agent's own TUI. There is no approval queue and no "needs you" signal beyond the Ready heuristic. AutoYes approves blindly.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Many agents run in parallel, each isolated by worktree. They cannot message each other, and no API lets one agent start another.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None of its own. Tools and MCP belong to each agent.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. Context lives inside each agent.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>A live screen preview, the full scrollback, a diff tab with +/- counts and a log file. There are no traces, token counts or costs.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The preview polls <code>capture-pane</code> every 100 ms. There is no event stream.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Git worktrees only. Agents run as your user on your machine.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a CLI and a config file, no programmatic API</h2>
+ <p>The core types are <code>session.Instance</code> (the task), <code>tmux.TmuxSession</code> (the process host), <code>git.GitWorktree</code> (the workspace) and <code>config.State</code> (persistence). Users and other programs control Claude Squad through key bindings and a few subcommands (<code>cs reset</code>, <code>cs debug</code>, <code>cs version</code>). It has no socket and no HTTP API, so an agent cannot drive it.</p>
+<pre><code># Start the TUI with Codex instead of the default Claude Code
+cs -p "codex"
+
+# ~/.claude-squad/config.json (find it with: cs debug)
+{
+  "default_program": "claude",
+  "auto_yes": false,
+  "daemon_poll_interval": 1000,
+  "branch_prefix": "alice/",
+  "profiles": [
+    { "name": "claude", "program": "claude" },
+    { "name": "codex",  "program": "codex" },
+    { "name": "aider",  "program": "aider --model ollama_chat/gemma3:1b" }
+  ]
+}
+
+// session/instance.go: the entire lifecycle vocabulary
+const (
+    Running Status = iota // screen changed since the last tick
+    Ready                 // screen unchanged: waiting for input
+    Loading               // starting up
+    Paused                // worktree removed, branch preserved
+)</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Small and readable: about 7,300 lines of non-test Go. You can audit it in an afternoon.</li>
+  <li>Works with any terminal agent unchanged, and keeps each agent's native TUI through <code>tmux attach</code>.</li>
+  <li>Agent processes survive closing the TUI and SSH drops.</li>
+  <li>A clean git workflow: a branch per task, diffs against a recorded base commit, and pause to free the worktree.</li>
+  <li>Careful failure handling. A dead tmux session becomes Paused instead of an error, orphaned worktrees are pruned, and setup errors clean up both resources.</li>
+  <li>Profiles switch between agents per session without restarting.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Status is a screen-hash heuristic. Prompt detection uses hard-coded strings for three agents.</li>
+  <li>AutoYes approves every matched prompt blindly and keeps no record.</li>
+  <li>A reboot loses every process and conversation. Resume relaunches the program without the agent's own resume flag.</li>
+  <li>There is no API, socket or event stream, so it cannot be automated or driven by other agents.</li>
+  <li>It needs tmux and gh, must run inside a git repo, and supports Windows only marginally.</li>
+  <li>AGPL-3.0 limits reuse in products.</li>
+  <li>Activity is slowing: the last release was 2026-08-20, and two people wrote almost all of the code.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Parallel tasks on one repo</h3><p>A solo developer runs three to five Claude Code tasks at once, each on its own branch, and reviews each diff before pushing.</p></div>
+  <div><h3>Same task, different agents</h3><p>Start the same prompt with the Claude, Codex and Aider profiles, then compare the diffs side by side.</p></div>
+  <div><h3>Long runs on a remote box</h3><p>Run <code>cs</code> over SSH on a server. tmux keeps the agents working after you disconnect.</p></div>
+  <div><h3>Reference design</h3><p>The smallest complete example of the "tmux plus worktree" supervisor pattern, useful to study before building one.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> one developer, one machine, terminal agents, review by diff. &nbsp; <span class="nofit">Poor fit:</span> automation, teams, non-coding agents, or anything that needs durable approvals or an audit trail.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Pause as "checkpoint the durable artifact, release the resources". Claude Squad commits to a branch and drops the worktree. vian can snapshot run state and release compute, then rebuild the environment on resume.</li>
+  <li><span class="tag">Adopt</span> Failure-tolerant loading. One broken run must not hide the others. Park it in a recoverable state instead of failing the whole load.</li>
+  <li><span class="tag">Adopt</span> Record the baseline when a run starts, like the base commit SHA here. Every later diff or evaluation then has a fixed reference.</li>
+  <li><span class="tag">Avoid</span> Inferring run state from output. It is mononest's model-interface flaw in another form, shaped around one kind of UI. vian backends (LLM, decision model, rules) should emit typed lifecycle events instead.</li>
+  <li><span class="tag">Avoid</span> Approvals as keystrokes. AutoYes is the opposite of what vian needs. An approval should be a durable, logged record that survives restarts, which directly fixes mononest's approvals that could not resume.</li>
+  <li><span class="tag">Avoid</span> Process-bound runs. Claude Squad loses the conversation on reboot because it never stores a resume reference. vian should persist a resume token per run.</li>
+  <li><span class="tag">Consider</span> The detach and attach split. The server owns execution and clients come and go, as tmux does for <code>cs</code>.</li>
+  <li><span class="tag">Consider</span> Workspace isolation as a pluggable layer: worktree for code tasks, container or VM where real isolation matters.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/smtg-ai/claude-squad">smtg-ai/claude-squad repository and README</a> (GitHub API metadata read 2026-12-21; last push 2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/releases">Claude Squad releases</a> (v1.0.20, 2026-08-20)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/session/instance.go">session/instance.go</a>: statuses, Start, Pause, Resume (commit of 2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/session/tmux/tmux.go">session/tmux/tmux.go</a>: tmux sessions, capture-pane hashing, prompt strings (2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/daemon/daemon.go">daemon/daemon.go</a>: AutoYes daemon (2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/config/config.go">config/config.go</a> and <a href="https://github.com/smtg-ai/claude-squad/blob/main/config/state.go">config/state.go</a>: defaults and state file (2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/session/git/worktree_git.go">session/git/worktree_git.go</a>: commit, push, gh sync (2026-11-13)</li>
+  <li><a href="https://github.com/smtg-ai/claude-squad/blob/main/app/app.go">app/app.go</a>: 100 ms preview and 500 ms metadata ticks, status assignment (2026-11-13)</li>
+  <li><a href="https://github.com/andyrewlee/awesome-agent-orchestrators">awesome-agent-orchestrators</a>: category placement (read 2026-12-21)</li>
+  <li>vian research notes: rex_herdr_and_agent_supervisors.md (2026-12-21)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

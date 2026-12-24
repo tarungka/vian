@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KServe dissected</title>
+<meta name="claude:search" content="An architecture teardown of KServe, the CNCF Kubernetes model-serving platform, covering the Open Inference Protocol (V2) for typed tensor models, InferenceService, InferenceGraph and the llm-d based LLMInferenceService. Includes design decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>KServe</h1>
+   <p class="lede">A Kubernetes control plane for model serving. Its controllers turn custom resources into Deployments, routes and autoscalers. It also defines the Open Inference Protocol (OIP, also called V2), the typed tensor contract that Triton, MLServer and others implement.</p>
+   <p class="verdict">KServe has split model serving in two. <code>InferenceService</code> serves predictive models over the typed OIP tensor contract. <code>LLMInferenceService</code> serves LLMs over OpenAI-compatible APIs on llm-d. No single protocol covers both, and that split is the most useful lesson for vian.</p>
+   <div class="facts">
+    <div><b>6.3k</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Go + Python</b><span>Controllers in Go; model server SDK in Python</span></div>
+    <div><b>CNCF incubating</b><span>Since Nov 2025; started in Kubeflow as KFServing</span></div>
+    <div><b>v0.21.0</b><span>Latest release (25 Sep 2026); v0.22.0-rc1 on 9 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 440" role="img" aria-label="KServe architecture: one controller reconciles two serving tracks. Predictive models go through a gateway, an optional transformer and a predictor over the Open Inference Protocol. LLMs go through a gateway and the llm-d endpoint picker to prefill and decode vLLM pools.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+     <rect x="130" y="10" width="500" height="52" rx="6"/>
+     <rect x="120" y="86" width="510" height="146" rx="8" stroke-dasharray="5 4"/>
+     <rect x="120" y="250" width="510" height="180" rx="8" stroke-dasharray="5 4"/>
+     <rect x="10" y="226" width="90" height="48" rx="6"/>
+     <rect x="135" y="128" width="92" height="44" rx="5"/>
+     <rect x="255" y="128" width="104" height="44" rx="5"/>
+     <rect x="387" y="118" width="148" height="64" rx="5"/>
+     <rect x="553" y="118" width="70" height="64" rx="5"/>
+     <rect x="135" y="306" width="92" height="44" rx="5"/>
+     <rect x="255" y="306" width="104" height="44" rx="5"/>
+     <rect x="387" y="282" width="120" height="40" rx="5"/>
+     <rect x="387" y="364" width="120" height="40" rx="5"/>
+     <rect x="527" y="306" width="96" height="58" rx="5"/>
+     <path d="M227 150 H251"/><path d="M247 146 L251 150 L247 154"/>
+     <path d="M553 150 H539"/><path d="M543 146 L539 150 L543 154"/>
+     <path d="M227 328 H251"/><path d="M247 324 L251 328 L247 332"/>
+     <path d="M359 320 L383 304"/><path d="M378 303 L383 304 L381 309"/>
+     <path d="M359 336 L383 378"/><path d="M378 376 L383 378 L383 373"/>
+     <path d="M447 322 V360"/><path d="M443 356 L447 360 L451 356"/>
+     <path d="M387 392 C340 400 310 380 307 354" stroke-dasharray="4 3"/><path d="M303 358 L307 354 L311 358"/>
+     <path d="M527 320 L511 306"/><path d="M512 311 L511 306 L516 306"/>
+     <path d="M527 350 L511 378"/><path d="M511 373 L511 378 L515 375"/>
+     <path d="M100 262 C120 262 115 328 131 328"/><path d="M127 324 L131 328 L127 332"/>
+     <path d="M250 62 V84" stroke-dasharray="3 3"/><path d="M246 80 L250 84 L254 80"/>
+     <path d="M480 62 V84" stroke-dasharray="3 3"/><path d="M476 80 L480 84 L484 80"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+     <path d="M100 240 C120 240 115 150 131 150"/><path d="M127 146 L131 150 L127 154"/>
+     <path d="M359 150 H383"/><path d="M379 146 L383 150 L379 154"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="142" y="31" font-weight="600">KServe controller manager (Go)</text>
+     <text x="142" y="50" font-size="11">watches CRDs, creates Deployments, Services, HTTPRoutes, HPA / KEDA</text>
+     <text x="258" y="78" font-size="11">reconciles both CRDs into workloads</text>
+     <text x="130" y="104" font-weight="600">InferenceService · predictive</text>
+     <text x="330" y="104" font-size="11">OIP / V2 typed tensors</text>
+     <text x="130" y="268" font-weight="600">LLMInferenceService · generative (llm-d)</text>
+     <text x="420" y="268" font-size="11">OpenAI-compatible API</text>
+     <text x="24" y="247">Client</text>
+     <text x="24" y="263" font-size="11">HTTP / gRPC</text>
+     <text x="145" y="147">Gateway</text>
+     <text x="145" y="162" font-size="11">or Ingress</text>
+     <text x="265" y="147">Transformer</text>
+     <text x="265" y="162" font-size="11">pre / post (opt.)</text>
+     <text x="397" y="138">Predictor pod</text>
+     <text x="397" y="154" font-size="11">ServingRuntime: sklearn,</text>
+     <text x="397" y="169" font-size="11">XGBoost, Triton, MLServer</text>
+     <text x="560" y="138" font-size="11">Model store</text>
+     <text x="560" y="153" font-size="11">S3, GCS,</text>
+     <text x="560" y="168" font-size="11">OCI, HF</text>
+     <text x="387" y="200" font-size="11">storage-initializer pulls weights before load()</text>
+     <text x="318" y="122" font-size="11" fill="var(--acc)">tensors</text>
+     <text x="12" y="198" font-size="11" fill="var(--acc)">POST /v2/models/</text>
+     <text x="12" y="212" font-size="11" fill="var(--acc)">{name}/infer</text>
+     <text x="20" y="300" font-size="11">/v1/chat/</text>
+     <text x="20" y="314" font-size="11">completions</text>
+     <text x="145" y="325">Gateway</text>
+     <text x="145" y="340" font-size="11">Envoy route</text>
+     <text x="265" y="325">EPP scheduler</text>
+     <text x="265" y="340" font-size="11">llm-d picker</text>
+     <text x="397" y="306">vLLM prefill pool</text>
+     <text x="397" y="388">vLLM decode pool</text>
+     <text x="452" y="345" font-size="11">KV via NIXL</text>
+     <text x="250" y="420" font-size="11">KV events: scores prefix-cache hits and load</text>
+     <text x="535" y="326">Autoscaler</text>
+     <text x="535" y="341" font-size="11">WVA or KEDA</text>
+     <text x="535" y="355" font-size="11">scales pools</text>
+    </g>
+   </svg>
+   <figcaption>One controller reconciles two serving tracks with different contracts: typed OIP tensors for predictive models (accent path) and OpenAI-style chat for LLMs, routed by llm-d's cache-aware endpoint picker.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design & API</a><a href="#pros-cons">Pros & cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: custom resources reconciled into plain Kubernetes workloads, with the model behind a protocol</h2>
+ <p>KServe has two halves. The <b>control plane</b> is a set of Go controllers. Each watches a custom resource and reconciles it into ordinary Kubernetes objects. The <b>data plane</b> is the model server pods. They speak a documented protocol: OIP for predictive models, OpenAI-compatible APIs for LLMs.</p>
+
+ <h3>Custom resources and their controllers</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Resource</th><th>Role</th><th>What the controller creates</th></tr></thead>
+  <tbody>
+   <tr><td><code>InferenceService</code> (v1beta1)</td><td>One predictive model endpoint. It has a required <code>predictor</code> and an optional <code>transformer</code> and <code>explainer</code>.</td><td>Deployment, Service, HTTPRoute or Ingress, and an HPA or KEDA ScaledObject. In Knative mode it creates a Knative Service and Revision instead.</td></tr>
+   <tr><td><code>ServingRuntime</code> / <code>ClusterServingRuntime</code></td><td>A container template for one model format, such as sklearn, XGBoost, LightGBM, Triton, MLServer, OpenVINO, TorchServe, Hugging Face or vLLM.</td><td>Nothing on its own. The controller picks a runtime whose supported formats match the predictor's <code>modelFormat</code>.</td></tr>
+   <tr><td><code>InferenceGraph</code> (v1alpha1)</td><td>A DAG of InferenceServices. Each node is a <code>Sequence</code>, <code>Switch</code>, <code>Ensemble</code> or <code>Splitter</code>.</td><td>A router deployment that walks the graph and calls each step over HTTP.</td></tr>
+   <tr><td><code>LLMInferenceService</code> (v1alpha1)</td><td>One generative model on llm-d. It supports prefill/decode disaggregation, multi-node parallelism and cache-aware routing.</td><td>Deployment or LeaderWorkerSet, Service, Gateway, HTTPRoute, InferencePool, InferenceModel and the EPP (endpoint picker pod).</td></tr>
+   <tr><td><code>LLMInferenceServiceConfig</code></td><td>Reusable presets that an LLMInferenceService references through <code>spec.baseRefs</code>. They are merged in order, and the service spec always wins.</td><td>Nothing on its own. These are templates.</td></tr>
+   <tr><td><code>LocalModel</code>, <code>TrainedModel</code></td><td>Node-level model caching (PVC plus download jobs). Versioned model artifacts.</td><td>PVCs and download Jobs.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Deployment modes</h3>
+ <p>The docs now label <b>Standard mode</b> (formerly RawDeployment: plain Deployments, Gateway API or Ingress, HPA or KEDA) as recommended for most production use and especially for LLMs. <b>Knative mode</b> adds request-driven autoscaling and scale-to-zero. The cost is Knative and a networking layer (Istio or Kourier), plus a queue-proxy sidecar in every pod. <b>ModelMesh</b>, the third, high-density multi-model mode, now lives in a repository that was archived in April 2026.</p>
+
+ <h3>A predictive request, end to end</h3>
+ <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="Lifecycle of a predictive InferenceService pod and request: storage initializer downloads weights, load sets ready, readiness probe admits the pod, then each request runs preprocess, predict and postprocess, with an optional logger sidecar emitting payload events.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="10" y="30" width="110" height="46" rx="5"/>
+    <rect x="140" y="30" width="110" height="46" rx="5"/>
+    <rect x="270" y="30" width="110" height="46" rx="5"/>
+    <rect x="400" y="30" width="110" height="46" rx="5"/>
+    <rect x="530" y="30" width="100" height="46" rx="5"/>
+    <path d="M120 53 H136"/><path d="M132 49 L136 53 L132 57"/>
+    <path d="M250 53 H266"/><path d="M262 49 L266 53 L262 57"/>
+    <path d="M380 53 H396"/><path d="M392 49 L396 53 L392 57"/>
+    <path d="M510 53 H526"/><path d="M522 49 L526 53 L522 57"/>
+    <rect x="10" y="150" width="96" height="44" rx="5"/>
+    <rect x="410" y="210" width="220" height="32" rx="5" stroke-dasharray="4 3"/>
+    <path d="M455 76 V120 H130" stroke-dasharray="3 3"/>
+    <path d="M322 194 V226 H406" stroke-dasharray="4 3"/><path d="M402 222 L406 226 L402 230"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="140" y="150" width="104" height="44" rx="5"/>
+    <rect x="270" y="150" width="104" height="44" rx="5"/>
+    <rect x="400" y="150" width="104" height="44" rx="5"/>
+    <path d="M106 172 H136"/><path d="M132 168 L136 172 L132 176"/>
+    <path d="M244 172 H266"/><path d="M262 168 L266 172 L262 176"/>
+    <path d="M374 172 H396"/><path d="M392 168 L396 172 L392 176"/>
+    <path d="M504 172 H560 V196"/><path d="M556 192 L560 196 L564 192"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="10" y="18" font-weight="600">Pod lifecycle</text>
+    <text x="20" y="50">Scheduled</text><text x="20" y="66" font-size="11">GPU / CPU request</text>
+    <text x="150" y="50">storage-init</text><text x="150" y="66" font-size="11">downloads model</text>
+    <text x="280" y="50">model.load()</text><text x="280" y="66" font-size="11">sets ready = True</text>
+    <text x="410" y="50">Ready probe</text><text x="410" y="66" font-size="11">OIP model ready</text>
+    <text x="540" y="50">Drain</text><text x="540" y="66" font-size="11">graceful stop</text>
+    <text x="140" y="114" font-size="11">pod joins the Service and HTTPRoute backends</text>
+    <text x="10" y="140" font-weight="600">Request path</text>
+    <text x="20" y="170">Gateway</text><text x="20" y="185" font-size="11">routes by host</text>
+    <text x="150" y="170">preprocess()</text><text x="150" y="185" font-size="11">transformer pod</text>
+    <text x="280" y="170">predict()</text><text x="280" y="185" font-size="11">runtime pod</text>
+    <text x="410" y="170">postprocess()</text><text x="410" y="185" font-size="11">transformer pod</text>
+    <text x="566" y="208" font-size="11">reply</text>
+    <text x="418" y="231" font-size="11">logger sidecar: CloudEvents to a sink</text>
+   </g>
+  </svg>
+  <figcaption>The pod is stateless. Readiness is the only gate. Each request is a synchronous pre/predict/post pipeline, and nothing about it survives a pod restart.</figcaption>
+ </figure>
+ <p>The client sends an OIP request to <code>/v2/models/&lt;name&gt;/infer</code>. The gateway routes on host or path. If a transformer is configured, its <code>preprocess()</code> turns raw input (images, text) into tensors, then calls the predictor over REST or gRPC. The predictor's runtime runs <code>predict()</code>. The transformer's <code>postprocess()</code> shapes the reply. An optional agent sidecar logs payloads as CloudEvents, and a batcher can group requests. Model weights come from S3, GCS, Azure, PVC, OCI, Git, Hugging Face or ModelScope through the storage-initializer before <code>load()</code> runs.</p>
+
+ <h3>An LLM request, end to end</h3>
+ <p>On the generative track, the request reaches an Envoy-based gateway. The Gateway API Inference Extension sends it to an <code>InferencePool</code>. The llm-d <b>EPP</b> scores each vLLM pod with plugins such as <code>prefix-cache-scorer</code> and <code>load-aware-scorer</code>, then picks one with <code>max-score-picker</code>. Prefix-cache scores come from KV events that vLLM publishes (<code>BlockStored</code>, <code>BlockRemoved</code>). If <code>spec.prefill</code> is set, prefill and decode run as separate pools, and KV blocks move between them with NIXL over RDMA. Since v0.21, tokenization for scoring runs as a standalone Deployment that calls vLLM's render endpoint.</p>
+
+ <h3>Where state lives</h3>
+ <p>Desired state lives in etcd as custom resources. Model artifacts live in object storage or OCI images, with optional node caches (<code>LocalModel</code>). The routing view of KV cache lives in the EPP's memory and is rebuilt from events. Request state lives only in the serving process. KServe keeps no record of inflight or completed requests. Payload logging is the only trail.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: protocol first, Kubernetes native, and a separate CRD when LLMs did not fit</h2>
+ <div class="dec"><h3>Standardize the wire contract (OIP / V2), not the model code</h3><p>KServe defines health, metadata and inference operations with typed tensors (<code>name</code>, <code>datatype</code>, <code>shape</code>, flat row-major <code>data</code>) over REST and gRPC. Any runtime that speaks it can be swapped in, including Triton, MLServer, OpenVINO and the KServe Python server.</p><p class="why">Why: clients and tooling stay the same across frameworks, and metadata makes I/O self-describing. Cost: tensors are a poor fit for chat, sampling parameters and tool calls. The free-form <code>parameters</code> map is server-defined, so behavior that goes there is not portable. V2 also dropped V1's explain endpoint.</p></div>
+ <div class="dec"><h3>Kubernetes custom resources as the only API</h3><p>Every serving concern is a declarative resource reconciled by a controller: runtime choice, routing, scaling, canary weights.</p><p class="why">Why: GitOps, RBAC and the cluster's scheduling, networking and autoscaling come for free. Cost: there is no useful local mode without a cluster, and the feedback loop is <code>kubectl apply</code>, not a function call.</p></div>
+ <div class="dec"><h3>A second CRD for LLMs instead of stretching InferenceService</h3><p>v0.17 (Mar 2026) made <code>LLMInferenceService</code> production-ready. It is built on llm-d and the Gateway API Inference Extension, not on the predictor/transformer model.</p><p class="why">Why: LLM serving needs prefix-cache-aware routing, prefill/decode split, multi-node parallelism with LeaderWorkerSet, and token-based rate limits. None of these fit a stateless predictor. Cost: two APIs, two controllers and two protocols for "serve a model". Composition across them, for example InferenceGraph calling an LLM, is not a designed path.</p></div>
+ <div class="dec"><h3>Runtimes are data (ServingRuntime), not code paths</h3><p>Model formats map to container templates that admins can add or override cluster-wide.</p><p class="why">Why: new frameworks need no controller release. In 2026, v0.17 added an OpenVINO Model Server runtime and a PredictiveServer runtime, both shipped as runtime config. Cost: the runtime's real behavior, such as batching, versioning and its parameters, varies behind the same protocol.</p></div>
+ <div class="dec"><h3>Composition as a small, declarative router (InferenceGraph)</h3><p>Graphs support four node types: Sequence, Switch with GJSON conditions, Ensemble and weighted Splitter. A step gets either the original input or the previous step's <code>$response</code>.</p><p class="why">Why: simple pipelines need no extra code. Cost: there are no loops, retries, state or typed edges. Data passing is limited to <code>$response</code>. Anything richer needs a custom transformer or an outside orchestrator.</p></div>
+ <div class="dec"><h3>Standard mode over Knative as the default posture</h3><p>The docs recommend plain Deployments with Gateway API for most production, especially LLMs. Knative remains optional for scale-to-zero.</p><p class="why">Why: Knative's queue-proxy and revision model add overhead and moving parts. Long-lived GPU pods gain little from them. Cost: scale-to-zero now depends on KEDA (<code>idleReplicaCount: 0</code>, added in v0.21) rather than being built in.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent at serving any model, absent above the request</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The repo ships 17 runtime definitions, including sklearn, XGBoost, LightGBM, PMML, Paddle, AutoGluon, TF Serving, TorchServe, Triton, MLServer, OpenVINO, Hugging Face, vLLM and SGLang. Custom containers can be used through <code>kserve.Model</code>.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>This is the core purpose. OIP covers classifiers, regressors, vision and speech with typed tensors. CSV and Parquet marshallers were added in v0.17. Rules and RL policies need a custom <code>Model</code> wrapper.</p></div>
+ <div class="cap"><b>Composition</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>InferenceGraph supports Sequence, Switch, Ensemble and Splitter. There are no loops, no state and no typed edges, and only <code>$response</code> data passing.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Only infrastructure-level recovery: Kubernetes restarts pods, and graceful shutdown arrived in v0.19. Inflight requests are lost on a crash. There is no request journal, replay or async job API.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Out of scope. Serving is request/response.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Out of scope. It serves the models that agents call.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Tool calling exists only as far as the LLM runtime (vLLM) supports it in OpenAI-compatible APIs. v0.18 added OpenAI Responses API routing. KServe has no MCP surface.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>No conversational memory. At the infrastructure level, prefix-cache-aware routing and KV cache offloading (v0.20) let long, repeated contexts reuse computation.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Prometheus metrics, payload logging as CloudEvents, and failure conditions in status (v0.17). An <code>spec.tracing</code> field appeared in v0.21, but workload injection is still planned.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None built in. Canary traffic splitting (v0.20 and v0.21) supports online comparison, but scoring happens elsewhere.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Token streaming works on the OpenAI-compatible LLM path. The core OIP inference call is unary.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>HPA, KEDA (direct triggers in v0.21), Knative scale-to-zero, the cost-aware Workload Variant Autoscaler for LLMs, and multi-node inference without Ray (v0.18).</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a Model class with load/predict, a tensor envelope, and YAML for everything else</h2>
+ <p>Three abstractions matter to a harness designer:</p>
+ <ul>
+  <li><b><code>kserve.Model</code></b>, the Python base class. It has <code>load()</code>, async <code>preprocess()</code>, <code>predict()</code>, <code>postprocess()</code> and <code>explain()</code>, plus a <code>ready</code> flag that drives the readiness endpoint. <code>ModelServer().start([model])</code> serves one or more models over REST and gRPC.</li>
+  <li><b><code>InferRequest</code> / <code>InferResponse</code></b>, the OIP envelope. It holds an <code>id</code>, <code>parameters</code>, and lists of named inputs and outputs, each with <code>datatype</code> (BOOL, INT8–64, UINT8–64, FP16/32/64, BYTES) and <code>shape</code> (<code>-1</code> means variable). Model metadata advertises the same tensor specs.</li>
+  <li><b>Custom resources</b> for deployment: InferenceService, InferenceGraph and LLMInferenceService.</li>
+ </ul>
+ <p>A custom predictive model that speaks OIP over gRPC, adapted from the KServe custom-predictor docs:</p>
+<pre><code>from kserve import InferRequest, InferResponse, Model, ModelServer
+from kserve.utils.utils import get_predict_response
+
+class FraudScorer(Model):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.ready = False
+
+    def load(self):
+        self.model = load_my_model()          # any framework
+        self.ready = True                     # drives /v2/models/{name}/ready
+
+    async def predict(self, payload: InferRequest,
+                      headers=None, response_headers=None) -&gt; InferResponse:
+        x = payload.inputs[0].as_numpy()      # FP32 tensor, shape [-1, 4]
+        scores = self.model.predict_proba(x)
+        return get_predict_response(payload, scores, self.name)
+
+if __name__ == "__main__":
+    m = FraudScorer("fraud"); m.load()
+    ModelServer().start([m])</code></pre>
+ <p>The wire request is self-describing:</p>
+<pre><code>POST /v2/models/fraud/infer
+{"id": "42",
+ "inputs": [{"name": "features", "datatype": "FP32",
+             "shape": [1, 4], "data": [0.1, 0.4, 0.2, 1.0]}]}</code></pre>
+ <p>Composition is declared, not coded. The InferenceGraph docs show a sequence whose later steps branch on the classifier's output:</p>
+<pre><code>apiVersion: serving.kserve.io/v1alpha1
+kind: InferenceGraph
+metadata:
+  name: sequential-processing-pipeline
+spec:
+  nodes:
+    root:
+      routerType: Sequence
+      steps:
+      - serviceName: preprocessor
+        name: preprocess_step
+      - serviceName: classifier
+        name: classify
+        data: $response
+      - serviceName: text-classifier
+        name: classify_text
+        condition: "[@this].#(predictions.0.class==\"news\")"</code></pre>
+ <p>LLMInferenceService is configured through fields such as <code>spec.model.uri</code>, <code>spec.prefill</code>, <code>spec.parallelism.tensor</code>, <code>spec.router.scheduler</code> and <code>spec.scaling.keda</code>. Presets come in through <code>spec.baseRefs</code>.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>OIP is the most complete open, typed contract for non-LLM inference. It has health, metadata and infer operations, explicit datatypes and shapes, and REST and gRPC parity.</li>
+  <li>OIP is implemented by several independent servers (Triton, MLServer, OpenVINO, KServe Python), so it is a real interoperability point.</li>
+  <li>The runtime catalog covers classic ML (sklearn, XGBoost, LightGBM, PMML, AutoGluon) as well as deep learning and LLMs.</li>
+  <li>The LLM path brings llm-d's prefix-cache-aware routing, prefill/decode split and LeaderWorkerSet multi-node serving without custom glue.</li>
+  <li>It uses standard Kubernetes building blocks: Gateway API, HPA, KEDA, LeaderWorkerSet and DRA resource claims (v0.21).</li>
+  <li>It is CNCF-governed, ships a release roughly every two months in 2026, and has multiple vendors (Red Hat OpenShift AI builds on it).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>It has two contracts and two CRDs. Predictive and generative serving do not share a request schema, and the docs treat them as separate tracks.</li>
+  <li>OIP <code>parameters</code> is free-form and server-defined, so anything beyond tensors is not portable.</li>
+  <li>InferenceGraph is minimal: no loops, no state, no typed edges, and only <code>$response</code> passing.</li>
+  <li>It needs a cluster, and the install is heavy. In v0.17 the Helm chart split into 10 charts, and upgrading from v0.16 needed migration steps.</li>
+  <li>There is no request durability or async job API. A crashed pod loses inflight work.</li>
+  <li>ModelMesh, its high-density multi-model mode, was archived in April 2026, which leaves a gap for many small models.</li>
+  <li>Versions are still pre-1.0. LLMInferenceService config surfaces changed between releases (for example, scorer plugins split in v0.21).</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Fleet of classic ML models</h3><p>Fraud, risk and recommender models in sklearn, XGBoost or ONNX, each as an InferenceService with typed OIP metadata and autoscaling.</p></div>
+  <div><h3>Self-hosted LLMs at scale</h3><p>LLMInferenceService on llm-d for cache-aware routing and prefill/decode split across GPU pools.</p></div>
+  <div><h3>Simple inference pipelines</h3><p>Preprocess, classify, then branch to a specialist model with InferenceGraph Sequence and Switch nodes.</p></div>
+  <div><h3>Safe model rollouts</h3><p>Canary traffic splitting on HTTPRoute weights, with promotion that keeps hostnames stable (v0.21).</p></div>
+  <div><h3>Platform team substrate</h3><p>A multi-tenant model platform on Kubernetes, as Red Hat OpenShift AI does.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Kubernetes shops serving many model types behind stable, typed endpoints. &nbsp; <span class="nofit">Poor fit:</span> agent orchestration, long-running stateful workflows, local-first development, or teams without cluster operators.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> OIP's model metadata shape as vian's typed I/O descriptor for non-LLM models: named inputs and outputs with <code>datatype</code> and <code>shape</code>, plus health and ready checks. This directly fixes mononest's prompt-only model interface.</li>
+  <li><span class="tag">Adopt</span> an OIP client adapter as one vian model backend. Any KServe, Triton or MLServer endpoint then becomes callable without per-vendor code, which addresses the single-vendor flaw.</li>
+  <li><span class="tag">Adopt</span> the split: a typed envelope with modality-specific payloads, where tensor models get tensors and LLMs get messages, tools and sampling. Do not force one through the other's schema. KServe tried to unify them and shipped two tracks.</li>
+  <li><span class="tag">Adopt</span> declarative, versioned model bindings, similar to ServingRuntime selection by <code>modelFormat</code>, so swapping a provider is a config change.</li>
+  <li><span class="tag">Avoid</span> treating the serving layer as the durability layer. KServe keeps no request record, so vian must checkpoint each model call (inputs, model version, output) itself to resume after a restart.</li>
+  <li><span class="tag">Avoid</span> InferenceGraph-style graphs for agent logic. It has no loops, state or typed edges. vian needs a real orchestrator above serving.</li>
+  <li><span class="tag">Consider</span> putting KServe's free-form <code>parameters</code> under a schema per model in vian, so options are validated, not just passed through.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/kserve/kserve">kserve/kserve on GitHub</a> (stars, license and releases read 21 Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/concepts/architecture/data-plane/v2-protocol">KServe docs: Open Inference Protocol (V2)</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/concepts/architecture/data-plane">KServe docs: Data plane</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/concepts/architecture">KServe docs: Architecture overview</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/concepts/architecture/control-plane">KServe docs: Control plane</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/model-serving/inferencegraph/overview">KServe docs: InferenceGraph overview</a> (v0.21, accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/model-serving/predictive-inference/frameworks/custom-predictor">KServe docs: Custom predictor</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/docs/model-serving/generative-inference/llmisvc/llmisvc-configuration">KServe docs: LLMInferenceService configuration</a> (accessed Dec 2026)</li>
+  <li><a href="https://kserve.github.io/website/blog/kserve-0.17-release">Announcing KServe v0.17</a> (13 Mar 2026)</li>
+  <li><a href="https://kserve.github.io/website/blog/kserve-0.18-release">Announcing KServe v0.18</a> (29 Apr 2026)</li>
+  <li><a href="https://kserve.github.io/website/blog">KServe blog index: v0.19, v0.20 and v0.21 release posts</a> (14 Jun, 6 Aug and 4 Nov 2026)</li>
+  <li><a href="https://kserve.github.io/website/blog/kserve-0.21-release">Announcing KServe v0.21</a> (4 Nov 2026)</li>
+  <li><a href="https://github.com/kserve/kserve/tree/master/config/runtimes">kserve/config/runtimes</a> (runtime definitions, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/kserve/modelmesh-serving">kserve/modelmesh-serving</a> (archived; last push 14 Apr 2026)</li>
+  <li><a href="https://www.cncf.io/blog/2025/11/11/kserve-becomes-a-cncf-incubating-project/">CNCF: KServe becomes a CNCF incubating project</a> (11 Nov 2025)</li>
+  <li><a href="https://cncf.io/blog/2026/03/24/welcome-llm-d">CNCF: Welcome llm-d</a> (24 Mar 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

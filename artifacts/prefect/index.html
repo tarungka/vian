@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prefect dissected</title>
+<meta name="claude:search" content="A teardown of Prefect, the open source Python workflow orchestrator from Prefect Technologies, including its 2026 agreement to acquire Dagster and the move of ControlFlow into Marvin. Covers the architecture, state machine, caching and transactions, human input, design decisions, pros and cons, use cases and lessons for a durable, model-agnostic agent harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Prefect</h1>
+   <p class="lede">Prefect is an open source workflow orchestrator for Python. You mark functions as <code>@flow</code> and <code>@task</code>. A Prefect server, or Prefect Cloud, then records the state of every run, schedules deployments onto your own infrastructure through work pools, and responds to events with automations. Prefect Technologies also builds FastMCP, Marvin and Horizon, and in July 2026 it agreed to acquire Dagster Labs.</p>
+   <p class="verdict">Prefect is an orchestrator that keeps durable records, not a durable-execution engine. It stores run states and can skip tasks that already completed by matching a cache key. It does not journal and replay a function, and a paused flow keeps its process running. Its typed run-input forms are a good model for approvals. For agents, the maintained path is Pydantic AI's <code>PrefectDurability</code>.</p>
+   <div class="facts">
+    <div><b>24,361</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Python</b><span>Language (SDK, server, workers)</span></div>
+    <div><b>Prefect Technologies</b><span>Maker; also FastMCP (29,070 stars, 21 Dec 2026)</span></div>
+    <div><b>3.9.8</b><span>Latest release (10 Dec 2026)</span></div>
+    <div><b>Dagster Labs</b><span>Acquisition announced 13 Jul 2026; terms not disclosed</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 680 430" role="img" aria-label="Prefect architecture. A worker in your infrastructure polls a work pool on the Prefect API and starts a flow-run process. The flow process proposes flow-run states over REST, sends task states and logs as events over a websocket, and persists task results to your own storage, keyed by cache key. The server stores runs and events in Postgres. Background services such as the scheduler and the automation triggers coordinate through Redis. A user or backend resumes paused runs with typed input.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+     <rect x="20" y="20" width="220" height="390" rx="8" stroke-dasharray="5 4"/>
+     <rect x="35" y="50" width="190" height="60" rx="6"/>
+     <rect x="35" y="150" width="190" height="130" rx="6"/>
+     <rect x="35" y="330" width="190" height="60" rx="6"/>
+     <rect x="340" y="20" width="300" height="290" rx="8" stroke-dasharray="5 4"/>
+     <rect x="360" y="50" width="260" height="62" rx="6"/>
+     <rect x="360" y="140" width="120" height="62" rx="6"/>
+     <rect x="500" y="140" width="120" height="62" rx="6"/>
+     <rect x="360" y="226" width="260" height="66" rx="6"/>
+     <rect x="360" y="340" width="260" height="62" rx="6"/>
+     <path d="M420 112 V134"/><path d="M415 128 L420 135 L425 128"/>
+     <path d="M560 112 V134"/><path d="M555 128 L560 135 L565 128"/>
+     <path d="M420 226 V208 M560 226 V208" stroke-dasharray="3 3"/>
+     <path d="M130 280 V324"/><path d="M125 318 L130 325 L135 318"/>
+     <path d="M620 370 H660 V81 H626"/><path d="M632 76 L625 81 L632 86"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linejoin="round">
+     <path d="M225 72 H354"/><path d="M348 67 L355 72 L348 77"/>
+     <path d="M130 110 V144"/><path d="M125 138 L130 145 L135 138"/>
+     <path d="M225 190 L356 104"/><path d="M347 106 L357 103 L355 113"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+     <text x="30" y="38" font-size="11">YOUR INFRASTRUCTURE</text>
+     <text x="130" y="75" text-anchor="middle" font-weight="600">Worker</text>
+     <text x="130" y="93" text-anchor="middle" font-size="11">polls a work pool queue</text>
+     <text x="130" y="174" text-anchor="middle" font-weight="600">Flow-run process</text>
+     <text x="130" y="194" text-anchor="middle" font-size="11">your @flow code; tasks in a</text>
+     <text x="130" y="208" text-anchor="middle" font-size="11">task runner (threads, Dask, Ray)</text>
+     <text x="130" y="228" text-anchor="middle" font-size="11">transactions, cache keys</text>
+     <text x="130" y="248" text-anchor="middle" font-size="11">pause_flow_run blocks here;</text>
+     <text x="130" y="262" text-anchor="middle" font-size="11">suspend exits the process</text>
+     <text x="130" y="355" text-anchor="middle" font-weight="600">Result storage</text>
+     <text x="130" y="373" text-anchor="middle" font-size="11">S3, GCS, disk; opt-in</text>
+     <text x="137" y="132" font-size="11" fill="var(--acc)">starts infra</text>
+     <text x="137" y="306" font-size="11">persist results</text>
+     <text x="350" y="38" font-size="11">PREFECT SERVER OR CLOUD</text>
+     <text x="490" y="74" text-anchor="middle" font-weight="600">API servers</text>
+     <text x="490" y="92" text-anchor="middle" font-size="11">REST + websockets; accept or</text>
+     <text x="490" y="105" text-anchor="middle" font-size="11">reject proposed state changes</text>
+     <text x="420" y="166" text-anchor="middle" font-weight="600">Postgres</text>
+     <text x="420" y="183" text-anchor="middle" font-size="11">runs, states, logs,</text>
+     <text x="420" y="196" text-anchor="middle" font-size="11">events, inputs</text>
+     <text x="560" y="166" text-anchor="middle" font-weight="600">Redis</text>
+     <text x="560" y="183" text-anchor="middle" font-size="11">event messaging,</text>
+     <text x="560" y="196" text-anchor="middle" font-size="11">Docket scheduling</text>
+     <text x="490" y="248" text-anchor="middle" font-weight="600">Background services</text>
+     <text x="490" y="266" text-anchor="middle" font-size="11">scheduler, late runs, triggers, foreman,</text>
+     <text x="490" y="280" text-anchor="middle" font-size="11">event persister, task run recorder</text>
+     <text x="490" y="366" text-anchor="middle" font-weight="600">UI or your backend</text>
+     <text x="490" y="384" text-anchor="middle" font-size="11">resume_flow_run(id, run_input=…)</text>
+     <text x="290" y="64" text-anchor="middle" font-size="11" fill="var(--acc)">poll</text>
+          <text x="290" y="204" font-size="10" text-anchor="middle" fill="var(--acc)">flow states (REST),</text>
+     <text x="290" y="217" font-size="10" text-anchor="middle" fill="var(--acc)">task states + logs</text>
+     <text x="290" y="230" font-size="10" text-anchor="middle" fill="var(--acc)">(events, websocket)</text>
+     <text x="640" y="332" font-size="11" text-anchor="end">typed input</text>
+    </g>
+   </svg>
+   <figcaption>Your code and its results stay in your infrastructure. The server keeps only run metadata, and it never holds a replayable history of what your function did.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a client-side engine reporting to a state-tracking API, with idempotency based on cache keys</h2>
+ <p>Prefect uses a hybrid model. Your flow code runs in your own infrastructure. A Python engine (<code>flow_engine</code>, <code>task_engine</code>) inside that process runs your functions and reports what happens. The <b>API</b> stores flow runs, task runs, states, logs, deployments, concurrency limits, variables, artifacts, work-pool status, events and automations [8]. A small install uses SQLite. Production uses PostgreSQL 14.9 or later with <code>pg_trgm</code>. For high availability, several API servers run with <code>--no-services</code> behind a load balancer. The loop-based <b>background services</b> run separately: scheduler, late-run detection, automation triggers, foreman, event persister, task run recorder, cancellation cleanup and pause expirations. They coordinate through Redis, where Docket "ensures only one replica picks up each scheduled run" [6].</p>
+ <p><b>Work pools</b> connect the API to your infrastructure. A pool is <i>hybrid</i> (you run a worker that polls the pool and submits runs), <i>push</i> (Prefect submits straight to a serverless provider) or <i>managed</i> (Prefect runs the infrastructure). Supported targets include process, Docker, Kubernetes, ECS, Azure Container Instances, Cloud Run, Vertex AI and Modal [7].</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Place</th><th>Holds</th><th>Survives a crash?</th></tr></thead>
+  <tbody>
+   <tr><td>Postgres (API)</td><td>Run states and their history, parameters, logs, events, run inputs, variables, artifacts</td><td>Yes. This is the system of record for <i>what happened</i>.</td></tr>
+   <tr><td>Result storage</td><td>Task return values, serialized at an address derived from the cache key</td><td>Yes, but only if persistence is on. It is off by default, and "Caching requires result persistence" [2].</td></tr>
+   <tr><td>Flow-run process</td><td>Local variables, in-flight task calls, open connections</td><td>No. A crash marks the run <code>Crashed</code>, and a retry re-executes the flow code.</td></tr>
+   <tr><td>Redis</td><td>Event distribution between services, Docket coordination</td><td>Coordination only, not a record.</td></tr>
+   <tr><td>Transactions</td><td>A result record "at a unique address specified by a dynamically computed cache key", plus values set with <code>txn.set</code></td><td>Yes, once committed. Every task run is governed by a transaction [3].</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One run, end to end</h3>
+ <ol>
+  <li>The scheduler service creates <code>Scheduled</code> runs from a deployment's schedule, or an automation, webhook or API call creates them. If no worker picks a run up in time, the server marks it <code>Late</code> [1].</li>
+  <li>A worker polling the pool moves the run to <code>Pending</code>. The worker starts the infrastructure from the pool's job template (for example a Kubernetes job), and the flow process pulls the code from remote storage.</li>
+  <li>The flow engine proposes <code>Running</code>, then calls tasks in plain Python order. Before each task runs, its transaction computes a cache key. By default the key covers the inputs, the task's code and the flow run ID. If a committed record already exists, the task returns <code>Cached</code> and its body does not run [2].</li>
+  <li>Since 3.0, task-run states are emitted as <b>events</b> over a websocket, and the task run recorder writes them to the database. The 3.0 notes say they "require a websocket connection to the API" [9].</li>
+  <li>A failed task retries in place (<code>retries</code>, <code>retry_delay_seconds</code>). A failed or crashed flow can be retried as a whole: the flow function runs again from the top, and any task with a persisted, matching cache key is skipped.</li>
+ </ol>
+ <figure>
+  <svg viewBox="0 0 820 312" role="img" aria-label="Prefect run states: Scheduled to Pending to Running, then to Completed, Failed, Crashed or Cancelled. Running can move to Paused, where the process stays alive and polls, or to Suspended, where the process exits; a suspended run is rescheduled and its flow code runs again. Flow retries go back through AwaitingRetry.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+    <rect x="20" y="80" width="150" height="50" rx="6"/>
+    <rect x="215" y="80" width="150" height="50" rx="6"/>
+    <rect x="420" y="80" width="150" height="50" rx="6"/>
+    <rect x="640" y="14" width="160" height="44" rx="6"/>
+    <rect x="640" y="72" width="160" height="44" rx="6"/>
+    <rect x="640" y="130" width="160" height="44" rx="6"/>
+    <rect x="640" y="188" width="160" height="44" rx="6"/>
+    <rect x="300" y="200" width="150" height="66" rx="6"/>
+    <rect x="470" y="200" width="150" height="66" rx="6" stroke-dasharray="5 4"/>
+    <path d="M570 105 L634 38 M570 105 L634 94 M570 105 L634 152 M570 105 L634 210"/>
+    <path d="M627 36 L635 37 L632 45"/><path d="M627 90 L635 94 L627 98"/><path d="M627 147 L635 152 L628 157"/><path d="M630 203 L635 210 L626 210"/>
+    <path d="M440 130 V194"/><path d="M435 188 L440 195 L445 188"/>
+    <path d="M425 194 V136"/><path d="M420 142 L425 135 L430 142"/>
+    <path d="M495 80 V66 H95 V74"/><path d="M90 68 L95 75 L100 68"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linejoin="round">
+    <path d="M170 105 H209"/><path d="M203 100 L210 105 L203 110"/>
+    <path d="M365 105 H414"/><path d="M408 100 L415 105 L408 110"/>
+    <path d="M545 130 V194"/><path d="M540 188 L545 195 L550 188"/>
+    <path d="M545 266 V290 H95 V136"/><path d="M90 142 L95 135 L100 142"/>
+   </g>
+   <g fill="currentColor" font-size="11" font-family="Geist Mono,ui-monospace,monospace" text-anchor="middle">
+    <text x="95" y="102">SCHEDULED</text>
+    <text x="290" y="102">PENDING</text>
+    <text x="495" y="102">RUNNING</text>
+    <text x="720" y="34">COMPLETED</text>
+    <text x="720" y="92">FAILED</text>
+    <text x="720" y="150">CRASHED</text>
+    <text x="720" y="208">CANCELLED</text>
+    <text x="375" y="220">PAUSED</text>
+    <text x="545" y="220">SUSPENDED</text>
+   </g>
+   <g fill="currentColor" font-size="10" font-family="Geist,system-ui,sans-serif" text-anchor="middle">
+    <text x="95" y="120">Late, AwaitingRetry, Resuming</text>
+    <text x="290" y="120">InfrastructurePending</text>
+    <text x="495" y="120">Retrying</text>
+    <text x="720" y="49">Cached, RolledBack</text>
+    <text x="720" y="107">TimedOut</text>
+    <text x="720" y="165">infra or process died</text>
+    <text x="375" y="236">process alive, polls</text>
+    <text x="375" y="250">every 10 s; 1 h default</text>
+    <text x="545" y="236">process exits; needs a</text>
+    <text x="545" y="250">deployment + results</text>
+   </g>
+   <g fill="currentColor" font-size="11" font-family="Geist,system-ui,sans-serif">
+    <text x="190" y="98" text-anchor="middle">worker</text>
+    <text x="390" y="98" text-anchor="middle">starts</text>
+    <text x="300" y="60" text-anchor="middle">flow retry: AwaitingRetry</text>
+    <text x="416" y="170" text-anchor="end">pause / resume</text>
+    <text x="551" y="170" fill="var(--acc)">suspend</text>
+    <text x="320" y="305" text-anchor="middle" fill="var(--acc)">resume: rescheduled, flow code runs again, cached tasks skipped</text>
+   </g>
+  </svg>
+  <figcaption>State types such as <code>SCHEDULED</code> drive orchestration. Names such as <code>Late</code> or <code>Cached</code> are only labels for display. Resuming a suspended run re-executes the flow rather than continuing from the line where it stopped.</figcaption>
+ </figure>
+
+ <h3>Human input: pause blocks, suspend exits</h3>
+ <p><code>pause_flow_run</code> blocks the running process. It polls every 10 s (<code>poll_interval</code>) and by default fails the run after 3,600 s. <code>suspend_flow_run</code> lets tasks already in flight finish, exits at the next task boundary and tears down the infrastructure. When the run is resumed it "will be rescheduled to finish execution", and this requires "an associated deployment and results ... configured with the <code>persist_result</code> option". Its default is no timeout [5]. Both accept <code>wait_for_input</code>: a built-in type, a Pydantic model or a <code>RunInput</code> subclass. The UI renders that type as a form, and <code>resume_flow_run(id, run_input={...})</code> supplies the input programmatically [4].</p>
+
+ <h3>The AI story: everything agent-specific now lives outside Prefect core</h3>
+ <p><b>ControlFlow</b> (agentic workflows on Prefect) was archived. Its README says its "next-generation ControlFlow engine was merged into ... Marvin", and the last push was on 22 Aug 2025 [14]. <b>Marvin</b> (v3.3.2, 1 Dec 2026) "builds on Pydantic AI" and adds typed tasks, tools and threads stored in a database [15]. <b>Pydantic AI's <code>PrefectDurability</code></b> sends model requests, tool calls and MCP traffic through Prefect tasks inside your own <code>@flow</code>, and Pydantic and Prefect maintain it together [16]. <b>FastMCP</b> and <b>Prefect Horizon</b> (MCP hosting, registry and gateway) cover agent tool access [17]. The Prefect MCP server gives assistants read-only access to runs and logs [18]. After the <b>Dagster</b> deal (announced 13 Jul 2026), Prefect presents itself as the runtime execution layer, with Dagster adding "declarative outcomes" and FastMCP "governed access for AI agents" [13]. I found no announcement that the deal has closed.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: native Python and observability over strict execution guarantees</h2>
+ <div class="dec"><h3>Plain decorated functions, not a declared DAG</h3><p>Flows are ordinary Python functions. Branches, loops and dynamic fan-out are just code.</p><p class="why">There is almost no ceremony, and agent-style dynamic control flow fits naturally. Because no graph or journal is declared ahead of time, recovery depends on re-running the code and hitting caches, not on replaying recorded history.</p></div>
+ <div class="dec"><h3>Hybrid execution</h3><p>Your workers run your code on your infrastructure. The API sees metadata, states, logs and events, and results go to storage you control.</p><p class="why">Data stays inside your boundary, which matters for regulated workloads. The cost is that you operate workers, images and result storage, and a misconfigured result store quietly turns off caching.</p></div>
+ <div class="dec"><h3>Cache keys and transactions in place of a replay journal</h3><p>Every task run is a transaction that writes a result record at a cache-key address. A later run with the same key loads the record instead of executing [3].</p><p class="why">Idempotency becomes something you can see and configure (<code>INPUTS</code>, <code>TASK_SOURCE</code>, <code>FLOW_PARAMETERS</code>, expiration). It is not exactly-once. Pydantic AI's docs warn that a task interrupted before its record is written runs again "even if its external side effect already happened" [16].</p></div>
+ <div class="dec"><h3>Task orchestration on the client, reported through events (3.0)</h3><p>The flow engine runs tasks locally and reports task states as events. The server records them asynchronously instead of approving each transition.</p><p class="why">Overhead stays low for flows with many small tasks. The cost is a dependency on websockets: when they are blocked, states go missing from the UI, though execution continues [9].</p></div>
+ <div class="dec"><h3>Two modes for human waits</h3><p>Pause keeps the process alive. Suspend exits it and later re-runs the flow [5].</p><p class="why">Pause is simple, but holds compute and has a 1-hour default timeout. Suspend frees the infrastructure but requires a deployment, persisted results and deterministic flow code up to the suspend point. Neither one resumes from the exact line in a fresh process.</p></div>
+ <div class="dec"><h3>Open source events and automations</h3><p>Since 3.0, event triggers, automations and webhooks ship in the open source server [9].</p><p class="why">Agent runs can start or react to any event without extra infrastructure. The trade-off is another subsystem (event persister, triggers, Redis) to scale and tune.</p></div>
+ <div class="dec"><h3>Agent features kept out of core</h3><p>ControlFlow was archived, Marvin moved onto Pydantic AI, and durable agents run through Pydantic AI's capability.</p><p class="why">Prefect concentrates on orchestration and lets agent frameworks change around it. The cost: users have seen the agent story move twice in two years, and core has no agent primitives.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong scheduling, events and typed approvals; agent logic lives in other projects</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>The orchestrator never touches models. Marvin and Pydantic AI supply multi-provider model access on top of it.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Any Python model, training job or scoring batch is a task. GPU work runs through Kubernetes, Vertex AI or Modal pools, and Dask or Ray task runners can fan out work.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Persisted states, task retries, cached results and transactional rollback are all available. There is no journal replay, persistence is off by default, and a crash re-runs flow code.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Typed <code>RunInput</code> forms in the UI, plus programmatic resume and <code>receive_input</code> for input that arrives while the flow runs. One point is lost because pause holds a process and suspend re-executes the flow.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Core has none. Subflows and tasks can host agents, but there are no handoffs or agent messaging.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>From the same company: FastMCP (an MCP framework) and Horizon (MCP hosting, registry and gateway with platform-enforced auth and audit). The Prefect MCP server exposes runs read-only. Agent tools become Prefect tasks through Pydantic AI.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Variables and artifacts hold small state. Marvin threads persist conversation history. There is no context management.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Run graph, logs, events, artifacts, SLAs and alerting. Cloud adds AI summaries of logs. LLM-specific tracing (prompts, tokens) has to come from elsewhere.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>There is no eval tooling. Eval batches can run as scheduled flows with cached scoring.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Nothing streams tokens or partial output to clients. Logs and events stream to the UI.</p></div>
+ <div class="cap"><b>Scheduling &amp; triggers</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Cron, interval and RRule schedules, plus event triggers, automations, webhooks, global and tag concurrency limits, and rate limits.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: flows, tasks, states and transactions</h2>
+ <ul>
+  <li><b><code>@flow</code></b>: the top-level run. It has states, retries, timeouts and parameters, and a deployment makes it schedulable on a work pool.</li>
+  <li><b><code>@task</code></b>: a cached, retryable unit with options such as <code>cache_policy</code>, <code>persist_result</code>, <code>retries</code> and <code>cache_expiration</code>. <code>.submit()</code> runs it concurrently, and <code>.delay()</code> sends it to background task workers.</li>
+  <li><b>State</b>: a type (<code>SCHEDULED</code>, <code>PENDING</code>, <code>RUNNING</code>, <code>PAUSED</code>, <code>CANCELLING</code>, <code>CANCELLED</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>CRASHED</code>) plus a display name [1].</li>
+  <li><b><code>transaction()</code></b>: groups tasks so they commit or roll back together, with <code>on_commit</code> and <code>on_rollback</code> hooks and isolation levels (<code>READ_COMMITTED</code> by default, <code>SERIALIZABLE</code> with a lock manager) [3].</li>
+  <li><b><code>RunInput</code></b>: a Pydantic model for human input, used through <code>pause_flow_run</code>, <code>suspend_flow_run</code> and <code>resume_flow_run</code> [4].</li>
+ </ul>
+ <pre><code>from prefect import flow, task
+from prefect.cache_policies import INPUTS
+from prefect.flow_runs import pause_flow_run
+from prefect.input import RunInput
+from prefect.transactions import get_transaction, transaction
+
+class Approval(RunInput):
+    approved: bool
+    reviewer: str
+
+@task(cache_policy=INPUTS, persist_result=True, retries=3, retry_delay_seconds=10)
+def score_claim(claim_id: str) -&gt; float:
+    return risk_model.score(claim_id)            # your model client; cached by input
+
+@task
+def pay_out(claim_id: str) -&gt; None:
+    payment_id = payments.create(claim_id, idempotency_key=claim_id)
+    get_transaction().set("payment_id", payment_id)
+
+@pay_out.on_rollback
+def void_payment(txn):
+    payments.void(txn.get("payment_id"))         # runs if the transaction fails later
+
+@task
+def record_decision(claim_id: str, reviewer: str) -&gt; None:
+    ledger.write(claim_id, reviewer)
+
+@flow
+def review_claim(claim_id: str) -&gt; str:
+    if score_claim(claim_id) &lt; 0.2:
+        return "auto-approved"
+    decision = pause_flow_run(wait_for_input=Approval, timeout=86_400)  # UI shows a form
+    if not decision.approved:
+        return "rejected"
+    with transaction():
+        pay_out(claim_id)
+        record_decision(claim_id, decision.reviewer)
+    return "paid"</code></pre>
+ <p class="meta"><code>risk_model</code>, <code>payments</code> and <code>ledger</code> are placeholders. This flow keeps its process alive for up to a day while it waits. Switching to <code>suspend_flow_run</code> frees that process, but it needs a deployment and persisted results, and the flow code runs again from the top when resumed.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Plain Python with dynamic control flow, and little to learn beyond two decorators.</li>
+  <li>Typed human input: Pydantic models become UI forms, are validated on resume, and can be supplied by API as well as by a person.</li>
+  <li>Transactions with commit and rollback hooks and selectable isolation give side-effecting steps a real compensation model.</li>
+  <li>The best scheduling and event system in this group: schedules, event triggers, automations, webhooks and SLAs, all open source since 3.0.</li>
+  <li>Work pools cover process, Docker, Kubernetes, ECS, Cloud Run, Vertex AI, Modal and managed infrastructure, using the same flow code.</li>
+  <li>The hybrid model keeps code and data in your environment.</li>
+  <li>A strong adjacent ecosystem: FastMCP, Horizon and a co-maintained Pydantic AI integration. A Prefect-sourced article reports the company "has operated profitably for the past year" [13].</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>There is no replay journal. Steps interrupted before their record was written run again, and exactly-once side effects are left to you.</li>
+  <li>Result persistence is off by default, and caching does nothing without it, so the durable path is opt-in.</li>
+  <li><code>pause_flow_run</code> holds a process (1-hour default timeout). <code>suspend_flow_run</code> needs a deployment and persisted results, and re-runs the flow code.</li>
+  <li>Task states depend on websocket events, which firewalls can block, leaving the UI incomplete.</li>
+  <li>Core has no agent primitives, and the agent story has moved twice (ControlFlow, then Marvin, then Pydantic AI).</li>
+  <li>Self-hosted HA needs Postgres, Redis and separately run services. Leaving Docket on <code>memory://</code> with several service processes "causes duplicate scheduled runs" [6].</li>
+  <li>There is no token or partial-output streaming to clients.</li>
+  <li>The Dagster acquisition adds roadmap uncertainty: there are two orchestrators to merge, no disclosed terms, and no closing confirmation that I found.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Data and ML pipelines that feed agents</h3><p>Feature refreshes, embedding rebuilds and retraining on a schedule or triggered by events, with cached steps.</p></div>
+  <div><h3>Scheduled or event-driven agent jobs</h3><p>Nightly triage, report generation or a reaction to a webhook, with retries, concurrency limits and alerting.</p></div>
+  <div><h3>Ops workflows with approval gates</h3><p>A typed form in the UI approves a step, and a transaction rolls back side effects if a later step fails.</p></div>
+  <div><h3>Durable Pydantic AI agents in Python</h3><p><code>PrefectDurability</code> turns model and tool calls into cached, retryable tasks inside your own flow.</p></div>
+  <div><h3>Batch scoring with LLMs or classifiers</h3><p>Fan out across a work pool, and cache by input so that re-runs don't pay for the same model calls twice.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Python teams orchestrating scheduled, event-driven or data-dependent AI work, with approvals. &nbsp; <span class="nofit">Poor fit:</span> interactive agent loops that need token streaming, exactly-once step replay, or long waits that cost nothing and resume mid-function.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Typed approval input. Each approval declares a schema (Pydantic or JSON Schema), the UI renders it as a form, and the input is validated on resume, whether it comes from a person, a rules engine or another model. This fits vian's model-agnostic goal, because a human, a classifier or a policy can answer the same request.</li>
+  <li><span class="tag">Adopt</span> Separate state <i>types</i> from <i>names</i>, and keep <code>Crashed</code> (infrastructure or process died) distinct from <code>Failed</code> (code or model error). vian's retry policy should treat the two differently.</li>
+  <li><span class="tag">Adopt</span> Transactions with commit and rollback hooks around tool calls that have side effects, so a failed later step can compensate for an earlier one.</li>
+  <li><span class="tag">Avoid</span> Using a cache key as the journal. Cache keys built from inputs can miss for nondeterministic LLM calls, and they leave side effects unprotected in the gap before the record is written. vian needs a step journal scoped to the run, with step ids, and persistence must be on by default. That was mononest's third flaw.</li>
+  <li><span class="tag">Avoid</span> Approvals that keep a process alive (Prefect's pause) or re-execute the agent from the top (Prefect's suspend). A vian approval should be a durable wait that resumes at the next step in any process.</li>
+  <li><span class="tag">Consider</span> Using Prefect or Dagster as the outer scheduler for the data and ML pipelines that vian agents depend on, while vian's own engine keeps the per-step agent journal.</li>
+  <li><span class="tag">Consider</span> FastMCP for vian's MCP client and server layer, and Horizon's gateway pattern: authentication, access control and audit enforced by the platform rather than by prompts.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://www.prefect.io/docs/v3/concepts/states">Prefect docs: States</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/concepts/caching">Prefect docs: Caching</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/PrefectHQ/prefect/blob/main/docs/v3/advanced/transactions.mdx">Prefect docs: Write transactional workflows</a> (repo main, accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/advanced/interactive">Prefect docs: Interactive workflows</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/PrefectHQ/prefect/blob/main/src/prefect/flow_runs.py">prefect/flow_runs.py: pause_flow_run and suspend_flow_run docstrings</a> (main, accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/advanced/self-hosted">Prefect docs: Scale self-hosted Prefect</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/concepts/work-pools">Prefect docs: Work pools</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/concepts/server">Prefect docs: Server</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/PrefectHQ/prefect/blob/main/docs/v3/release-notes/oss/version-3-0.mdx">Prefect 3.0 release notes</a> (2024)</li>
+  <li><a href="https://github.com/PrefectHQ/prefect/blob/main/docs/v3/release-notes/oss/version-3-9.mdx">Prefect 3.9 release notes</a> (3.9.8, 10 Dec 2026)</li>
+  <li><a href="https://dagster.io/blog/prefect-is-acquiring-dagster">Nick Schrock: Prefect is acquiring Dagster</a> (13 Jul 2026)</li>
+  <li><a href="https://www.businesswire.com/news/home/20260713065285/en/">Business Wire: Prefect acquires Dagster</a> (13 Jul 2026)</li>
+  <li><a href="https://pulse2.com/prefect-acquiring-dagster-labs/">Pulse2: Prefect acquiring Dagster Labs</a> (Jul 2026)</li>
+  <li><a href="https://github.com/prefect-archive/ControlFlow">ControlFlow repository (archived)</a> (last push 22 Aug 2025)</li>
+  <li><a href="https://github.com/PrefectHQ/marvin">Marvin README</a> (v3.3.2, 1 Dec 2026)</li>
+  <li><a href="https://pydantic.dev/docs/ai/harness/prefect/">Pydantic AI harness: Prefect</a> and <a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/">durable execution</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/blog/prefect-horizon">Prefect Horizon announcement</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.prefect.io/docs/v3/how-to-guides/ai/use-prefect-mcp-server">Prefect docs: Use the Prefect MCP server</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://api.github.com/repos/PrefectHQ/prefect">GitHub API: PrefectHQ/prefect</a> and <a href="https://api.github.com/repos/PrefectHQ/fastmcp">PrefectHQ/fastmcp</a> (21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

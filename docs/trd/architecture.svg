@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="720" viewBox="0 0 1300 720" role="img" aria-labelledby="t d">
+  <title id="t">vian architecture</title>
+  <desc id="d">The vian Harness (deciders, tools, memory, skills, guards) orchestrates and invokes four platform layers: Runtime, Identity, Observability, and Evaluations and Optimization.</desc>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  </style>
+  <rect width="1300" height="720" rx="18" fill="#ffffff"/>
+
+  <!-- Harness -->
+  <rect x="36" y="12" width="1228" height="228" rx="22" fill="#111215"/>
+  <text x="66" y="60" class="sans" font-size="30" font-weight="700" fill="#ffffff">🔧 vian Harness</text>
+  <text x="1234" y="58" class="mono" font-size="22" font-weight="700" fill="#a5b4fc" text-anchor="end">create · invoke</text>
+  <g class="sans" font-size="20" font-weight="700" fill="#ffffff" text-anchor="middle">
+    <rect x="66" y="86" width="220" height="62" rx="12" fill="#23262d"/><text x="176" y="124">Deciders</text>
+    <rect x="303" y="86" width="220" height="62" rx="12" fill="#23262d"/><text x="413" y="124">Tools</text>
+    <rect x="540" y="86" width="220" height="62" rx="12" fill="#23262d"/><text x="650" y="124">Memory</text>
+    <rect x="777" y="86" width="220" height="62" rx="12" fill="#23262d"/><text x="887" y="124">Skills</text>
+    <rect x="1014" y="86" width="220" height="62" rx="12" fill="#23262d"/><text x="1124" y="124">Guards</text>
+  </g>
+  <g class="sans" font-size="19" fill="#c9ccd3">
+    <text x="66" y="186">Deciders → LLMs · decision models · RL policies · rules engines · planners</text>
+    <text x="66" y="218">Tools → MCP servers · A2A agents · sandboxed shell · code interpreter</text>
+  </g>
+
+  <!-- Arrow -->
+  <line x1="648" y1="246" x2="648" y2="276" stroke="#7c5cfc" stroke-width="6"/>
+  <polygon points="634,274 662,274 648,296" fill="#7c5cfc"/>
+  <text x="674" y="278" class="sans" font-size="20" font-weight="700" fill="#7c5cfc">orchestrates &amp; invokes</text>
+
+  <!-- Layers -->
+  <g class="sans">
+    <rect x="36" y="310" width="1228" height="88" rx="16" fill="#eef4fe" stroke="#c9dbf8" stroke-width="2"/>
+    <text x="66" y="346" font-size="25" font-weight="700" fill="#1e4fa3">vian Runtime</text>
+    <text x="66" y="377" font-size="19" fill="#2b3a55">append-only journal · durable resume &amp; replay · sandbox per session · bring-your-own-engine</text>
+
+    <rect x="36" y="412" width="1228" height="88" rx="16" fill="#fff7ec" stroke="#f6d9b0" stroke-width="2"/>
+    <text x="66" y="448" font-size="25" font-weight="700" fill="#b4560f">vian Identity</text>
+    <text x="66" y="479" font-size="19" fill="#6b4a1f">inbound &amp; outbound authentication · OAuth · API keys · token exchange · tenant from actor</text>
+
+    <rect x="36" y="514" width="1228" height="88" rx="16" fill="#f4effe" stroke="#ddd0f8" stroke-width="2"/>
+    <text x="66" y="550" font-size="25" font-weight="700" fill="#5b21b6">vian Observability</text>
+    <text x="66" y="581" font-size="19" fill="#3f3357">OpenTelemetry traces · logs · metrics · typed terminal reasons · one unified run view</text>
+
+    <rect x="36" y="616" width="1228" height="88" rx="16" fill="#fdf0f4" stroke="#f6d0dc" stroke-width="2"/>
+    <text x="66" y="652" font-size="25" font-weight="700" fill="#be185d">vian Evaluations &amp; Optimization</text>
+    <text x="66" y="683" font-size="19" fill="#5a2f40">score behavior · prompt/tool/policy recommendations · A/B tests · versioned endpoints, instant rollback</text>
+  </g>
+</svg>

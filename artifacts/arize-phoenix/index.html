@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arize Phoenix dissected</title>
+<meta name="claude:search" content="An architecture teardown of Arize Phoenix and the OpenInference conventions: a single-process OTLP collector on SQLite or PostgreSQL with online evals, datasets, experiments and DECISION spans for decision models. Includes design decisions, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Arize Phoenix</h1>
+   <p class="lede">A self-hostable platform from Arize AI for tracing, evaluating and experimenting on AI agents. It is a single Python server that receives OTLP spans, which it reads using Arize's OpenInference semantic conventions, and it stores them in SQLite or PostgreSQL.</p>
+   <p class="verdict">Phoenix is the lightest serious option to self-host: one container and one relational database. It is also the only platform here with a first-class span kind for non-LLM decision models (<code>DECISION</code>). The costs are a source-available license (ELv2), an in-memory ingest queue, and a relational store that Arize itself says to replace with its paid product at high volume.</p>
+   <div class="facts">
+    <div><b>12.7k</b><span>GitHub stars, Phoenix (21 Dec 2026)</span></div>
+    <div><b>ELv2</b><span>Server license; OpenInference is Apache-2.0</span></div>
+    <div><b>Python + TS</b><span>Server and UI; SDKs in Python, TS, Java, Go</span></div>
+    <div><b>Arize AI</b><span>Maker; Arize AX is the commercial sibling</span></div>
+    <div><b>v23.2.0</b><span>Latest release (19 Dec 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Phoenix architecture: OpenInference and OTel GenAI emitters send OTLP to receivers in one Phoenix server. A bulk inserter queues spans in memory and writes them in batches through SQLAlchemy to SQLite or PostgreSQL. GraphQL, REST and MCP APIs read the same database. An online eval coordinator leases work units from the database, runs LLM, decision or code evaluators, and writes annotations back.">
+    <rect x="16" y="44" width="196" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="66" font-size="12" fill="currentColor" font-weight="600">OpenInference</text>
+    <text x="28" y="84" font-size="11" fill="currentColor">instrumentors (Py, TS, Java, Go)</text>
+    <rect x="16" y="108" width="196" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="130" font-size="12" fill="currentColor" font-weight="600">OTel GenAI emitters</text>
+    <text x="28" y="148" font-size="11" fill="currentColor">gen_ai.* converted at ingest</text>
+    <rect x="236" y="16" width="388" height="330" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="248" y="36" font-size="12" fill="currentColor" font-weight="600">Phoenix server (one container, one tenant)</text>
+    <rect x="252" y="48" width="176" height="52" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="262" y="70" font-size="12" fill="currentColor">OTLP receivers</text>
+    <text x="262" y="88" font-size="11" fill="currentColor">gRPC :4317 · HTTP :6006</text>
+    <rect x="252" y="140" width="176" height="52" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="262" y="162" font-size="12" fill="currentColor">BulkInserter</text>
+    <text x="262" y="180" font-size="11" fill="currentColor">in-memory queue, batches</text>
+    <rect x="444" y="48" width="166" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="454" y="72" font-size="11" fill="currentColor">GraphQL /graphql → UI</text>
+    <rect x="444" y="96" width="166" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="454" y="120" font-size="11" fill="currentColor">REST /v1 · clients, px</text>
+    <rect x="444" y="144" width="166" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="454" y="168" font-size="11" fill="currentColor">MCP /mcp · PXI agent</text>
+    <rect x="444" y="200" width="166" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="454" y="222" font-size="12" fill="currentColor">Online eval coordinator</text>
+    <text x="454" y="240" font-size="11" fill="currentColor">leases work units</text>
+    <rect x="444" y="276" width="166" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="454" y="298" font-size="12" fill="currentColor">Evaluators</text>
+    <text x="454" y="316" font-size="11" fill="currentColor">LLM · decision · code</text>
+    <rect x="236" y="370" width="388" height="48" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="248" y="391" font-size="12" fill="currentColor" font-weight="600">SQLite (default) or PostgreSQL ≥ 14</text>
+    <text x="248" y="408" font-size="11" fill="currentColor">spans (attributes as JSON), annotations, datasets, prompts</text>
+    <path d="M212 70 H248" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M242 65 L248 70 L242 75" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M212 134 H230 V80 H248" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="40" y="34" font-size="11" fill="currentColor">OTLP spans</text>
+    <path d="M340 100 V136" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M335 130 L340 136 L345 130" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="348" y="124" font-size="11" fill="currentColor">decode, map</text>
+    <path d="M340 192 V366" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M335 360 L340 366 L345 360" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="334" y="280" font-size="11" fill="currentColor" text-anchor="end">batched INSERT</text>
+    <text x="334" y="294" font-size="11" fill="currentColor" text-anchor="end">via SQLAlchemy</text>
+    <path d="M527 252 V272" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M522 266 L527 272 L532 266" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M527 328 V366" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M522 360 L527 366 L532 360" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="535" y="362" font-size="11" fill="currentColor">annotations</text>
+    <path d="M444 226 H430 V366" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="370" y="226" font-size="11" fill="currentColor">work</text>
+    <text x="370" y="240" font-size="11" fill="currentColor">units</text>
+   </svg>
+   <figcaption>One process does everything: it receives spans, batches them into a relational database, serves the UI, APIs and MCP, and schedules online evals from work-unit tables in that same database.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: an OTLP collector, a relational store and an eval scheduler in one Python process</h2>
+ <h3>Components</h3>
+ <ul>
+  <li><b>Receivers.</b> OTLP over HTTP at <code>/v1/traces</code> on port 6006 and over gRPC on 4317. The <code>x-project-name</code> header routes spans to a project (since May 2026).</li>
+  <li><b>BulkInserter</b> (<code>phoenix/db/bulk_inserter.py</code>). It holds spans in an in-memory <code>deque</code> and writes up to 100 operations per transaction, polling every 0.1 s. When the database is unreachable it holds and replays failed batches with backoff (up to 5 s between replays). It also emits DML events that invalidate UI caches.</li>
+  <li><b>Database.</b> All reads and writes go through SQLAlchemy to SQLite (default, <code>~/.phoenix/</code>) or PostgreSQL ≥ 14. Alembic migrations run automatically on start-up.</li>
+  <li><b>APIs.</b> GraphQL at <code>/graphql</code> for the React UI. REST at <code>/v1</code> for the Python and TS clients and the <code>px</code> CLI. A built-in MCP server at <code>/mcp</code>, on by default, for coding agents. Since Phoenix 19 (July 2026) the server can also act as its own OAuth2 authorization server.</li>
+  <li><b>Agents and sandboxes.</b> PXI is an in-app agent that queries traces and asks for approval before it changes anything. Code evaluators run in local sandboxes or Docker Sandboxes, or in hosted ones that send code outside the network.</li>
+  <li><b>Online evaluation.</b> A coordinator, producers, leases and an executor (<code>server/online_eval/</code>) turn new spans, traces and sessions into rows in <code>EvalWorkUnit</code> tables, then run the project's evaluators on them.</li>
+ </ul>
+
+ <h3>Tracing model: OpenInference on OTLP</h3>
+ <p>OpenInference adds no new signal and no wire format. It assigns meaning to attributes on ordinary OTel spans. A span's role is <code>openinference.span.kind</code>: <code>LLM</code>, <code>CHAIN</code>, <code>TOOL</code>, <code>RETRIEVER</code>, <code>RERANKER</code>, <code>EMBEDDING</code>, <code>AGENT</code>, <code>GUARDRAIL</code>, <code>EVALUATOR</code>, <code>PROMPT</code>, <code>DECISION</code>, or <code>UNKNOWN</code>. Attributes are flattened with indices (<code>llm.input_messages.0.message.role</code>). Generic <code>input.value</code> and <code>output.value</code> carry I/O with a MIME type. Context attributes (<code>session.id</code>, <code>user.id</code>, <code>metadata</code>, <code>tag.tags</code>) propagate to every span. Since 15 May 2026 Phoenix also converts OTel GenAI <code>gen_ai.*</code> attributes to OpenInference at ingest, so both conventions work without configuration.</p>
+ <p>The <code>DECISION</code> kind, added in October 2026, covers "a model that scores or selects among candidate options supplied in the request": TypeSafe Jev, the OpenAI and Gemini Decisions APIs, and vLLM structured decisions. It uses its own <code>decision.*</code> namespace (system, provider, model name, input and output token counts) instead of <code>llm.*</code>. The spec says this is so decision usage is not priced or counted as LLM usage.</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Area</th><th>Tables (from <code>db/models.py</code>)</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Tracing</td><td>Project, ProjectSession, Trace, Span, SpanCost</td><td>A span row stores kind, times and status. Attributes and events are JSON columns. Token counts are denormalised, including cumulative counts.</td></tr>
+   <tr><td>Feedback</td><td>Span, Trace, Document and ProjectSession annotations; AnnotationConfig</td><td>The annotator kind is HUMAN, LLM, CODE, DECISION or AGENT (DECISION and AGENT added Nov 2026).</td></tr>
+   <tr><td>Datasets and experiments</td><td>Dataset, DatasetVersion, DatasetExample(Revision), DatasetSplit, Experiment, ExperimentRun, ExperimentJob</td><td>Examples are versioned and revisioned. Runs are annotated like spans.</td></tr>
+   <tr><td>Prompts and decisions</td><td>Prompt, PromptVersion(Tag), Decision, DecisionVersion(Tag)</td><td>Versioned assets used in the playground. Since Phoenix 23, decisions sit under Prompts.</td></tr>
+   <tr><td>Online eval</td><td>ProjectEvaluator, EvalWorkUnit, EvalTraceWorkUnit, EvalSessionWorkUnit, EvalWorkLease</td><td>A queue in the database with statuses, leases and at most 3 attempts.</td></tr>
+   <tr><td>Agent</td><td>AgentSession, AgentSessionMessage, AgentSessionSnapshot</td><td>Persistent PXI conversations.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Lifecycle of an online evaluation</h3>
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 290" role="img" aria-label="Online eval work unit states: a new span, trace or session is filtered and sampled; declined ones become FILTERED_OUT or SAMPLED_OUT. Accepted ones are PENDING, then RUNNING, then DONE. Errors go to ERROR and are retried up to three attempts, then FAILED. Queued units can also end as EXPIRED, DROPPED or CONTENT_LOST.">
+   <rect x="16" y="96" width="112" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="26" y="116" font-size="11" fill="currentColor">new span, trace</text>
+   <text x="26" y="130" font-size="11" fill="currentColor">or session</text>
+   <rect x="152" y="96" width="104" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="162" y="116" font-size="11" fill="currentColor">evaluator filter</text>
+   <text x="162" y="130" font-size="11" fill="currentColor">+ sampling rate</text>
+   <rect x="134" y="16" width="190" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4"/>
+   <text x="144" y="38" font-size="11" fill="currentColor">FILTERED_OUT · SAMPLED_OUT</text>
+   <rect x="284" y="96" width="84" height="44" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="296" y="122" font-size="12" fill="currentColor">PENDING</text>
+   <rect x="400" y="96" width="84" height="44" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="412" y="122" font-size="12" fill="currentColor">RUNNING</text>
+   <rect x="520" y="96" width="104" height="44" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="532" y="116" font-size="12" fill="currentColor">DONE</text>
+   <text x="532" y="132" font-size="11" fill="currentColor">annotation saved</text>
+   <rect x="400" y="196" width="84" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="414" y="220" font-size="12" fill="currentColor">ERROR</text>
+   <rect x="520" y="196" width="104" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="532" y="220" font-size="12" fill="currentColor">FAILED</text>
+   <rect x="150" y="196" width="230" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="162" y="220" font-size="11" fill="currentColor">EXPIRED · DROPPED · CONTENT_LOST</text>
+   <path d="M128 118 H148" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M142 113 L148 118 L142 123" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M204 96 V56" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M199 62 L204 56 L209 62" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="212" y="80" font-size="11" fill="currentColor">declined</text>
+   <path d="M256 118 H280" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M274 113 L280 118 L274 123" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M368 118 H396" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M390 113 L396 118 L390 123" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="364" y="90" font-size="11" fill="currentColor">lease</text>
+   <path d="M484 118 H516" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M510 113 L516 118 L510 123" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M432 140 V192" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M427 186 L432 192 L437 186" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M456 192 V144" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M451 150 L456 144 L461 150" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="464" y="172" font-size="11" fill="currentColor">retry</text>
+   <path d="M484 216 H516" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M510 211 L516 216 L510 221" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="520" y="252" font-size="11" fill="currentColor">after 3 attempts</text>
+   <path d="M326 140 V192" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M321 186 L326 192 L331 186" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="16" y="280" font-size="11" fill="currentColor">Failed and removed trace or session work is offered again when the target gets newer activity.</text>
+  </svg>
+  <figcaption>The states come from <code>phoenix/db/eval_work.py</code>. The transitions are simplified. Online eval work is durable because it is stored in the database, unlike span ingestion.</figcaption>
+ </figure>
+
+ <h3>Deployment and scale</h3>
+ <p>Phoenix runs as <code>phoenix serve</code>, a Docker image, or a Helm chart. One instance is one tenant. Phoenix scales out by running several instances behind a load balancer that share one PostgreSQL. Environments are isolated with separate databases or separate schemas (<code>PHOENIX_SQL_DATABASE_SCHEMA</code>). The docs give no throughput numbers. For "high-volume ingestion and sub-second queries at scale" they point to Arize AX, which runs on Arize's proprietary OLAP database. Since Phoenix 21 (Nov 2026), authentication is on by default for network listeners.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: simple to run, standard on the wire, opinionated on semantics</h2>
+ <div class="dec"><h3>Its own convention on standard OTLP</h3><p>Arize defined OpenInference (Apache-2.0) instead of waiting for OTel GenAI, and from May 2026 also converts <code>gen_ai.*</code> into it at ingest.</p><p class="why">Why: AI-specific span kinds, structured messages and context attributes were needed before OTel had them. Cost: two conventions to track. Flattened indexed attributes are verbose, and OTel GenAI has moved to structured values.</p></div>
+ <div class="dec"><h3>Relational store through SQLAlchemy, SQLite by default</h3><p>Everything (spans, evals, datasets, prompts, users) lives in one SQL database, migrated by Alembic at start-up.</p><p class="why">Why: <code>pip install</code> and run, with no database to provision, and Postgres when a team needs it. Cost: analytical queries over JSON attribute columns do not scale like a columnar store. Arize's own docs send high volume to the proprietary AX.</p></div>
+ <div class="dec"><h3>In-process, in-memory batching for ingest</h3><p>Spans are acknowledged, queued in a <code>deque</code>, and written in batches. Failed batches are held and replayed while the process lives.</p><p class="why">Why: one process with no queue infrastructure, and a database outage does not reject clients. Cost (inferred from the code): spans still queued when the process crashes or is killed are lost. There is no durable spool like Langfuse's S3 staging.</p></div>
+ <div class="dec"><h3>Online evals as a durable queue in the database</h3><p>Phoenix 23 (11 Dec 2026, breaking) runs project evaluators on new spans, traces and sessions as they arrive. Work units carry statuses and leases, with a three-attempt limit.</p><p class="why">Why: evaluation must survive restarts and work across several instances that share Postgres, without adding Redis or Kafka. Cost: queue churn adds write load to the same database that serves the UI.</p></div>
+ <div class="dec"><h3>Decision models as a first-class kind</h3><p>A <code>DECISION</code> span kind with a <code>decision.*</code> namespace (Oct 2026), a Decision asset type versioned like prompts, decision-model evaluators in Python and TS, and decision span costs (Nov 2026).</p><p class="why">Why: typed-question models have no messages and different pricing, and counting them as LLM calls skews cost and token analytics. Cost: the kind is specific to typed-question decision APIs. It does not cover classical classifiers, rules engines or RL policies.</p></div>
+ <div class="dec"><h3>Built for coding agents</h3><p>The MCP server is on by default, there is a <code>px</code> CLI with <code>px setup</code> that instruments an app, the in-app PXI agent, and plugins for Claude Code, Codex and Cursor.</p><p class="why">Why: agents now do much of the instrumentation and trace analysis. Cost: more attack surface (MCP, sandboxes, outbound model calls), which is one reason auth became the default.</p></div>
+ <div class="dec"><h3>Elastic License 2.0 for the server</h3><p>The server is source-available and free to self-host, but it may not be offered as a managed service. OpenInference is Apache-2.0.</p><p class="why">Why: it protects Arize's hosted business. Cost: Phoenix is not OSI open source, and it cannot be embedded in a hosted vian offering.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: the best typed span taxonomy and eval tooling, but no run control</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OpenInference instrumentors exist for most providers and frameworks, and <code>gen_ai.*</code> is converted at ingest. The playground and judges reach many providers. Messages are chat-shaped.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>DECISION</code> spans, decision costs and decision-model judges are first-class. Classical ML calls still fall back to <code>CHAIN</code>, <code>TOOL</code> or <code>UNKNOWN</code> with free-form <code>input.value</code> and <code>output.value</code>.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>The eval work queue is durable. Span ingest is buffered in memory. Phoenix does not checkpoint or resume agent runs.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Human annotation in the UI, logged user feedback, and a session feedback toolbar. PXI asks for approval before it changes anything. There is no approval gate in your app's runs.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>AGENT</code> spans, trace-tree evals and metrics (Sep–Oct 2026), and sessions across turns. There are no handoff or A2A-specific semantics.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>TOOL</code> spans and evaluators for tool selection, tool invocation and tool-response handling. Phoenix exposes its own data over MCP, but MCP calls only appear as spans if they are instrumented.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Sessions, plus <code>RETRIEVER</code> and <code>RERANKER</code> spans with document-level annotations. Phoenix is not a memory store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Traces, sessions, costs, metric charts, filter expressions and read-only analytics SQL. It loses a point for limited scale on a relational store.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Online project evaluators, datasets with splits, experiments, LLM, decision and code evaluators (sandboxed), evals as pytest or Vitest tests, and prebuilt metrics such as faithfulness and tool selection.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Spans arrive when they end. There is no live view of a run in progress.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: register once, decorate by span kind, evaluate with typed classifiers</h2>
+ <ul>
+  <li><b><code>register()</code></b> (<code>arize-phoenix-otel</code>) builds an OTel <code>TracerProvider</code> with Phoenix defaults. It picks gRPC or HTTP from the endpoint and can <code>auto_instrument</code> any installed OpenInference instrumentors. It is versioned separately from the server.</li>
+  <li><b>Tracer decorators</b>: <code>@tracer.chain</code>, <code>@tracer.tool</code> and others set <code>openinference.span.kind</code> and capture I/O.</li>
+  <li><b>Evaluator</b> (<code>arize-phoenix-evals</code>): <code>create_classifier(name, prompt_template, llm, choices)</code> maps labels to scores. <code>DecisionModel(provider, model)</code> can stand in for the LLM as judge.</li>
+  <li><b>Annotation</b>: name, label and/or score, explanation, and annotator kind, attached to a span, trace, document, session or experiment run.</li>
+ </ul>
+<pre><code>from phoenix.otel import register
+from phoenix.evals import create_classifier
+from phoenix.evals.llm import LLM
+
+tracer_provider = register(project_name="triage", auto_instrument=True)
+tracer = tracer_provider.get_tracer(__name__)
+
+@tracer.tool
+def score_fraud(txn):
+    return fraud_model.predict(txn)      # classical model: recorded as a TOOL span
+
+@tracer.chain
+def triage(txn):
+    risk = score_fraud(txn)
+    return explain_with_llm(txn, risk)   # LLM span comes from auto-instrumentation
+
+helpful = create_classifier(
+    name="helpfulness",
+    prompt_template="Is this explanation helpful?\n\nInput: {input}\nOutput: {output}",
+    llm=LLM(provider="openai", model="gpt-4o"),
+    choices={"helpful": 1.0, "not_helpful": 0.0},
+)
+scores = helpful.evaluate({"input": str(txn), "output": triage(txn)})</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The easiest serious self-host: <code>pip install arize-phoenix</code> or one container, SQLite to start and Postgres for teams.</li>
+  <li>Standard OTLP in (gRPC and HTTP), and both OpenInference and OTel GenAI are understood.</li>
+  <li>The richest span-kind taxonomy here, including <code>RERANKER</code>, <code>GUARDRAIL</code>, <code>EVALUATOR</code>, <code>PROMPT</code> and <code>DECISION</code>.</li>
+  <li>The only platform reviewed here that treats a non-LLM model family (decision models) as first-class in traces, costs, assets and judges.</li>
+  <li>A full eval loop: online project evaluators, datasets, experiments, sandboxed code evaluators, and evals as unit tests.</li>
+  <li>The online eval queue is durable and safe across instances, with leases, retries and terminal states.</li>
+  <li>Built for agents: MCP server, <code>px</code> CLI and PXI make traces queryable by coding agents.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>ELv2 is not open source. It cannot be offered as a hosted service.</li>
+  <li>Span ingest is buffered in process memory, so a crash loses queued spans (inferred from <code>bulk_inserter.py</code>).</li>
+  <li>The relational store with JSON attribute columns has a scale ceiling, and Arize points heavy users to its paid AX.</li>
+  <li>One tenant per instance. Finer-grained access control is listed as planned.</li>
+  <li>A fast release cadence with frequent breaking majors (v18 to v23 between July and December 2026).</li>
+  <li>Classical models, rules engines and RL policies still have no span kind.</li>
+  <li>The large default surface (MCP, agent, sandboxes, outbound provider calls) needs hardening review.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Local agent debugging</h3><p><code>phoenix serve</code> plus <code>register(auto_instrument=True)</code> gives trace trees in minutes, with no infrastructure.</p></div>
+  <div><h3>Team self-hosted eval platform</h3><p>Postgres-backed Phoenix with auth on, datasets, experiments and online project evaluators.</p></div>
+  <div><h3>Decision-model observability</h3><p>Trace, cost and judge with typed-question decision models alongside LLMs using <code>DECISION</code> spans.</p></div>
+  <div><h3>Evals in CI</h3><p>Write evaluators as pytest or Vitest tests and run them on every agent change.</p></div>
+  <div><h3>Agent-assisted trace analysis</h3><p>Coding agents query traces and experiments through <code>/mcp</code> or <code>px</code>.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that want a lightweight, OTel-native trace and eval workbench, especially ones that use decision models. &nbsp; <span class="nofit">Poor fit:</span> very high trace volume, multi-tenant hosting, or anyone who needs an OSI license.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> OpenInference's reasoning for <code>DECISION</code>: a non-LLM model gets its own span kind and attribute namespace, so it is never priced or counted as an LLM call. Apply the same rule to vian's classifier, rules and RL adapters (<code>vian.predict</code>, <code>vian.decide</code>, <code>vian.act</code>). This is the telemetry side of fixing mononest's LLM-only model interface.</li>
+  <li><span class="tag">Adopt</span> Phoenix's work-unit pattern for anything vian runs in the background (evals, retries, approvals): rows with explicit statuses, leases, an attempt limit and terminal reasons, in the durable store vian already needs. This is the restart-safe behaviour mononest's in-memory approvals lacked.</li>
+  <li><span class="tag">Adopt</span> Emit OTel GenAI as the primary convention and rely on Phoenix's ingest conversion. Add OpenInference attributes only where they add a kind GenAI lacks (<code>DECISION</code>, <code>RERANKER</code>, <code>GUARDRAIL</code>).</li>
+  <li><span class="tag">Avoid</span> An ingest path that acknowledges before it persists, as Phoenix's in-memory BulkInserter does, for vian's own run journal. Write durably first.</li>
+  <li><span class="tag">Avoid</span> Making Phoenix a required dependency of vian, or embedding it in a hosted product. ELv2 forbids offering it as a managed service.</li>
+  <li><span class="tag">Consider</span> Phoenix as the default local dev backend in vian's docs (one command, both conventions understood). Recommend Langfuse or a columnar backend for production volume.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/Arize-ai/phoenix">Arize-ai/phoenix repository and README</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/Arize-ai/phoenix/releases">Phoenix releases</a> (v23.2.0, 19 Dec 2026)</li>
+  <li><a href="https://github.com/Arize-ai/phoenix/blob/main/src/phoenix/db/bulk_inserter.py">bulk_inserter.py</a>, <a href="https://github.com/Arize-ai/phoenix/blob/main/src/phoenix/db/models.py">models.py</a>, <a href="https://github.com/Arize-ai/phoenix/blob/main/src/phoenix/db/eval_work.py">eval_work.py</a> (main, Dec 2026)</li>
+  <li><a href="https://arize.com/docs/phoenix/self-hosting/architecture">Phoenix self-hosting architecture</a> (accessed Dec 2026)</li>
+  <li><a href="https://arize.com/docs/phoenix/self-hosting/license">Phoenix license (ELv2)</a> (accessed Dec 2026)</li>
+  <li><a href="https://arize.com/docs/phoenix/release-notes">Phoenix release notes</a> (May–Dec 2026)</li>
+  <li><a href="https://arize.com/docs/phoenix/release-notes/05-2026/05-15-2026-otel-semconv-conversion">OTel GenAI semconv auto-conversion</a> (15 May 2026)</li>
+  <li><a href="https://github.com/Arize-ai/phoenix/tree/main/packages/phoenix-otel">arize-phoenix-otel README</a> and <a href="https://github.com/Arize-ai/phoenix/tree/main/packages/phoenix-evals">arize-phoenix-evals README</a> (Dec 2026)</li>
+  <li><a href="https://github.com/Arize-ai/openinference/blob/main/spec/README.md">OpenInference specification</a> (reorganised 16 Nov 2026)</li>
+  <li><a href="https://github.com/Arize-ai/openinference/blob/main/spec/spans/decision.md">OpenInference decision spans</a> (last updated 25 Nov 2026)</li>
+  <li><a href="https://github.com/Arize-ai/openinference">Arize-ai/openinference repository</a> (1.4k stars, Apache-2.0, 21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

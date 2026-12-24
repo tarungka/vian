@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Langfuse dissected</title>
+<meta name="claude:search" content="An architecture teardown of Langfuse, the MIT-licensed LLM observability and evals platform owned by ClickHouse: its S3-staged ingestion, v4 observations-first ClickHouse table, tracing model and eval system. Includes design decisions, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Langfuse</h1>
+   <p class="lede">An open-source LLM engineering platform for tracing, prompt management, evals and datasets. It takes in OpenTelemetry spans and stores them in ClickHouse. ClickHouse, Inc. has owned it since January 2026.</p>
+   <p class="verdict">Langfuse is the most widely adopted self-hostable trace and eval store, and v4 rebuilt it around one immutable, observation-per-row ClickHouse table. It records what a harness did. It does not run the harness. Its data model, cost tables and judges are built for LLMs, although decision-model evaluators appeared in late 2026.</p>
+   <div class="facts">
+    <div><b>38.9k</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>MIT core</b><span>License (ee/ folders under a separate license)</span></div>
+    <div><b>TypeScript</b><span>Next.js web, Express worker; Python and JS SDKs</span></div>
+    <div><b>ClickHouse, Inc.</b><span>Owner since 16 Jan 2026</span></div>
+    <div><b>v4.101.0</b><span>Latest release (17 Dec 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Langfuse ingestion: SDKs send OTLP to Langfuse Web, which stages each event in S3 and enqueues a reference in Redis. The Worker dequeues, reads the staged event and writes it once to ClickHouse events_full, from which a materialized view fills events_core. PostgreSQL holds prompts, datasets and config. The Worker calls model providers for evaluations.">
+    <rect x="16" y="20" width="176" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="42" font-size="12" fill="currentColor" font-weight="600">SDKs / OTel exporters</text>
+    <text x="28" y="60" font-size="11" fill="currentColor">Python, JS/TS, any OTLP</text>
+    <rect x="240" y="20" width="180" height="60" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="252" y="42" font-size="12" fill="currentColor" font-weight="600">Langfuse Web</text>
+    <text x="252" y="60" font-size="11" fill="currentColor">/api/public/otel · UI · APIs</text>
+    <rect x="470" y="20" width="154" height="60" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="482" y="42" font-size="12" fill="currentColor" font-weight="600">S3 / Blob</text>
+    <text x="482" y="60" font-size="11" fill="currentColor">raw events, media</text>
+    <rect x="240" y="130" width="180" height="50" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="252" y="151" font-size="12" fill="currentColor" font-weight="600">Redis / Valkey</text>
+    <text x="252" y="168" font-size="11" fill="currentColor">BullMQ queues, key cache</text>
+    <rect x="240" y="230" width="180" height="60" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="252" y="252" font-size="12" fill="currentColor" font-weight="600">Langfuse Worker</text>
+    <text x="252" y="270" font-size="11" fill="currentColor">ingest, evals, exports</text>
+    <rect x="16" y="230" width="176" height="60" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="252" font-size="12" fill="currentColor" font-weight="600">PostgreSQL</text>
+    <text x="28" y="270" font-size="11" fill="currentColor">prompts, datasets, config</text>
+    <rect x="200" y="340" width="260" height="76" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="212" y="362" font-size="12" fill="currentColor" font-weight="600">ClickHouse</text>
+    <text x="212" y="380" font-size="11" fill="currentColor">events_full: one immutable row</text>
+    <text x="212" y="394" font-size="11" fill="currentColor">per observation</text>
+    <text x="212" y="408" font-size="11" fill="currentColor">→ MV → events_core (truncated)</text>
+    <rect x="484" y="346" width="140" height="64" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="496" y="368" font-size="12" fill="currentColor" font-weight="600">Model providers</text>
+    <text x="496" y="386" font-size="11" fill="currentColor">judges, decision</text>
+    <text x="496" y="400" font-size="11" fill="currentColor">models, playground</text>
+    <path d="M192 46 H236" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M230 41 L236 46 L230 51" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="200" y="38" font-size="11" fill="currentColor">OTLP</text>
+    <path d="M420 46 H466" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M460 41 L466 46 L460 51" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="425" y="38" font-size="11" fill="currentColor">1 stage</text>
+    <path d="M330 80 V126" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M325 120 L330 126 L335 120" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="338" y="110" font-size="11" fill="currentColor">2 enqueue ref</text>
+    <path d="M330 180 V226" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M325 220 L330 226 L335 220" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="338" y="210" font-size="11" fill="currentColor">3 dequeue</text>
+    <path d="M547 80 V250 H424" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M430 245 L424 250 L430 255" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="440" y="242" font-size="11" fill="currentColor">4 read event</text>
+    <path d="M330 290 V336" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M325 330 L330 336 L335 330" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="338" y="320" font-size="11" fill="currentColor">5 write once</text>
+    <path d="M420 278 H500 V342" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M495 336 L500 342 L505 336" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="428" y="296" font-size="11" fill="currentColor">run evals</text>
+    <path d="M260 80 V104 H104 V226" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M99 220 L104 226 L109 220" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="112" y="140" font-size="11" fill="currentColor">prompts,</text>
+    <text x="112" y="154" font-size="11" fill="currentColor">config</text>
+    <path d="M240 72 H220 V336" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <path d="M215 330 L220 336 L225 330" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="112" y="320" font-size="11" fill="currentColor">UI and API reads</text>
+   </svg>
+   <figcaption>Every event is written to object storage before it is queued, so a ClickHouse outage delays ingestion but does not lose events.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: two stateless containers in front of S3, Redis, Postgres and an observations-first ClickHouse table</h2>
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Built with</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td>Langfuse Web</td><td>Next.js 16, tRPC, Prisma</td><td>UI, public REST APIs, OTLP endpoint <code>/api/public/otel</code>. Receives batches and stages them.</td></tr>
+   <tr><td>Langfuse Worker</td><td>Express, BullMQ</td><td>Asynchronous processing: ingestion, evaluations, exports, retention, webhooks, monitors.</td></tr>
+   <tr><td>AI Gateway (optional, beta)</td><td>separate image</td><td>Relays model requests to providers and records them as traces through Web.</td></tr>
+   <tr><td>PostgreSQL ≥ 15</td><td></td><td>Transactional data: projects, users, API keys, prompts, datasets, evaluator configs.</td></tr>
+   <tr><td>ClickHouse ≥ 25.12</td><td></td><td>Observability data: observations (traces are root spans), scores.</td></tr>
+   <tr><td>Redis / Valkey ≥ 7</td><td></td><td>BullMQ job queues and a cache for API keys and prompts.</td></tr>
+   <tr><td>S3 / Blob</td><td></td><td>Raw incoming events, multi-modal attachments (uploaded directly by SDKs), large exports.</td></tr>
+  </tbody>
+ </table></div>
+ <p>Web and Worker are stateless and scale horizontally. Docker Compose is for testing on a single VM. Production runs on Kubernetes (Helm) or the documented AWS, Azure and GCP deployments. Langfuse Cloud runs the same code in EU, US, Japan and HIPAA regions.</p>
+
+ <h3>How one trace flows</h3>
+ <ol>
+  <li>The SDK, which has been built on OpenTelemetry since summer 2025, buffers spans and exports them over OTLP HTTP (JSON or protobuf; no gRPC) to <code>/api/public/otel</code>. It authenticates with the project keys. The header <code>x-langfuse-ingestion-version: 4</code> opts into real-time v4 ingestion.</li>
+  <li>Web writes the batch to S3 right away and puts only a reference on a BullMQ queue in Redis (<code>otel-ingestion-queue</code>). Separate "secondary" queues isolate high-throughput projects.</li>
+  <li>The Worker dequeues the reference, reads the event from S3, and maps attributes to the data model. <code>langfuse.*</code> wins, then OTel GenAI <code>gen_ai.*</code>, OpenInference, Vercel AI SDK <code>ai.*</code> and MLflow. If a model attribute is present the type is <code>generation</code>; otherwise it is <code>span</code>.</li>
+  <li>The Worker writes each completed observation once to <code>events_full</code>. A materialized view fills <code>events_core</code>, a copy with input, output and metadata truncated that serves tables and charts.</li>
+  <li>Evaluation rules matching the new observation enqueue eval jobs. The Worker calls the configured LLM or decision-model connection and writes the scores back to ClickHouse.</li>
+ </ol>
+
+ <h3>Data model after v4</h3>
+ <p>The unit is the <b>observation</b>, one per row. There are ten types: <code>span</code>, <code>generation</code>, <code>event</code>, <code>agent</code>, <code>tool</code>, <code>chain</code>, <code>retriever</code>, <code>evaluator</code>, <code>embedding</code>, <code>guardrail</code>. A <b>trace</b> is the set of observations that share a <code>trace_id</code>, which is now a correlation handle like <code>session_id</code> or <code>user_id</code> rather than a separate entity. Trace-level attributes (user, session, tags, release, version, metadata) are copied onto every row. <b>Sessions</b> group traces. <b>Scores</b> (NUMERIC, CATEGORICAL, BOOLEAN, TEXT) attach to a trace, an observation, a session or a dataset run. <b>Prompts</b>, <b>datasets</b> and <b>evaluators</b> are versioned entities in Postgres.</p>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 250" role="img" aria-label="v3 against v4 storage. v3 kept separate traces and observations ReplacingMergeTree tables with several rows per update, deduplicated and joined at read time. v4 writes one immutable wide row per observation with trace attributes copied onto it, and a materialized view derives a truncated core table.">
+   <text x="16" y="22" font-size="12" fill="currentColor" font-weight="600">v3 (until 2026)</text>
+   <rect x="16" y="34" width="130" height="70" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="26" y="54" font-size="12" fill="currentColor">traces</text>
+   <text x="26" y="72" font-size="11" fill="currentColor">ReplacingMerge-</text>
+   <text x="26" y="86" font-size="11" fill="currentColor">Tree, updated</text>
+   <rect x="166" y="34" width="130" height="70" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="176" y="54" font-size="12" fill="currentColor">observations</text>
+   <text x="176" y="72" font-size="11" fill="currentColor">start, end, update</text>
+   <text x="176" y="86" font-size="11" fill="currentColor">= several rows</text>
+   <path d="M146 69 H166" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>
+   <text x="16" y="130" font-size="11" fill="currentColor">Read: dedupe (FINAL / LIMIT BY)</text>
+   <text x="16" y="146" font-size="11" fill="currentColor">plus join traces × observations</text>
+   <text x="16" y="162" font-size="11" fill="currentColor">over billions of rows</text>
+   <path d="M310 100 H340" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <path d="M334 95 L340 100 L334 105" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="354" y="22" font-size="12" fill="currentColor" font-weight="600">v4 (Cloud early 2026, GA 17 Aug 2026)</text>
+   <rect x="354" y="34" width="270" height="70" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+   <text x="364" y="54" font-size="12" fill="currentColor">events_full</text>
+   <text x="364" y="72" font-size="11" fill="currentColor">one immutable row per observation</text>
+   <text x="364" y="86" font-size="11" fill="currentColor">+ user, session, tags copied on</text>
+   <path d="M489 104 V140" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <path d="M484 134 L489 140 L494 134" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="497" y="126" font-size="11" fill="currentColor">materialized view</text>
+   <rect x="354" y="144" width="270" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+   <text x="364" y="164" font-size="12" fill="currentColor">events_core</text>
+   <text x="364" y="182" font-size="11" fill="currentColor">truncated I/O: tables and dashboards</text>
+   <text x="354" y="222" font-size="11" fill="currentColor">Read: no joins, no dedupe, disk order is authoritative.</text>
+   <text x="354" y="238" font-size="11" fill="currentColor">Rare UI edits use ClickHouse lightweight updates.</text>
+  </svg>
+  <figcaption>v4 traded update-in-place for write-once rows. Langfuse reports table loads dropping from seconds to milliseconds (vendor figure).</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: optimise the read path, make ingestion loss-tolerant, stay open core</h2>
+ <div class="dec"><h3>ClickHouse for traces, Postgres for everything else</h3><p>Langfuse started on Postgres and moved observability data to ClickHouse in v3. Prompts, datasets, users and configs stayed in Postgres.</p><p class="why">Why: trace volume is append-heavy analytical data, and a row store could not filter and aggregate it fast enough. Cost: two databases plus Redis and S3 to operate, and ClickHouse 25.12+ is now a hard requirement.</p></div>
+ <div class="dec"><h3>Stage every event in S3 before queuing</h3><p>Web writes raw batches to object storage and enqueues only a pointer. Workers process later.</p><p class="why">Why: a slow or down ClickHouse should delay ingestion, not drop data, and Redis holds only small messages. Cost: one S3 write and one S3 read per batch. The v3 merge path drove high S3 API bills, which is one reason v4 changed the model.</p></div>
+ <div class="dec"><h3>Observations-first, immutable wide table (v4)</h3><p>v4 dropped the separate <code>traces</code> and <code>observations</code> ReplacingMergeTree tables. Each completed observation is written once to <code>events_full</code>, with trace attributes copied onto it.</p><p class="why">Why: v3 paid a "hidden tax" of read-time dedupe on every query, plus joins across billions of rows. Data grew about 19× in a year while nodes grew about 15×. Cost: a migration (backfill needs about 3× disk headroom); legacy endpoints return 404 after cutover; and incomplete observations are no longer visible mid-flight.</p></div>
+ <div class="dec"><h3>Propagate trace attributes to every span at the client</h3><p><code>user_id</code>, <code>session_id</code> and tags must be on every observation. Since Python SDK 4.7 and JS 5.4, the SDKs do this through OpenTelemetry Context and Baggage. Older SDKs go through a delayed propagation job (about 15 minutes).</p><p class="why">Why: copying at write time is what makes join-free reads possible. Cost: it moves work and correctness onto the client, and raw OTel users must add a <code>BaggageSpanProcessor</code> themselves.</p></div>
+ <div class="dec"><h3>OpenTelemetry as the ingestion protocol</h3><p>The OTLP endpoint shipped in January 2025, and the native SDKs moved onto OTel in 2025. About 60% of Cloud observations arrive via OTel (vendor figure, March 2026). Several conventions are mapped, with <code>langfuse.*</code> taking precedence.</p><p class="why">Why: it lets any framework send data in, and OTel spans are immutable, which fits the write-once model. Cost: there is no gRPC, and the type mapping is heuristic: a span with a model attribute becomes a <code>generation</code>.</p></div>
+ <div class="dec"><h3>Open core under MIT, with enterprise folders</h3><p>Everything outside <code>ee/</code> directories is MIT. The acquisition post promised "no planned changes to licensing" and called self-hosting "a first-class path".</p><p class="why">Why: adoption through self-hosting, and revenue from Cloud and enterprise features. Cost: some add-ons need a license key, and the roadmap now follows a database vendor's priorities.</p></div>
+ <div class="dec"><h3>Evaluators run inside the platform</h3><p>Managed evaluators (LLM-as-a-Judge, decision-model and code evaluators) run in the Worker, triggered by rules on new observations or by batch. External evaluators post scores through the API.</p><p class="why">Why: online evals need to see the stored data and should not depend on the app. Cost: judge calls consume the self-hoster's provider quota, and v4 stopped running legacy trace-level evaluators.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: a full observability and eval loop for LLM apps, with no runtime role</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>It accepts any provider through OTel and has integrations for most frameworks. Cost tracking relies on model-name price tables, which are LLM-centred.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>There is no observation type for a classifier, rules engine or policy, so such a call is a <code>span</code> or <code>tool</code> with metadata. Decision models are supported as evaluators: Choice, Score and Yes/no questions, with an API added 25 Nov 2026.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Ingestion survives database outages through S3 staging. Langfuse does not checkpoint or resume agent runs; that is the harness's job.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Annotation queues, UI scores and end-user feedback cover review after the fact. There is no approval gate in a live run.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>agent</code>, <code>tool</code> and <code>chain</code> types and nested trees show multi-agent runs. There are no multi-agent-specific semantics such as handoffs or A2A.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Tool calls are a first-class type. MCP calls show up only when the instrumentation emits them as spans.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Sessions group traces, and prompt management versions templates. Langfuse is not a memory store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Traces, sessions, cost and latency, dashboards, alerts to Slack, PagerDuty and webhooks, outlier detection (Pulse), and full-text search over the v4 table.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Online and offline. LLM, decision-model and code judges; datasets; <code>run_experiment</code> with item-level and run-level evaluators; CI gating; annotation queues; agreement between human and AI scores.</p></div>
+ <div class="cap"><b>Prompt management</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Versioned prompts with labels, cached in Redis and linked to the generations that used them. A playground is included.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Observations arrive when they complete. v4 writes each one once, so there is no live view of a run that is still going.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: decorators over OpenTelemetry, typed observations, scores as the universal result</h2>
+ <ul>
+  <li><b>Client</b>: <code>get_client()</code> returns a singleton that wraps an OTel <code>TracerProvider</code> and exporter. <code>flush()</code> drains the buffer before short-lived processes exit.</li>
+  <li><b>Observation</b>: created with <code>@observe(as_type=…)</code>, <code>start_as_current_observation(...)</code> or <code>start_observation(...)</code>. It is updated with <code>.update(input=…, output=…)</code>.</li>
+  <li><b>Context</b>: <code>propagate_attributes(user_id=…, session_id=…)</code> stamps trace-level fields on every nested observation, as v4 requires.</li>
+  <li><b>Score</b>: name + value + data type + target. Every eval path (human, judge, code, external) ends as a score.</li>
+  <li><b>Experiment</b>: <code>run_experiment(name, data, task, evaluators, run_evaluators)</code>. Evaluators return <code>Evaluation(name, value, comment)</code>.</li>
+ </ul>
+<pre><code>from langfuse import get_client, observe, propagate_attributes, Evaluation
+
+langfuse = get_client()
+
+@observe(as_type="tool")
+def score_fraud(txn):
+    return fraud_model.predict(txn)          # non-LLM call: a typed tool span
+
+@observe(as_type="agent")
+def triage(txn):
+    risk = score_fraud(txn)
+    with langfuse.start_as_current_observation(
+        as_type="generation", name="explain", model="gpt-5-mini"
+    ) as gen:
+        text = llm_explain(txn, risk)
+        gen.update(input={"txn": txn, "risk": risk}, output=text)
+    return text
+
+with propagate_attributes(user_id="analyst_7", session_id="case_123"):
+    triage(txn)
+
+def mentions_risk(*, input, output, expected_output, metadata, **kwargs):
+    return Evaluation(name="mentions_risk", value=float("risk" in output))
+
+langfuse.run_experiment(name="triage-v2", data=cases, task=triage,
+                        evaluators=[mentions_risk])
+langfuse.flush()</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>MIT core and documented self-hosting: Docker Compose, Helm, and guides for AWS, Azure and GCP. It can run in a VPC or on-premises, and internet access is optional.</li>
+  <li>Ingestion is loss-tolerant by design. S3 staging means a ClickHouse outage delays data but does not drop it.</li>
+  <li>The v4 single-table model gives fast filters and aggregates across user, session and tags with no joins (vendor-reported up to 165× faster).</li>
+  <li>It ingests standard OTel and maps <code>gen_ai.*</code>, OpenInference, Vercel AI SDK and MLflow attributes, so a harness need not use the Langfuse SDK.</li>
+  <li>The eval loop is complete in one product: datasets, experiments, LLM, decision and code judges, annotation queues, CI gating.</li>
+  <li>Prompt management links each prompt version to the generations that used it.</li>
+  <li>Large adoption (38.9k stars, Dec 2026) and backing from a well-funded owner.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Heavy to self-host: Postgres, ClickHouse 25.12+, Redis, S3, plus two app containers.</li>
+  <li>The v3→v4 cutover breaks legacy endpoints, old SDKs, legacy evaluators and exports, and needs a backfill or a full retention window of dual writes.</li>
+  <li>Write-once observations mean no live view of in-flight or hung runs.</li>
+  <li>The data model and cost tables are built for LLMs. Classical model calls are untyped spans.</li>
+  <li>OTLP over HTTP only (no gRPC), and the observation type is inferred heuristically from attributes.</li>
+  <li>Correct v4 data depends on clients propagating trace attributes to every span.</li>
+  <li>Ownership by ClickHouse ties the roadmap to one database vendor. Licensing is unchanged so far.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Self-hosted trace store for a harness</h3><p>Point the harness's OTLP exporter at <code>/api/public/otel</code> and get traces, cost and sessions without vendor SDK lock-in.</p></div>
+  <div><h3>Online quality monitoring</h3><p>Judges and decision-model evaluators score sampled production observations, and alerts fire on score, cost or latency thresholds.</p></div>
+  <div><h3>Regression experiments in CI</h3><p>Run a dataset through a new prompt or model with <code>run_experiment</code>, then gate deploys on run-level evaluator results.</p></div>
+  <div><h3>Prompt release management</h3><p>Versioned, labelled prompts fetched at runtime and cached, with each version traced to its outputs.</p></div>
+  <div><h3>Human review workflows</h3><p>Annotation queues let domain experts label traces. Those labels calibrate the LLM judges.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> LLM and agent apps that need self-hosted tracing, evals and prompt versioning at high volume. &nbsp; <span class="nofit">Poor fit:</span> live run control, durable execution, or first-class telemetry for classical ML.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Treat Langfuse as one OTLP target, not a dependency. Emit OTel GenAI spans and add <code>langfuse.*</code> attributes only through an optional exporter adapter. This avoids repeating mononest's single-vendor coupling at the observability layer.</li>
+  <li><span class="tag">Adopt</span> Copy the "stage before queue" ingestion pattern for vian's own run journal: persist the event durably first, then enqueue a reference. This is the same property mononest lacked when approvals sat in memory.</li>
+  <li><span class="tag">Adopt</span> Make scores the universal result type for evaluation in vian: name, value, data type, target. That type fits a human approval, an LLM judge, a decision model and a classifier's confidence alike.</li>
+  <li><span class="tag">Adopt</span> Propagate run-level attributes (run id, user, session) onto every span through OTel Context and Baggage. Langfuse v4 needs this, and it makes vian traces cheap to query in any columnar backend.</li>
+  <li><span class="tag">Avoid</span> Using Langfuse's trace view as vian's run state or resume source. Observations are written when they complete, and Langfuse has no checkpoint semantics. Durable state must live in vian's own store.</li>
+  <li><span class="tag">Avoid</span> Mapping non-LLM model calls to <code>generation</code>, which would pull in LLM token and cost logic. Use <code>tool</code> or <code>span</code> with explicit <code>vian.*</code> metadata until a typed convention exists.</li>
+  <li><span class="tag">Consider</span> Langfuse's decision-model evaluators as a cheap judge for vian's typed-question checks, and its write-once table design if vian ever stores run history analytically.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/langfuse/langfuse">langfuse/langfuse repository, LICENSE, package.json, queues.ts</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/langfuse/langfuse/releases">Langfuse releases</a> (v4.101.0, 17 Dec 2026)</li>
+  <li><a href="https://langfuse.com/self-hosting">Self-hosting architecture (v4)</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4">Migrate Langfuse v3 to v4</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/blog/2026-03-10-simplify-langfuse-for-scale">Simplify Langfuse for scale</a> (10 Mar 2026)</li>
+  <li><a href="https://langfuse.com/changelog/2026-08-17-langfuse-v4">Langfuse v4 is live</a> (17 Aug 2026)</li>
+  <li><a href="https://langfuse.com/docs/observability/data-model">Data model</a> and <a href="https://langfuse.com/docs/observability/features/observation-types">Observation types</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/integrations/native/opentelemetry">OpenTelemetry integration</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/docs/observability/sdk/instrumentation">Python SDK instrumentation</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/docs/evaluation/core-concepts">Evaluation core concepts</a> and <a href="https://langfuse.com/docs/evaluation/experiments/experiments-via-sdk">Experiments via SDK</a> (accessed Dec 2026)</li>
+  <li><a href="https://langfuse.com/docs/evaluation/evaluation-methods/decision-models">Decision model evaluators</a> and <a href="https://langfuse.com/changelog/2026-11-25-decision-model-evaluators-api">evaluators API changelog</a> (25 Nov 2026)</li>
+  <li><a href="https://langfuse.com/blog/joining-clickhouse">Langfuse is joining ClickHouse</a> (16 Jan 2026)</li>
+  <li><a href="https://clickhouse.com/blog/clickhouse-acquires-langfuse-open-source-llm-observability">ClickHouse acquires Langfuse</a> (16 Jan 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

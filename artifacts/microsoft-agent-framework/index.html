@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microsoft Agent Framework dissected</title>
+<meta name="claude:search" content="An architecture teardown of Microsoft Agent Framework, the Python and .NET successor to AutoGen and Semantic Kernel. It covers the superstep workflow engine, checkpoints, human-in-the-loop resume, the layered agent and chat-client stack, and provider package maturity. It rates its AI capabilities and lists pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Microsoft Agent Framework</h1>
+   <p class="lede">Microsoft&#39;s open-source SDK for agents and multi-agent workflows in Python and .NET, with Go in a separate repo. It is built by the AutoGen and Semantic Kernel teams and replaces both. It pairs a layered agent and chat-client stack with a typed, checkpointed graph engine.</p>
+   <p class="verdict">The workflow engine is the part worth studying. It runs typed executors in Pregel-style supersteps and checkpoints after each one, so runs survive restarts and human approvals. The model layer is wide but shallow: only the OpenAI, Foundry and GitHub Copilot connectors are released; Anthropic, Gemini, Bedrock and Ollama are still beta.</p>
+   <div class="facts">
+    <div><b>1.9M / mo</b><span>core package PyPI downloads, 30 days to 21 Dec 2026</span></div>
+    <div><b>439 / 2,712</b><span>GitHub stars / forks, Dec 2026 (stars look reset)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python · C# · Go</b><span>Languages (Go in agent-framework-go)</span></div>
+    <div><b>Microsoft</b><span>Maker. Successor to AutoGen (archived) and Semantic Kernel</span></div>
+    <div><b>python-1.29.0</b><span>GA 1.0 on 2 Apr 2026; latest release 18 Dec 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 450" role="img" aria-label="Agent Framework architecture: a workflow runtime runs executors in supersteps and checkpoints each one to pluggable storage; agent executors wrap layered agents that call layered chat clients for many providers, most of which are still beta.">
+    <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+     <rect x="10" y="10" width="620" height="40" rx="6" stroke-dasharray="5 4"/>
+     <rect x="10" y="78" width="380" height="178" rx="8"/>
+     <rect x="30" y="118" width="100" height="44" rx="5"/>
+     <rect x="150" y="118" width="100" height="44" rx="5"/>
+     <rect x="270" y="118" width="100" height="44" rx="5"/>
+     <rect x="410" y="78" width="220" height="74" rx="8" stroke="var(--acc)" stroke-width="1.8"/>
+     <rect x="410" y="174" width="220" height="82" rx="8"/>
+     <rect x="10" y="288" width="620" height="62" rx="8"/>
+     <rect x="10" y="382" width="200" height="56" rx="6"/>
+     <rect x="220" y="382" width="250" height="56" rx="6" stroke-dasharray="5 4"/>
+     <rect x="480" y="382" width="150" height="56" rx="6" stroke-dasharray="2 3"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <path d="M130 140 H146"/><path d="M250 140 H266"/>
+     <path d="M320 162 V172 H225 V166" stroke-dasharray="3 3"/>
+     <path d="M180 162 V196 H406"/>
+     <path d="M520 256 V284"/>
+     <path d="M110 350 V378"/><path d="M345 350 V378"/><path d="M555 350 V378"/>
+     <path d="M200 50 V74"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="1.8">
+     <path d="M390 104 H404"/>
+     <path d="M410 130 H394" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="currentColor">
+     <path d="M146 136 l6 4 -6 4z"/><path d="M266 136 l6 4 -6 4z"/>
+     <path d="M221 168 l4 -6 4 6z"/>
+     <path d="M402 192 l6 4 -6 4z"/>
+     <path d="M516 280 l4 6 4 -6z"/>
+     <path d="M106 374 l4 6 4 -6z"/><path d="M341 374 l4 6 4 -6z"/><path d="M551 374 l4 6 4 -6z"/>
+     <path d="M196 70 l4 6 4 -6z"/>
+    </g>
+    <g fill="var(--acc)"><path d="M402 100 l6 4 -6 4z"/><path d="M394 126 l-6 4 6 4z"/></g>
+    <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+     <text x="20" y="35">Hosting: Foundry Hosted Agents (rc) · A2A (beta/alpha) · AG-UI · MCP server (alpha)</text>
+     <text x="22" y="98" font-weight="600">Workflow runtime: Pregel supersteps</text>
+     <text x="40" y="137">Executor</text><text x="40" y="153" font-size="11">@handler(T)</text>
+     <text x="160" y="137">AgentExecutor</text><text x="160" y="153" font-size="11">wraps an agent</text>
+     <text x="280" y="137">Gateway</text><text x="280" y="153" font-size="11">request_info</text>
+     <text x="250" y="186" font-size="11">revise loop</text>
+     <text x="22" y="218" font-size="11">edges: direct · fan-out · fan-in · switch-case</text>
+     <text x="22" y="234" font-size="11">state: commit or discard per superstep</text>
+     <text x="22" y="250" font-size="11">graph_signature_hash guards restore</text>
+     <text x="420" y="98" font-weight="600">CheckpointStorage</text>
+     <text x="420" y="116" font-size="11">InMemory · File · Cosmos (beta)</text>
+     <text x="420" y="132" font-size="11" fill="var(--acc)">save after every superstep</text>
+     <text x="420" y="146" font-size="11" fill="var(--acc)">run(checkpoint_id=…) resumes</text>
+     <text x="340" y="190" font-size="11">wraps</text>
+     <text x="420" y="194" font-weight="600">Agent</text>
+     <text x="420" y="212" font-size="11">middleware + telemetry + RawAgent</text>
+     <text x="420" y="228" font-size="11">SupportsAgentRun protocol</text>
+     <text x="420" y="244" font-size="11">AgentSession + context providers</text>
+     <text x="528" y="276" font-size="11">get_response()</text>
+     <text x="22" y="308" font-weight="600">Chat client (one class per provider)</text>
+     <text x="22" y="326" font-size="11">FunctionInvocationLayer → ChatMiddlewareLayer → ChatTelemetryLayer → Raw&lt;Provider&gt;Client</text>
+     <text x="22" y="342" font-size="11">tool loop · approvals · MCP tools · OpenTelemetry GenAI spans</text>
+     <text x="20" y="402" font-weight="600">Released</text>
+     <text x="20" y="420" font-size="11">OpenAI · Foundry · GitHub Copilot</text>
+     <text x="230" y="402" font-weight="600">Beta</text>
+     <text x="230" y="420" font-size="11">Anthropic · Claude · Gemini · Bedrock</text>
+     <text x="230" y="434" font-size="11">Mistral · Ollama · Foundry Local</text>
+     <text x="490" y="402" font-weight="600">Alpha</text>
+     <text x="490" y="420" font-size="11">Cohere · NVIDIA</text>
+    </g>
+   </svg>
+   <figcaption>The engine is provider-neutral, but the release status narrows toward Microsoft and OpenAI as you go down the stack. Durability lives only in the workflow layer (orange path).</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: two runtimes, an agent stack and a superstep workflow engine, joined by one agent protocol</h2>
+ <p>MAF is a Python and .NET monorepo with matching concepts in both. Go lives in <code>microsoft/agent-framework-go</code>. Python ships as about 50 packages: <code>agent-framework-core</code>, one package per provider or integration, and a meta-package, <code>agent-framework</code>, that pulls in most of them. Most installs go straight to core: 1.9M core downloads a month versus 146K for the meta-package (30 days to 21 Dec 2026). A status file in the repo tags each package <code>alpha</code>, <code>beta</code>, <code>rc</code> or <code>released</code>. Individual APIs carry feature-stage decorators, and experimental ones raise warnings.</p>
+
+ <h3>Layer 1: chat clients</h3>
+ <p>A chat client is a stack of mixins over one raw provider class. In Python, <code>OpenAIChatClient</code> composes <code>FunctionInvocationLayer</code> (the tool-call loop), <code>ChatMiddlewareLayer</code>, <code>ChatTelemetryLayer</code> (OpenTelemetry) and <code>RawOpenAIChatClient</code>. Every provider repeats this pattern, so tool calling, middleware and tracing behave the same across vendors. The abstract contract is <code>BaseChatClient</code> plus capability protocols such as <code>SupportsMCPTool</code>, <code>SupportsCodeInterpreterTool</code> and <code>SupportsWebSearchTool</code>. Code can check what a provider supports instead of assuming it.</p>
+
+ <h3>Layer 2: agents</h3>
+ <p>Anything that satisfies the structural <code>SupportsAgentRun</code> protocol is an agent: an <code>id</code>, <code>name</code>, <code>description</code>, a <code>run(messages, stream=, session=)</code> method and session factories. <code>BaseAgent</code> is the minimal base class. <code>RawAgent</code> wraps a chat client. <code>Agent</code> adds the agent-middleware and telemetry layers. The .NET equivalent is the <code>AIAgent</code> base class. Conversation state lives in an <code>AgentSession</code>. Context comes from pluggable <code>ContextProvider</code>s and <code>HistoryProvider</code>s (in-memory, file, Redis, Cosmos, Mem0 and others). Context compaction strategies keep long runs under the window. Because the protocol is structural, a deterministic class that never calls a model is a first-class agent. The official custom-agent sample is an echo agent.</p>
+
+ <h3>Layer 3: workflows</h3>
+ <p>A <code>WorkflowBuilder</code> connects <code>Executor</code>s with edge groups: direct, fan-out, fan-in, switch-case and multi-selection. An executor is a class whose <code>@handler</code> methods declare the message type they accept. The builder checks those types and routes by them. Agents join a graph through <code>AgentExecutor</code>, and a whole workflow can be exposed as an agent with <code>.as_agent()</code>. Nested workflows run as sub-workflow executors. Python also has an experimental functional API (<code>@workflow</code> and <code>@step</code>) that uses native control flow and caches results per step.</p>
+
+ <h3>How one workflow run flows</h3>
+ <p>The internal <code>RunnerImpl</code> describes itself as running &quot;a workflow in Pregel supersteps&quot;. Each superstep drains all pending messages and delivers them through edge runners concurrently. Order is preserved per edge, and handlers can emit new messages, events, state writes or <code>request_info</code> calls. When the step completes, pending state is committed; when it fails, pending state is discarded. A checkpoint is then written if storage is configured. The loop ends when no messages remain, or it raises <code>WorkflowConvergenceException</code> at <code>max_iterations</code>. Since Python 1.13, an entry checkpoint is also written before the first superstep and when HITL responses arrive, so a whole run can be replayed from storage.</p>
+
+ <figure style="max-width:860px;margin:24px 0">
+  <svg viewBox="0 0 640 300" role="img" aria-label="Workflow run lifecycle: entry checkpoint, then repeated supersteps of deliver, handle, commit and checkpoint, ending in completion or a pause for human input that a new process resumes from a checkpoint.">
+   <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+    <rect x="10" y="20" width="110" height="50" rx="6"/>
+    <rect x="140" y="20" width="110" height="50" rx="6" stroke="var(--acc)" stroke-width="1.8"/>
+    <rect x="270" y="10" width="360" height="130" rx="8"/>
+    <rect x="285" y="40" width="100" height="40" rx="5"/>
+    <rect x="400" y="40" width="100" height="40" rx="5"/>
+    <rect x="515" y="40" width="100" height="40" rx="5" stroke="var(--acc)" stroke-width="1.8"/>
+    <rect x="285" y="180" width="150" height="50" rx="6"/>
+    <rect x="460" y="180" width="170" height="50" rx="6"/>
+    <rect x="140" y="250" width="490" height="44" rx="6" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M120 45 H134"/><path d="M250 45 H264"/>
+    <path d="M385 60 H394"/><path d="M500 60 H509"/>
+    <path d="M565 80 V110 H335 V86" stroke-dasharray="3 3"/>
+    <path d="M360 140 V174"/><path d="M545 140 V174"/>
+    <path d="M545 230 V244"/>
+   </g>
+   <path d="M195 250 V76" fill="none" stroke="var(--acc)" stroke-width="1.8" stroke-dasharray="5 4"/>
+   <g fill="currentColor">
+    <path d="M134 41 l6 4 -6 4z"/><path d="M264 41 l6 4 -6 4z"/>
+    <path d="M394 56 l6 4 -6 4z"/><path d="M509 56 l6 4 -6 4z"/>
+    <path d="M331 86 l4 -6 4 6z"/>
+    <path d="M356 174 l4 6 4 -6z"/><path d="M541 174 l4 6 4 -6z"/>
+    <path d="M541 244 l4 6 4 -6z"/>
+   </g>
+   <path d="M191 76 l4 -6 4 6z" fill="var(--acc)"/>
+   <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+    <text x="20" y="42">run(message)</text><text x="20" y="58" font-size="11">or responses=</text>
+    <text x="150" y="42">entry</text><text x="150" y="58" font-size="11">checkpoint (1.13+)</text>
+    <text x="282" y="30" font-weight="600">superstep k (repeats while messages remain)</text>
+    <text x="295" y="58">deliver</text><text x="295" y="72" font-size="11">edge runners</text>
+    <text x="410" y="58">handle</text><text x="410" y="72" font-size="11">commit state</text>
+    <text x="525" y="58">checkpoint</text><text x="525" y="72" font-size="11">k saved</text>
+    <text x="400" y="126" font-size="11">new messages: next superstep</text>
+    <text x="354" y="160" font-size="11" text-anchor="end">no messages</text>
+    <text x="539" y="160" font-size="11" text-anchor="end">request_info pending</text>
+    <text x="295" y="202">completed</text><text x="295" y="218" font-size="11">output events</text>
+    <text x="470" y="202">idle, pending requests</text><text x="470" y="218" font-size="11">process may exit</text>
+    <text x="210" y="268">later, any process: run(checkpoint_id=…)</text>
+    <text x="210" y="285" font-size="11">re-emits the request; then run(responses=…) continues</text>
+    <g font-size="11" fill="var(--acc)"><text x="10" y="120">restore onto a</text><text x="10" y="135">rebuilt workflow</text><text x="10" y="150">with the same</text><text x="10" y="165">graph hash</text></g>
+   </g>
+  </svg>
+  <figcaption>A run is a sequence of checkpointed supersteps. A pending human request is part of the checkpoint, so the process can exit and a new process can resume the run.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>Workflow state.</b> Shared state, executor snapshots (<code>on_checkpoint_save</code> and <code>on_checkpoint_restore</code>), undelivered messages, partly filled fan-in buffers and pending request events. All of this goes into a <code>WorkflowCheckpoint</code>, keyed by <code>workflow_name</code> and <code>graph_signature_hash</code> and chained by <code>previous_checkpoint_id</code>.</li>
+  <li><b>Checkpoint storage.</b> Implementations of the <code>CheckpointStorage</code> protocol: <code>InMemoryCheckpointStorage</code>, <code>FileCheckpointStorage</code> with atomic writes, and Cosmos DB (beta). Values are encoded as JSON, with base64 pickle for non-JSON types. A restricted unpickler limits which types can load.</li>
+  <li><b>Agent state.</b> <code>AgentSession</code> plus history and context providers. A service can also hold the thread (a service session ID for Foundry or the OpenAI Responses API).</li>
+  <li><b>Long-running hosting.</b> Durable Task and Azure Functions integrations moved to a separate repo, <code>agent-framework-durable-extension</code> (ADR-0039, July 2026). Foundry Hosted Agents is the managed deployment target.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: Microsoft chose determinism, typed messages and package-level maturity labels</h2>
+ <div class="dec"><h3>Pregel-style supersteps (bulk synchronous parallel) for workflows</h3><p>Executors run in synchronized rounds. State commits and checkpoints happen only at round boundaries.</p><p class="why">Why: a superstep boundary is a consistent cut. No executor is mid-flight, so a checkpoint never captures half-done work, and parallel branches are deterministic per round. Cost: a fast branch waits for the slowest branch in its round. The checkpoint is also coarse: if a step fails, the whole superstep runs again, including any LLM calls in it.</p></div>
+ <div class="dec"><h3>Typed message routing instead of a shared state dictionary</h3><p>Handlers declare an input type, and edges deliver messages to the executors that accept that type. Shared state exists but is secondary.</p><p class="why">Why: the builder can reject a wiring mistake before the run starts, and executors stay isolated, like actors. Cost: more ceremony than LangGraph&#39;s reducer-over-dict model. Payload types must also be picklable, and custom ones are registered with <code>register_checkpoint_type</code> so they can be restored from a checkpoint.</p></div>
+ <div class="dec"><h3>Restore by definition (graph hash), not by instance</h3><p>A checkpoint stores <code>workflow_name</code> and a hash of the topology, not an instance ID. Any rebuilt workflow with the same graph can resume it.</p><p class="why">Why: resume works in a fresh process or on another machine, which makes HITL across restarts possible. Cost: changing the graph (adding an executor, renaming an ID) breaks restore for runs already in flight. There is no migration path for them. Python 1.13 also changed checkpoint ordering in a minor-breaking way.</p></div>
+ <div class="dec"><h3>A structural agent protocol, with LLM features layered on top</h3><p><code>SupportsAgentRun</code> is a Protocol, and the LLM-specific behavior (tool loop, middleware, telemetry) lives in separate mixin layers.</p><p class="why">Why: non-LLM, remote (A2A, Copilot Studio) and harness agents (GitHub Copilot SDK, Claude Agent SDK) all plug into the same orchestrations. Cost: the protocol is still messages in, messages out, so a classifier must squeeze its output into chat messages. The typed I/O is in executors, not agents.</p></div>
+ <div class="dec"><h3>Split providers into packages and label maturity per package</h3><p>ADR-0008 keeps non-GA dependencies out of the default install. ADR-0021 (March 2026) moved OpenAI out of core and renamed clients around the Responses API.</p><p class="why">Why: core stays light, and each connector can ship on its own schedule. Cost: &quot;1.0 GA&quot; covers far less than it seems to. Most connectors, A2A, Cosmos checkpoints and all self-hosting packages are beta or alpha. Renames such as <code>OpenAIResponsesClient</code> → <code>OpenAIChatClient</code> also cause churn.</p></div>
+ <div class="dec"><h3>Pickle-based checkpoint encoding behind an allow-list</h3><p>Checkpoints are JSON, but any value JSON can&#39;t represent is pickled and base64-encoded. A <code>RestrictedUnpickler</code> limits which classes can be loaded.</p><p class="why">Why: arbitrary Python objects round-trip exactly. Cost: the source code says the allow-list &quot;is not a security boundary&quot;. Checkpoint storage must be fully trusted, and the format is Python-only, so .NET cannot read a Python checkpoint.</p></div>
+ <div class="dec"><h3>Bundle named multi-agent orchestrations from AutoGen research</h3><p>Sequential, Concurrent, Handoff, GroupChat and Magentic(-One) are built on the workflow engine and ship in <code>agent-framework-orchestrations</code> (released).</p><p class="why">Why: they cover the common patterns, and each one inherits checkpointing, streaming and HITL from the engine. Cost: LLM-driven managers (GroupChat, Magentic) are less predictable than explicit edges and cost more tokens.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong orchestration and durability, LLM-only model contracts</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Connectors exist for OpenAI, Foundry, Anthropic, Claude Agent SDK, Gemini, Bedrock, Mistral, Ollama, Foundry Local, Cohere and NVIDIA. As of Dec 2026, only OpenAI, Foundry and GitHub Copilot are <code>released</code>. You can write a custom chat client by subclassing <code>BaseChatClient</code>. Quickstarts default to Azure.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Executors are arbitrary typed Python or C#, so a classifier, rules engine or policy fits as a node. Custom <code>BaseAgent</code>s need no model. The docs say: &quot;If you can write a function to handle the task, do that instead of using an AI agent.&quot; There is no model abstraction for these: no scores, distributions or model versions. The RL lab package (Agent-lightning) trains LLM agents; it does not run RL policies.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Checkpoints are written at every superstep and at run entry, with lineage links, and can be resumed from any point in the chain (the README calls this time travel). Storage is pluggable. Gaps: re-execution is at superstep granularity, there is no exactly-once journal for model or tool calls, and the encoding is pickle. Durable Task (Azure) is a separate extension.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>ctx.request_info(...)</code> with typed <code>@response_handler</code>s. Pending requests are saved in the checkpoint and re-emitted on restore. Tool approval works through middleware, and handoff orchestration supports approve-and-resume. The harness adds &quot;don&#39;t ask again&quot; approvals.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Five built-in orchestrations, arbitrary graphs and sub-workflows. Workflows can be exposed as agents. Agents can wrap A2A remotes (beta), Copilot Studio, the GitHub Copilot SDK and the Claude Agent SDK.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Function tools, hosted tools behind capability protocols, and an MCP client in core. Trace context propagates into MCP <code>_meta</code>. Skills and CodeAct (Hyperlight and Monty, both beta) are available. Exposing an agent as an MCP server is alpha. Experimental FIDES labels for prompt-injection defense.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Context and history providers with in-memory, file, Redis, Cosmos, Mem0 and Foundry backends. Vector store abstractions. Configurable compaction (summarization, token-based) in core.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OpenTelemetry GenAI semantic conventions on chat, agent and workflow layers, set up with <code>configure_otel_providers()</code>. Exporters are not installed by default. DevUI (beta) is a local browser debugger.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p><code>LocalEvaluator</code>, <code>evaluate_agent</code> and <code>evaluate_workflow</code> are experimental. Foundry Evals is the managed route. Lab packages cover GAIA and tau2 benchmarks.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>run(stream=True)</code> returns a <code>ResponseStream</code> for agents. Workflows stream typed events (superstep, executor, output and request_info). AG-UI is released.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>CodeAct runs in Hyperlight micro-VMs or the Monty interpreter, both beta. The harness&#39;s shell and file tools are opt-in and print a warning. The core has no general isolation model.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: executors with typed handlers, a builder, and resume by checkpoint ID</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td><code>BaseChatClient</code> / <code>Raw*Client</code></td><td>Provider adapter. Layers add the tool loop, middleware and telemetry.</td></tr>
+   <tr><td><code>SupportsAgentRun</code> / <code>BaseAgent</code> / <code>Agent</code></td><td>The agent contract and its default LLM-backed implementation.</td></tr>
+   <tr><td><code>AgentSession</code>, <code>ContextProvider</code>, <code>HistoryProvider</code></td><td>Conversation state and injected context.</td></tr>
+   <tr><td><code>Executor</code> + <code>@handler</code> / <code>@response_handler</code></td><td>A typed workflow node. Response handlers receive HITL replies.</td></tr>
+   <tr><td><code>WorkflowBuilder</code> → <code>Workflow</code></td><td>Edge groups (<code>add_edge</code>, <code>add_fan_out_edges</code>, <code>add_switch_case_edge_group</code>, <code>add_fan_in_edges</code>), then <code>build()</code>.</td></tr>
+   <tr><td><code>WorkflowContext</code></td><td><code>send_message</code>, <code>yield_output</code>, <code>set_state</code>, <code>request_info</code>.</td></tr>
+   <tr><td><code>CheckpointStorage</code></td><td><code>save</code>, <code>load</code>, <code>list_checkpoints</code>, <code>get_latest</code>, <code>delete</code>.</td></tr>
+  </tbody>
+ </table></div>
+ <p>The sample below is condensed from the repo&#39;s <code>checkpoint_with_human_in_the_loop.py</code>. A reviewer gateway pauses for a human. The run can stop and resume later from a file checkpoint.</p>
+<pre><code>from dataclasses import dataclass
+from agent_framework import (Agent, AgentExecutor, AgentExecutorRequest, AgentExecutorResponse,
+    Executor, FileCheckpointStorage, WorkflowBuilder, WorkflowContext, handler,
+    register_checkpoint_type, response_handler)
+from agent_framework.foundry import FoundryChatClient
+
+@dataclass
+class HumanApprovalRequest:
+    draft: str = ""
+
+register_checkpoint_type(HumanApprovalRequest)   # allow it through the restricted unpickler
+
+class ReviewGateway(Executor):
+    @handler
+    async def on_draft(self, r: AgentExecutorResponse, ctx: WorkflowContext) -&gt; None:
+        await ctx.request_info(request_data=HumanApprovalRequest(draft=r.agent_response.text),
+                               response_type=str)
+
+    @response_handler
+    async def on_reply(self, req: HumanApprovalRequest, reply: str,
+                       ctx: WorkflowContext[AgentExecutorRequest | str, str]) -&gt; None:
+        if reply.strip().lower() == "approve":
+            await ctx.yield_output(req.draft)          # terminal output
+        else:
+            await ctx.send_message(AgentExecutorRequest(...), target_id="writer")
+
+writer = AgentExecutor(Agent(client=FoundryChatClient(...), name="writer",
+                             instructions="Write concise release notes."))
+gate = ReviewGateway(id="review_gateway")
+prepare = BriefPreparer(id="prepare_brief")    # an Executor that turns the brief into a prompt
+storage = FileCheckpointStorage(storage_path="./checkpoints")
+
+workflow = (WorkflowBuilder(start_executor=prepare, checkpoint_storage=storage,
+                            output_from=[gate], max_iterations=6)
+            .add_edge(prepare, writer).add_edge(writer, gate).add_edge(gate, writer)
+            .build())
+
+async for ev in workflow.run(message=brief, stream=True):      # first run
+    if ev.type == "request_info": pending[ev.request_id] = ev.data
+# ...process exits; later, in a new process with a rebuilt workflow:
+async for ev in workflow.run(checkpoint_id=cp_id, stream=True): ...   # re-emits request
+async for ev in workflow.run(responses={req_id: "approve"}, stream=True): ...</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Superstep checkpoints give consistent cuts. Commit-or-discard state per step means a failed step never leaves partial state behind.</li>
+  <li>HITL survives restarts: pending requests are in the checkpoint and re-emitted on restore.</li>
+  <li>Typed executor handlers let the builder catch wiring errors before a run starts.</li>
+  <li><code>CheckpointStorage</code> is a small six-method protocol. Adding a Postgres or S3 backend is simple.</li>
+  <li>Agents and workflows are interchangeable through <code>.as_agent()</code> and <code>AgentExecutor</code>, so composition is recursive.</li>
+  <li>Unusually transparent governance: dozens of ADRs, a per-package maturity table and feature-stage decorators.</li>
+  <li>The richest set of named multi-agent orchestrations, all checkpointable.</li>
+  <li>Python and .NET at parity, with Go in progress, for teams that span those stacks.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>GA covers only part of the framework. Most non-Microsoft connectors, A2A, Cosmos checkpoints and self-hosting are beta or alpha as of Dec 2026.</li>
+  <li>Pickle-based checkpoints are tied to Python and require trusted storage.</li>
+  <li>Changing the topology invalidates in-flight checkpoints, and there is no versioning or migration story.</li>
+  <li>Re-execution is per superstep. LLM and tool calls in a failed round run again, with no idempotency journal.</li>
+  <li>Defaults, samples and managed services lean toward Azure and Foundry. Durable hosting is Azure Functions or Durable Task.</li>
+  <li>Fast churn: 29 minor releases in about 8 months after GA, class renames (ADR-0021) and frequent package splits.</li>
+  <li>Evals and the Python harness APIs are still experimental.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Approval workflows in enterprises</h3><p>Draft, review, revise loops where a human may answer hours later in another process.</p></div>
+  <div><h3>Migrating from Semantic Kernel or AutoGen</h3><p>The official successor, with migration guides and samples for both.</p></div>
+  <div><h3>Mixed .NET and Python teams</h3><p>The same concepts in both SDKs, with Foundry hosting for deployment.</p></div>
+  <div><h3>Deterministic pipelines with agent steps</h3><p>Typed executors do the work, and agents handle only the language-heavy steps.</p></div>
+  <div><h3>Wrapping coding-agent harnesses</h3><p>The GitHub Copilot SDK and Claude Agent SDK run as agents inside orchestrations.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Azure or OpenAI shops that want checkpointed graphs and HITL with Microsoft support. &nbsp; <span class="nofit">Poor fit:</span> teams that need GA-quality non-OpenAI providers, checkpoints readable from other languages, or first-class non-LLM model types.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The superstep commit-or-discard model and a small <code>CheckpointStorage</code> protocol (save, load, list, latest, delete). This directly fixes mononest&#39;s in-memory state.</li>
+  <li><span class="tag">Adopt</span> Pending HITL requests stored inside the checkpoint and re-emitted on restore. This is the missing piece behind mononest&#39;s approvals that could not resume.</li>
+  <li><span class="tag">Adopt</span> A structural (Protocol-based) agent contract with LLM behavior in separate layers, so non-LLM nodes are first-class by construction.</li>
+  <li><span class="tag">Adopt</span> A per-adapter maturity table and feature-stage decorators. They make &quot;model-agnostic&quot; claims honest.</li>
+  <li><span class="tag">Avoid</span> Pickle checkpoints. Use a versioned, language-neutral encoding (JSON with a schema version) and a codec registry for model payloads.</li>
+  <li><span class="tag">Avoid</span> Tying restore to an exact graph hash with no migration path. Version graph definitions and allow compatible upgrades of in-flight runs.</li>
+  <li><span class="tag">Avoid</span> A messages-only agent I/O contract. MAF&#39;s typed data lives in executors, but its agents still speak chat. vian&#39;s model interface should be typed per model kind.</li>
+  <li><span class="tag">Consider</span> Graph-hash validation on restore, and lineage links between checkpoints (<code>previous_checkpoint_id</code>) for replay and fork.</li>
+  <li><span class="tag">Consider</span> An adapter that runs a MAF agent or workflow as a vian node, which brings in its orchestrations without vian depending on Azure.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/microsoft/agent-framework">microsoft/agent-framework on GitHub</a>: README, source and samples (main branch, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/blob/main/python/PACKAGE_STATUS.md">python/PACKAGE_STATUS.md</a> (Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/blob/main/python/packages/core/agent_framework/_workflows/_runner.py">_workflows/_runner.py</a>, <a href="https://github.com/microsoft/agent-framework/blob/main/python/packages/core/agent_framework/_workflows/_checkpoint.py">_checkpoint.py</a>, <a href="https://github.com/microsoft/agent-framework/blob/main/python/packages/core/agent_framework/_workflows/_checkpoint_encoding.py">_checkpoint_encoding.py</a>, <a href="https://github.com/microsoft/agent-framework/blob/main/python/packages/core/agent_framework/_agents.py">_agents.py</a> (Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/blob/main/python/samples/03-workflows/checkpoint/checkpoint_with_human_in_the_loop.py">checkpoint_with_human_in_the_loop.py sample</a> (Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/blob/main/python/samples/02-agents/providers/custom/custom_agent.py">custom_agent.py sample (EchoAgent)</a> (Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/tree/main/docs/decisions">Architecture decision records</a>, including ADR-0008 (Sep 2025), ADR-0021 (Mar 2026), ADR-0039 (Jul 2026) and ADR-0062 (Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/agent-framework/releases">GitHub releases</a>: python-1.0.0 (2 Apr 2026) to python-1.29.0 (18 Dec 2026)</li>
+  <li><a href="https://devblogs.microsoft.com/agent-framework/microsoft-agent-framework-version-1-0/">Microsoft Agent Framework Version 1.0</a>, Agent Framework devblog (3 Apr 2026)</li>
+  <li><a href="https://infoq.com/news/2026/08/agent-framework-harness-ga">InfoQ: Agent Framework harness GA</a> (Aug 2026). It reports the harness as GA, but the Python repo still marks <code>HARNESS</code> APIs experimental in Dec 2026.</li>
+  <li><a href="https://learn.microsoft.com/en-us/agent-framework/concepts/workflows/">MS Learn: Workflow concepts</a> (updated 28 Oct 2026)</li>
+  <li><a href="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints">MS Learn: Checkpoints and resuming</a> (updated 18 Dec 2026)</li>
+  <li><a href="https://learn.microsoft.com/en-us/agent-framework/overview/">MS Learn: Agent Framework overview</a> (read Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/agent-framework-core">pypistats: agent-framework-core</a> and <a href="https://pypistats.org/packages/agent-framework">agent-framework</a> (30 days to 21 Dec 2026)</li>
+  <li><a href="https://github.com/microsoft/autogen">microsoft/autogen</a> (archived; last release v0.7.5, 30 Sep 2025)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

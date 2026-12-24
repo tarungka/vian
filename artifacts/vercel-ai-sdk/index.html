@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vercel AI SDK dissected</title>
+<meta name="claude:search" content="An architecture teardown of the Vercel AI SDK v7, the TypeScript toolkit that puts model providers behind versioned specs and adds ToolLoopAgent, WorkflowAgent and HarnessAgent. It explains the experimental DecisionModelV4 spec and experimental_decide in depth, plus durable workflows and signed tool approvals. Includes architectural decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Vercel AI SDK</h1>
+   <p class="lede">An Apache-2.0 TypeScript toolkit from Vercel. Versioned model specs (<code>LanguageModelV4</code>, the experimental <code>DecisionModelV4</code> and others) sit under one set of functions, and three agent runtimes sit on top: <code>ToolLoopAgent</code>, the durable <code>WorkflowAgent</code> and the experimental <code>HarnessAgent</code>.</p>
+   <p class="verdict">The core product is the provider spec, not the agent loop. The loop is a thin, stateless library function. Durability comes only when you move the loop onto Workflow DevKit. Decision models get their own spec, which makes this the most concrete provider-neutral classifier interface available in December 2026.</p>
+   <div class="facts">
+    <div><b>28,665</b><span>GitHub stars, vercel/ai (21 Dec 2026)</span></div>
+    <div><b>205.1M</b><span>npm downloads of <code>ai</code>, 20 Nov to 19 Dec 2026</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>TypeScript</b><span>Node, edge, browser runtimes</span></div>
+    <div><b>Vercel</b><span>Maker</span></div>
+    <div><b>ai@7.1.16</b><span>20 Dec 2026; v7 GA 25 Jun 2026; v5 still patched</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 680 440" role="img" aria-label="Layered architecture of the AI SDK: an app calls ToolLoopAgent, WorkflowAgent or HarnessAgent. The first two call AI functions that talk only to versioned specs such as LanguageModelV4 and DecisionModelV4, which provider packages implement. WorkflowAgent journals steps to a Workflow World. HarnessAgent drives harness adapters inside a SandboxSession." font-family="Geist, system-ui, sans-serif" font-size="12" fill="none" stroke="currentColor">
+    <defs>
+     <marker id="va" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker>
+     <marker id="vaa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00" stroke="none"/></marker>
+    </defs>
+    <rect x="20" y="16" width="640" height="36" rx="6"/>
+    <text x="340" y="39" text-anchor="middle" fill="currentColor" stroke="none">Your app: route handler, useChat, @ai-sdk/tui</text>
+
+    <rect x="20" y="84" width="120" height="44" rx="6"/>
+    <text x="80" y="103" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">ToolLoopAgent</text>
+    <text x="80" y="119" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">in-memory loop</text>
+    <rect x="156" y="84" width="130" height="44" rx="6"/>
+    <text x="221" y="103" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">WorkflowAgent</text>
+    <text x="221" y="119" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">durable steps</text>
+    <rect x="336" y="84" width="104" height="44" rx="6" stroke-dasharray="4 3"/>
+    <text x="388" y="103" text-anchor="middle" fill="currentColor" stroke="none">Workflow World</text>
+    <text x="388" y="119" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">local · Vercel · PG</text>
+    <line x1="286" y1="106" x2="334" y2="106" marker-end="url(#va)"/>
+    <text x="310" y="99" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">step log</text>
+
+    <rect x="520" y="84" width="140" height="44" rx="6"/>
+    <text x="590" y="103" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">HarnessAgent</text>
+    <text x="590" y="119" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">experimental</text>
+
+    <line x1="80" y1="52" x2="80" y2="82" marker-end="url(#va)"/>
+    <line x1="221" y1="52" x2="221" y2="82" marker-end="url(#va)"/>
+    <line x1="590" y1="52" x2="590" y2="82" marker-end="url(#va)"/>
+    <text x="88" y="71" fill="currentColor" stroke="none" font-size="11">generate / stream</text>
+
+    <rect x="20" y="164" width="200" height="40" rx="6"/>
+    <text x="120" y="189" text-anchor="middle" fill="currentColor" stroke="none">generateText · streamText</text>
+    <rect x="236" y="164" width="204" height="40" rx="6"/>
+    <text x="338" y="189" text-anchor="middle" fill="currentColor" stroke="none">experimental_decide</text>
+    <line x1="80" y1="128" x2="80" y2="162" marker-end="url(#va)"/>
+    <text x="88" y="150" fill="currentColor" stroke="none" font-size="11">wraps</text>
+    <polyline points="221,128 221,146 228,146 228,229 212,229 212,234" marker-end="url(#va)"/>
+    <text x="234" y="150" fill="currentColor" stroke="none" font-size="11">model call per step</text>
+
+    <line x1="20" y1="224" x2="440" y2="224" stroke="#ff4f00" stroke-dasharray="6 4"/>
+    <text x="240" y="219" fill="#ff4f00" stroke="none" font-size="11">spec boundary: doGenerate · doStream · doDecide</text>
+
+    <rect x="20" y="236" width="200" height="40" rx="6" stroke="#ff4f00"/>
+    <text x="120" y="254" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">LanguageModelV4</text>
+    <text x="120" y="269" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">+ Embedding · Image · Speech · Video …</text>
+    <rect x="236" y="236" width="204" height="40" rx="6" stroke="#ff4f00"/>
+    <text x="338" y="254" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">DecisionModelV4</text>
+    <text x="338" y="269" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">experimental</text>
+    <line x1="120" y1="204" x2="120" y2="234" stroke="#ff4f00" marker-end="url(#vaa)"/>
+    <line x1="338" y1="204" x2="338" y2="234" stroke="#ff4f00" marker-end="url(#vaa)"/>
+
+    <rect x="20" y="318" width="420" height="44" rx="6"/>
+    <text x="230" y="337" text-anchor="middle" fill="currentColor" stroke="none">Provider packages implement the specs</text>
+    <text x="230" y="353" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">@ai-sdk/openai · anthropic · google · typesafe-ai · gateway · …</text>
+    <line x1="120" y1="316" x2="120" y2="278" marker-end="url(#va)"/>
+    <text x="128" y="302" fill="currentColor" stroke="none" font-size="11">implements</text>
+    <line x1="338" y1="316" x2="338" y2="278" marker-end="url(#va)"/>
+    <text x="346" y="302" fill="currentColor" stroke="none" font-size="11">implements</text>
+
+    <rect x="20" y="392" width="420" height="32" rx="6" stroke-dasharray="4 3"/>
+    <text x="230" y="412" text-anchor="middle" fill="currentColor" stroke="none">Model HTTP APIs (or AI Gateway)</text>
+    <line x1="230" y1="362" x2="230" y2="390" marker-end="url(#va)"/>
+    <text x="238" y="380" fill="currentColor" stroke="none" font-size="11">HTTP, retries</text>
+
+    <rect x="520" y="164" width="140" height="40" rx="6"/>
+    <text x="590" y="182" text-anchor="middle" fill="currentColor" stroke="none">HarnessV2 adapter</text>
+    <text x="590" y="197" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">Claude Code · Codex · Pi</text>
+    <line x1="590" y1="128" x2="590" y2="162" marker-end="url(#va)"/>
+    <text x="598" y="150" fill="currentColor" stroke="none" font-size="11">drive()</text>
+    <rect x="520" y="236" width="140" height="40" rx="6"/>
+    <text x="590" y="261" text-anchor="middle" fill="currentColor" stroke="none">SandboxSession</text>
+    <line x1="590" y1="204" x2="590" y2="234" marker-end="url(#va)"/>
+    <text x="598" y="223" fill="currentColor" stroke="none" font-size="11">files, shell</text>
+    <rect x="520" y="318" width="140" height="44" rx="6" stroke-dasharray="4 3"/>
+    <text x="590" y="337" text-anchor="middle" fill="currentColor" stroke="none">Sandbox provider</text>
+    <text x="590" y="353" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">e.g. Vercel Sandbox</text>
+    <line x1="590" y1="276" x2="590" y2="316" marker-end="url(#va)"/>
+   </svg>
+   <figcaption>Every model kind sits behind a versioned spec. Agents and functions above the orange line never see a vendor API. Durability (the step log) and harness sandboxes are separate add-ons.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a stack of versioned specs, with stateless functions and optional durable runtimes on top</h2>
+ <p>The SDK is a monorepo of npm packages that run inside your process. There is no server, daemon or database of its own. The repository ships architecture notes (<code>architecture/*.md</code>) that describe the layers. The summary below follows them and the source.</p>
+
+ <h3>Layers</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>Package</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td>Model specs</td><td><code>@ai-sdk/provider</code> (4.0.x)</td><td>Type-only contracts: <code>LanguageModelV4</code> (<code>doGenerate</code>, <code>doStream</code>), embedding, image, speech, transcription, reranking and video V4, plus <code>files()</code> and <code>skills()</code> for provider uploads. The V2 and V3 specs still ship next to V4, so older provider packages keep working.</td></tr>
+   <tr><td>Experimental specs</td><td>same package</td><td><code>Experimental_DecisionModelV4</code> (<code>doDecide</code>). It is deliberately not a method on <code>ProviderV4</code>. Core reaches it through a structural <code>decisionModel?()</code> extension, commented in source as "not part of the stable provider contract".</td></tr>
+   <tr><td>Providers</td><td><code>@ai-sdk/openai</code>, <code>anthropic</code>, <code>google</code>, <code>typesafe-ai</code>, <code>gateway</code>, community packages</td><td>Implement the specs over HTTP. Model classes also implement <code>WORKFLOW_SERIALIZE</code> / <code>WORKFLOW_DESERIALIZE</code>, so a model can cross a durable step boundary as data.</td></tr>
+   <tr><td>AI functions</td><td><code>ai</code></td><td><code>generateText</code>, <code>streamText</code>, <code>experimental_decide</code>, <code>embed</code>, <code>rerank</code>, <code>generateImage</code> and others. These validate inputs, run retries and telemetry, and call exactly one spec method.</td></tr>
+   <tr><td>Agents</td><td><code>ai</code>, <code>@ai-sdk/workflow</code>, <code>@ai-sdk/harness</code></td><td><code>ToolLoopAgent</code> (in memory), <code>WorkflowAgent</code> (each model and tool call is a durable step) and <code>HarnessAgent</code> (drives Claude Code, Codex or Pi through adapters).</td></tr>
+   <tr><td>UI and transport</td><td><code>@ai-sdk/react</code>, <code>@ai-sdk/tui</code></td><td>UI message streams, <code>useChat</code>, a terminal UI, and <code>WorkflowChatTransport</code> for reconnecting to durable runs.</td></tr>
+   <tr><td>Cross-cutting</td><td><code>@ai-sdk/otel</code>, <code>@ai-sdk/mcp</code></td><td>OpenTelemetry with GenAI semantic conventions and an <code>ai:telemetry</code> diagnostics channel. MCP client (<code>createMCPClient</code>) and experimental MCP Apps.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one streamText run flows</h3>
+ <p>The repository's loop-control note describes the loop as a <code>do … while</code>. Each step runs <code>prepareStep</code> (which can swap model, tools or messages), converts messages to the V4 prompt format, calls <code>doStream</code>, and runs a tool transform over the stream. That transform executes tools, injects results and raises approval requests. The loop stops when a stop condition matches, when the finish reason is not <code>tool-calls</code>, when a tool has no <code>execute</code>, when a tool needs approval, or when there are deferred calls. Each step's stream is appended to one "stitchable" stream. That stream is then tee'd on demand into <code>textStream</code>, <code>fullStream</code>, partial-output and UI-message streams.</p>
+ <p>State lives in the message array you pass in and get back. <code>ToolLoopAgent</code> keeps nothing between calls. Persistence, memory and compaction are your job. The official compaction recipe rewrites <code>messages</code> inside <code>prepareStep</code>.</p>
+
+ <h3>WorkflowAgent: the same loop, journaled step by step</h3>
+ <figure>
+  <svg viewBox="0 0 680 250" role="img" aria-label="WorkflowAgent run lifecycle: a 'use workflow' function starts; each model call is a durable step; each tool call marked 'use step' is its own step with retries; an approval request suspends the run in the World; a signed approval response resumes it; on a crash the runtime replays the log and reuses completed step results." font-family="Geist, system-ui, sans-serif" font-size="12" fill="none" stroke="currentColor">
+   <defs>
+    <marker id="vb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker>
+    <marker id="vbb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00" stroke="none"/></marker>
+   </defs>
+   <rect x="20" y="30" width="130" height="44" rx="6"/>
+   <text x="85" y="49" text-anchor="middle" fill="currentColor" stroke="none">'use workflow'</text>
+   <text x="85" y="65" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">agent.stream()</text>
+   <rect x="190" y="30" width="140" height="44" rx="6" stroke="#ff4f00"/>
+   <text x="260" y="49" text-anchor="middle" fill="currentColor" stroke="none">model step</text>
+   <text x="260" y="65" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">doStream, SDK retries</text>
+   <rect x="370" y="30" width="140" height="44" rx="6" stroke="#ff4f00"/>
+   <text x="440" y="49" text-anchor="middle" fill="currentColor" stroke="none">tool steps</text>
+   <text x="440" y="65" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">'use step', 3 attempts</text>
+   <rect x="550" y="30" width="110" height="44" rx="6"/>
+   <text x="605" y="57" text-anchor="middle" fill="currentColor" stroke="none">finish</text>
+   <line x1="150" y1="52" x2="188" y2="52" stroke="#ff4f00" marker-end="url(#vbb)"/>
+   <line x1="330" y1="52" x2="368" y2="52" stroke="#ff4f00" marker-end="url(#vbb)"/>
+   <line x1="510" y1="52" x2="548" y2="52" marker-end="url(#vb)"/>
+   <text x="529" y="44" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">stop</text>
+   <path d="M440 30 C440 6 260 6 260 28" stroke="#ff4f00" marker-end="url(#vbb)"/>
+   <text x="350" y="14" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">tool results, next step</text>
+
+   <rect x="370" y="130" width="140" height="44" rx="6" stroke-dasharray="4 3"/>
+   <text x="440" y="149" text-anchor="middle" fill="currentColor" stroke="none">suspended</text>
+   <text x="440" y="165" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">approval-&lt;toolCallId&gt;</text>
+   <line x1="440" y1="74" x2="440" y2="128" marker-end="url(#vb)"/>
+   <text x="448" y="104" fill="currentColor" stroke="none" font-size="11">needs approval</text>
+   <rect x="190" y="130" width="140" height="44" rx="6"/>
+   <text x="260" y="149" text-anchor="middle" fill="currentColor" stroke="none">approval response</text>
+   <text x="260" y="165" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">HMAC verified</text>
+   <line x1="368" y1="152" x2="332" y2="152" marker-end="url(#vb)"/>
+   <text x="350" y="188" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">hours later</text>
+   <line x1="260" y1="130" x2="260" y2="76" marker-end="url(#vb)"/>
+   <text x="252" y="104" text-anchor="end" fill="currentColor" stroke="none" font-size="11">resume</text>
+
+   <rect x="20" y="130" width="130" height="44" rx="6" stroke-dasharray="4 3"/>
+   <text x="85" y="149" text-anchor="middle" fill="currentColor" stroke="none">World event log</text>
+   <text x="85" y="165" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">step results</text>
+   <line x1="85" y1="128" x2="85" y2="76" marker-end="url(#vb)"/>
+   <text x="93" y="104" fill="currentColor" stroke="none" font-size="11">replay after crash</text>
+   <text x="20" y="230" fill="currentColor" stroke="none" font-size="11">Completed steps are reused on replay. An interrupted step can run again, so side effects must be idempotent.</text>
+  </svg>
+  <figcaption>WorkflowAgent turns each model call and each <code>'use step'</code> tool into a journaled step. An approval suspends the run in storage, so it survives restarts and deploys.</figcaption>
+ </figure>
+ <p><code>WorkflowAgent</code> lives in <code>@ai-sdk/workflow</code> (2.0.x) and depends on <code>workflow@5</code>. That package is Vercel's open-source Workflow SDK (Apache-2.0, 2,583 stars on 21 Dec 2026). Its compiler turns <code>'use workflow'</code> and <code>'use step'</code> functions into replayable code. Each completed step's result is stored, and after a restart the runtime replays the workflow and reuses those results. The backing store is a "World". The local World writes to <code>.workflow-data/</code>. The Vercel World adds managed queues and retries. A Postgres World is selected with <code>WORKFLOW_TARGET_WORLD=@workflow/world-postgres</code>, and community or custom Worlds are possible.</p>
+ <p>The model step does not add its own retry layer. SDK <code>maxRetries</code> applies, and the runtime re-runs a model step only when an attempt never reported its outcome. Tool steps retry 3 times by default. Because a model step can re-run, the stream carries <code>reset-step</code> events and per-attempt <code>attemptId</code>s, so clients can drop partial output from the dead attempt. <code>WorkflowChatTransport</code> reconnects <code>useChat</code> to a run through an <code>x-workflow-run-id</code> header and a <code>GET {api}/{runId}/stream</code> replay route.</p>
+ <p>The constraints follow from replay. Models, <code>runtimeContext</code> and <code>toolsContext</code> must be serializable. <code>wrapLanguageModel()</code> output is rejected unless it is built inside a <code>'use step'</code> factory. <code>toolMs</code> is unsupported. <code>stream()</code> has no default step limit, while <code>generate()</code> stops at 20 steps.</p>
+
+ <h3 id="decision-models">Decision models in depth: DecisionModelV4 and experimental_decide</h3>
+ <p>A decision model answers typed questions about one shared state and returns structured answers with probabilities. It does not generate text. TypeSafe AI's Jev created the category. OpenAI made its Decisions API (on <code>gpt-6-luna</code>) available to all customers on 22 Oct 2026, with response times of about 100 to 180 ms reported. The AI SDK added the spec on 16 Sep 2026 as an "evaluation model" (PR #20848). It renamed it to "decision" on 5 Oct 2026 (PR #21935). The old <code>EvaluationModelV4</code>, <code>doEvaluate</code> and <code>experimental_evaluate</code> names remain as deprecated aliases.</p>
+
+ <p><b>The contract.</b> This is the whole provider-facing interface, from <code>packages/provider/src/decision-model/v4</code>:</p>
+<pre><code>type DecisionModelV4 = {
+  readonly specificationVersion: 'v4';
+  readonly provider: string;
+  readonly modelId: string;
+  /** Used to reject unsupported calls before any I/O. */
+  readonly supportedQuestionTypes: readonly ('choice' | 'score' | 'box' | 'boolean')[];
+  /** Decide every answer against the same state. No partial results. */
+  doDecide(options: {
+    state: readonly (TextPart | FilePart | { type: 'json'; value: JSONValue })[];
+    questions: Readonly&lt;Record&lt;string, DecisionModelV4Question&gt;&gt;;
+    maxOutputTokens?: number;
+    reasoning?: LanguageModelV4CallOptions['reasoning'];
+    abortSignal?: AbortSignal;
+    headers?: SharedV4Headers;
+    providerOptions?: SharedV4ProviderOptions;
+  }): PromiseLike&lt;DecisionModelV4Result&gt;;
+};</code></pre>
+
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Question</th><th>Criteria</th><th>Answer</th><th>Rules enforced by core</th></tr></thead>
+  <tbody>
+   <tr><td><code>choice</code></td><td>Non-empty map of option key to description</td><td><code>choice</code>, optional <code>probabilities</code> over every option</td><td>If a distribution exists, it covers all options and the chosen option has the maximum probability</td></tr>
+   <tr><td><code>score</code></td><td>Ordered array of level descriptions</td><td>Fractional <code>score</code> in [0, levels - 1], optional per-level <code>probabilities</code></td><td>Score must equal the probability-weighted mean of the distribution</td></tr>
+   <tr><td><code>boolean</code></td><td>Optional <code>true</code> / <code>false</code> descriptions</td><td>Required <code>probability</code>, defined as P(true)</td><td>Not a confidence score. No cross-provider calibration is promised.</td></tr>
+   <tr><td><code>box</code></td><td>None</td><td>Normalized <code>top</code>, <code>bottom</code>, <code>left</code>, <code>right</code> for an image region</td><td>Edges in [0, 1] from the top-left corner</td></tr>
+   <tr><td><code>refusal</code></td><td>(answer only)</td><td><code>{ type: 'refusal' }</code> for any question</td><td>Core turns any refusal into <code>Experimental_DecisionRefusalError</code> for the whole call</td></tr>
+  </tbody>
+ </table></div>
+ <p>Instructions and criteria can be strings, JSON objects or JSON arrays, so a rubric can be structured data. Distributions must sum to 1 within 0.000001. A provider that rounds its output declares <code>rounding.probabilityDecimals</code> / <code>scoreDecimals</code>, and core widens the tolerance by half a unit in the last place. Core rejects invalid output rather than normalizing it.</p>
+
+ <figure>
+  <svg viewBox="0 0 680 244" role="img" aria-label="The experimental_decide pipeline: resolve the model, preflight questions against supportedQuestionTypes before any I/O, prepare state and download files, call doDecide with retries, validate answers and distributions, throw on any refusal, then return typed answers with usage and provider metadata. doDecide is implemented either natively or by DecisionLanguageModel over a LanguageModelV4 with a JSON schema." font-family="Geist, system-ui, sans-serif" font-size="12" fill="none" stroke="currentColor">
+   <defs>
+    <marker id="vc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" stroke="none"/></marker>
+    <marker id="vcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00" stroke="none"/></marker>
+   </defs>
+   <rect x="20" y="20" width="140" height="48" rx="6"/>
+   <text x="90" y="40" text-anchor="middle" fill="currentColor" stroke="none">resolve model</text>
+   <text x="90" y="56" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">instance, registry, string</text>
+   <rect x="190" y="20" width="140" height="48" rx="6"/>
+   <text x="260" y="40" text-anchor="middle" fill="currentColor" stroke="none">preflight, no I/O</text>
+   <text x="260" y="56" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">supportedQuestionTypes</text>
+   <rect x="360" y="20" width="140" height="48" rx="6"/>
+   <text x="430" y="40" text-anchor="middle" fill="currentColor" stroke="none">prepare state</text>
+   <text x="430" y="56" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">download file URLs</text>
+   <rect x="530" y="20" width="130" height="48" rx="6" stroke="#ff4f00"/>
+   <text x="595" y="40" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">doDecide()</text>
+   <text x="595" y="56" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">retries, default 2</text>
+   <line x1="160" y1="44" x2="188" y2="44" marker-end="url(#vc)"/>
+   <line x1="330" y1="44" x2="358" y2="44" marker-end="url(#vc)"/>
+   <line x1="500" y1="44" x2="528" y2="44" stroke="#ff4f00" marker-end="url(#vcc)"/>
+
+   <rect x="530" y="112" width="130" height="48" rx="6"/>
+   <text x="595" y="132" text-anchor="middle" fill="currentColor" stroke="none">validate answers</text>
+   <text x="595" y="148" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">sums, ranges, shapes</text>
+   <rect x="360" y="112" width="140" height="48" rx="6"/>
+   <text x="430" y="132" text-anchor="middle" fill="currentColor" stroke="none">any refusal?</text>
+   <text x="430" y="148" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">throw for whole call</text>
+   <rect x="190" y="112" width="140" height="48" rx="6"/>
+   <text x="260" y="132" text-anchor="middle" fill="currentColor" stroke="none">typed answers</text>
+   <text x="260" y="148" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">usage, providerMetadata</text>
+   <line x1="595" y1="68" x2="595" y2="110" stroke="#ff4f00" marker-end="url(#vcc)"/>
+   <line x1="528" y1="136" x2="502" y2="136" marker-end="url(#vc)"/>
+   <line x1="358" y1="136" x2="332" y2="136" marker-end="url(#vc)"/>
+   <text x="345" y="128" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">no</text>
+
+   <rect x="20" y="112" width="140" height="48" rx="6" stroke-dasharray="4 3"/>
+   <text x="90" y="132" text-anchor="middle" fill="currentColor" stroke="none">onStart / onEnd</text>
+   <text x="90" y="148" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">ai.decide spans</text>
+   <line x1="188" y1="136" x2="162" y2="136" marker-end="url(#vc)"/>
+
+   <text x="20" y="194" fill="currentColor" stroke="none" font-size="11">doDecide is implemented natively (OpenAI /decisions, TypeSafe Jev, Google, Perplexity,</text>
+   <text x="20" y="211" fill="currentColor" stroke="none" font-size="11">HeyGen, Liquid, SubQ, AI Gateway) or by DecisionLanguageModel, which wraps any</text>
+   <text x="20" y="228" fill="currentColor" stroke="none" font-size="11">LanguageModelV4 with a forced JSON schema (Anthropic uses this; no distributions).</text>
+  </svg>
+  <figcaption>Core does the policy-free work around a decision: preflight, file download, retries, strict validation and telemetry. Providers only translate <code>doDecide</code> to their wire format.</figcaption>
+ </figure>
+
+ <p><b>Two kinds of implementation.</b> Native adapters map the spec onto a real decision endpoint. OpenAI's adapter posts to <code>/decisions</code>, turns <code>boolean</code> into OpenAI's <code>predicate</code> type, and maps text, JSON and image parts to <code>input_text</code>, <code>input_json</code> and <code>input_image</code>. It does not support <code>box</code>. The generic <code>DecisionLanguageModel</code> in <code>@ai-sdk/provider-utils</code> turns any <code>LanguageModelV4</code> into a decision model. It builds a JSON schema with internal keys (<code>q0</code>, <code>c0</code> …) so caller IDs never hit schema naming limits, sends <code>reasoning: 'none'</code> by default, and accepts only image files. Anthropic's <code>decisionModel()</code> is this adapter. Its boolean values are prompted estimates, and its choice and score answers carry no distributions.</p>
+ <p><b>Routing and testing.</b> <code>customProvider</code> can define named <code>decisionModels</code> aliases, and <code>createProviderRegistry</code> resolves <code>provider:model</code> strings. A bare string goes to AI Gateway (for example <code>'typesafe-ai/jev'</code>), which can fall back between decision models through <code>providerOptions.gateway.models</code>. Core never switches models on its own. <code>Experimental_DecisionMockModelV4</code> from <code>ai/test</code> supports unit tests. Provider-specific confidence values (for example <code>typesafe.confidence</code> and Google's confidence) appear in <code>providerMetadata</code>, not in the portable answer.</p>
+ <p><b>What it does not do.</b> It returns one complete result and does not stream. It does not do multilabel classification or batch unrelated states. Registry middleware does not wrap decision models. The API and spec "may change in patch releases". It is a function, not a loop node: <code>ToolLoopAgent</code> has no built-in decision step, so you call <code>experimental_decide</code> from <code>prepareStep</code>, a tool approval function or your own code.</p>
+
+ <h3>HarnessAgent: whole coding agents as one more model-like dependency</h3>
+ <p><code>HarnessAgent</code> (experimental, first shipped 12 Jun 2026) runs established harnesses behind the AI SDK <code>Agent</code> interface. In the current <code>HarnessV2</code> spec, every prompt, approval response, tool result, recorded effect and turn completion is appended to a durable per-session log in a World. Each <code>drive()</code> pass replays recorded effects without re-running them, retracts partial output from an interrupted attempt, and advances the turn until it finishes, suspends, pauses or yields on a serverless deadline. Callers own the sandbox and pass only a serializable <code>sandboxId</code>. Model credentials never enter the sandbox: in-sandbox adapters get placeholders, and the host injects real keys through request transformations. V1 sessions cannot resume on V2 (changelog update, 17 Dec 2026).</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Runtime</th><th>Conversation state</th><th>Run state</th><th>Survives a restart?</th></tr></thead>
+  <tbody>
+   <tr><td><code>generateText</code> / <code>ToolLoopAgent</code></td><td>Messages you pass in and store</td><td>In memory for one call</td><td>No. Pending approvals are just messages you persist.</td></tr>
+   <tr><td><code>WorkflowAgent</code></td><td>Messages, as step inputs</td><td>World event log (local, Vercel, Postgres, custom)</td><td>Yes, from the last completed step</td></tr>
+   <tr><td><code>HarnessAgent</code> (V2)</td><td><code>HarnessV2Log</code></td><td>World, or exported checkpoints in non-durable mode</td><td>Yes with a durable World</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: own the contracts, rent the runtime</h2>
+ <div class="dec"><h3>A versioned provider spec is the core contract</h3><p>Every model kind is a small interface (<code>doGenerate</code>, <code>doStream</code>, <code>doDecide</code> …) with a <code>specificationVersion</code>. V2, V3 and V4 ship together, and the SDK accepts older provider packages.</p><p class="why">Swapping vendors becomes a one-line change, and third parties can write providers without Vercel. The cost is a common-denominator surface. Vendor features leak through <code>providerOptions</code> and <code>providerMetadata</code>, and each major version brings a spec bump that providers must follow.</p></div>
+ <div class="dec"><h3>Decision models get their own spec, not a mode of language models</h3><p><code>DecisionModelV4</code> has its own input (one shared state plus named questions) and output (typed answers and distributions), separate from <code>LanguageModelV4</code>.</p><p class="why">Native endpoints answer in about 100 ms with real probabilities, which an LLM prompt cannot match. A separate spec lets those endpoints and an LLM adapter sit behind one call. The cost: the spec is experimental and kept off <code>ProviderV4</code>, and probabilities mean different things across providers.</p></div>
+ <div class="dec"><h3>Validate strictly, never normalize, fail the whole call</h3><p>Core checks question types before any I/O and checks every distribution after the call. One refused question throws for all of them.</p><p class="why">Callers can trust the answer shape without defensive code. The cost is that a single refusal discards the other answers. Mastra made the opposite choice and returns refusals per question.</p></div>
+ <div class="dec"><h3>The agent loop is a stateless library function</h3><p><code>streamText</code> and <code>ToolLoopAgent</code> keep no store. You pass messages in and persist what comes out.</p><p class="why">It runs anywhere JavaScript runs, including edge functions and browsers, and it composes with any database. The cost: no built-in memory, sessions or compaction. A community report notes that <code>prepareStep</code> lacks usage data for budget-based compaction.</p></div>
+ <div class="dec"><h3>Durability comes from a separate workflow engine</h3><p><code>WorkflowAgent</code> re-hosts the loop on Workflow SDK: compiler directives, step journaling and pluggable Worlds. It does not add a checkpoint store to the core.</p><p class="why">They reuse an event-sourced engine instead of building one, and the in-memory path stays simple. The cost is a second runtime with replay rules (serializable models and context, idempotent tools, no <code>toolMs</code>). <code>WorkflowAgent</code> does not implement the <code>Agent</code> interface, so helpers such as <code>createAgentUIStream</code> reject it.</p></div>
+ <div class="dec"><h3>Approvals are messages, optionally HMAC-signed</h3><p>An approval request is a stream part, and the client answers with a <code>tool-approval-response</code> message. With <code>experimental_toolApprovalSecret</code> set, the server signs <code>["ai-sdk-tool-approval-v1", approvalId, toolCallId, toolName, sha(input)]</code> with HMAC-SHA-256 and verifies it on replay.</p><p class="why">Stateless servers can accept approvals from untrusted clients without a database lookup, and the input digest stops an approved call from being swapped for another. The cost: rotating the secret invalidates pending approvals, and subagent tools cannot use approvals at all.</p></div>
+ <div class="dec"><h3>Third-party harnesses are wrapped, not re-implemented</h3><p><code>HarnessAgent</code> treats Claude Code, Codex and Pi as adapters over a caller-owned sandbox, with a durable log and host-side credential brokering.</p><p class="why">Products can switch coding agents the way they switch models. The cost: it is experimental with breaking changes expected, it has already broken session compatibility once (V1 to V2), and each harness's own semantics still leak through.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strongest on model abstraction and streaming, thin on memory, multi-agent and evals</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The provider spec is the core abstraction. Strings route through AI Gateway, registries add aliases, and a single <code>reasoning</code> option maps to each vendor's native setting.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>DecisionModelV4</code> with nine provider factories, plus embedding, reranking, speech, transcription, image and video specs. There is no rules engine or RL policy abstraction, and decisions are experimental and not a loop primitive.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Real step-level durability in <code>WorkflowAgent</code> and <code>HarnessV2</code>, with self-hostable Worlds. <code>ToolLoopAgent</code> has none. Exactly-once effects are not guaranteed.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-tool and catch-all <code>toolApproval</code> policies (auto-approve, deny or ask), HMAC-signed approvals, and suspend for hours under <code>WorkflowAgent</code>. Subagent tools cannot request approval.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Subagents are tools that call another agent with a fresh context and summarize through <code>toModelOutput</code>. There are no graphs, handoffs or supervisors.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Typed tools with a per-tool <code>contextSchema</code>, tool-call repair, input refinement, and the <code>createMCPClient</code> MCP client. Experimental MCP Apps split model-visible tools from app-only tools.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>No memory store. Compaction is a recipe (<code>prepareStep</code> plus <code>pruneMessages</code>). <code>uploadFile</code> and <code>uploadSkill</code> avoid re-sending large files.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>@ai-sdk/otel</code> follows the GenAI semantic conventions and is registered once. A Node diagnostics channel, per-step latency and tokens-per-second stats, and an <code>ai.decide</code> span for decisions round it out.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No first-party eval framework. You rely on partners (Braintrust, Langfuse, LangSmith and others) through telemetry.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Multi-step stitched streams, UI message streams, resumable durable streams with attempt IDs, experimental realtime WebSocket sessions, and timeouts at total, step, chunk and tool level.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>Experimental_SandboxSession</code> is a portable file-and-process interface. <code>restricted()</code> hides lifecycle and network methods from tools. Isolation itself comes from the sandbox provider.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: plain functions and classes, typed end to end</h2>
+ <p>The core types are <code>LanguageModel</code> and <code>Experimental_DecisionModel</code> (instance or string), <code>tool()</code>, <code>ToolLoopAgent</code>, <code>WorkflowAgent</code>, <code>StopCondition</code> (for example <code>isStepCount</code>), <code>ToolApprovalConfiguration</code>, <code>runtimeContext</code> and <code>toolsContext</code>. The sample below routes a ticket with a decision model, then hands it to an agent whose refund tool needs a signed human approval.</p>
+<pre><code>import { ToolLoopAgent, tool, isStepCount, experimental_decide as decide } from 'ai';
+import { typeSafeAi } from '@ai-sdk/typesafe-ai';
+import { z } from 'zod';
+
+const { answers, providerMetadata } = await decide({
+  model: typeSafeAi.decisionModel('jev-latest'),
+  state: { ticket: 'I was charged twice for March.', plan: 'pro' },
+  questions: {
+    route: {
+      type: 'choice',
+      criteria: { billing: 'Charges, invoices, refunds', support: 'Using the product' },
+    },
+    urgent: { type: 'boolean', instructions: 'Does this need a reply within an hour?' },
+  },
+});
+
+if (answers.route.choice === 'billing' &amp;&amp; answers.urgent.probability &gt; 0.7) {
+  const agent = new ToolLoopAgent({
+    model: 'anthropic/claude-sonnet-5.5',            // resolved via AI Gateway
+    instructions: 'You resolve billing tickets.',
+    tools: {
+      refund: tool({
+        description: 'Refund an invoice',
+        inputSchema: z.object({ invoiceId: z.string() }),
+        execute: async ({ invoiceId }) =&gt; billing.refund(invoiceId),
+      }),
+    },
+    toolApproval: { refund: 'user-approval' },        // pause and ask a human
+    experimental_toolApprovalSecret: process.env.APPROVAL_SECRET,
+    stopWhen: isStepCount(10),
+  });
+  const result = await agent.stream({ prompt: 'Ticket: I was charged twice for March.' });
+}</code></pre>
+ <p class="meta">API names checked against the v7 source and docs on 21 Dec 2026. <code>billing</code> is a placeholder for your own client. Under <code>WorkflowAgent</code> the approval secret is given as <code>{ environmentVariable: '…' }</code> and must be at least 32 bytes.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The widest provider coverage of any TypeScript SDK, behind small, documented spec interfaces that you can implement yourself.</li>
+  <li>The only shipping provider-neutral decision-model spec. It has strict answer validation, native and LLM-adapter implementations, gateway fallback and a mock model for tests.</li>
+  <li>Durability is opt-in and self-hostable (local or Postgres Worlds), and it reuses the same tools and approval policies as the in-memory loop.</li>
+  <li>Signed approvals bind the approver's consent to the exact tool name and input digest. Few SDKs do this.</li>
+  <li>Streaming is first-class: multi-step stitching, attempt-aware resumable streams, UI message protocol and React and terminal front ends.</li>
+  <li>The repository includes architecture notes, and the source is readable. Deprecations keep aliases for a full major version.</li>
+  <li>OpenTelemetry with GenAI semantic conventions comes from one registration call.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Many of the most interesting parts are experimental: <code>experimental_decide</code>, <code>HarnessAgent</code>, approval secrets, sandbox sessions and MCP Apps. Some "may change in patch releases".</li>
+  <li>No memory, session store or built-in compaction. Every production app rebuilds these.</li>
+  <li>Multi-agent support is limited to subagents-as-tools, which cannot use approvals.</li>
+  <li>Two loop runtimes with different option sets. <code>WorkflowAgent</code> lacks <code>toolMs</code>, steering, transforms and the <code>Agent</code> interface.</li>
+  <li>A single refused decision question throws away every other answer in the call.</li>
+  <li>No first-party evals.</li>
+  <li>The defaults pull toward Vercel: bare model strings route through AI Gateway, and the Vercel World and Vercel Sandbox are the paved path.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Chat and copilot UIs in TypeScript</h3><p>Stitched multi-step streams, <code>useChat</code> and tool approvals in the UI protocol cover the full request-to-pixel path.</p></div>
+  <div><h3>Fast typed routing and guard checks</h3><p><code>experimental_decide</code> answers "which queue, how urgent, is this unsafe" in one call with probabilities, against native decision models or an LLM fallback.</p></div>
+  <div><h3>Long-running agents with delayed approval</h3><p><code>WorkflowAgent</code> suspends on an approval, survives deploys, and resumes hours later with a verified, signed response.</p></div>
+  <div><h3>Provider layer under another framework</h3><p>Mastra, Cloudflare Project Think and OpenAI's JS <code>aisdk()</code> adapter all consume AI SDK providers. The spec works as a lingua franca.</p></div>
+  <div><h3>Embedding a coding agent in a product</h3><p><code>HarnessAgent</code> runs Claude Code, Codex or Pi in a sandbox behind one interface, if you accept experimental status.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> TypeScript teams that want to own orchestration and need broad model coverage, streaming UIs and a portable decision-model call. &nbsp; <span class="nofit">Poor fit:</span> teams that want batteries-included memory, multi-agent graphs and evals, or a non-TypeScript stack.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The pattern of one small versioned interface per model kind (<code>doGenerate</code>/<code>doStream</code>, <code>doDecide</code>, embeddings …) with a <code>specificationVersion</code> field. It fixes mononest's first flaw, a model interface shaped only for LLM prompts, without a single "chat" abstraction that everything must fit.</li>
+  <li><span class="tag">Adopt</span> <code>DecisionModelV4</code> as vian's decision-model wire shape, or a strict superset of it: shared state as text, JSON and file parts; named <code>choice</code>, <code>score</code>, <code>boolean</code> and <code>box</code> questions; distributions; refusal as an answer type; declared <code>supportedQuestionTypes</code> checked before I/O; declared rounding. Implementing it lets vian reuse nine provider adapters and Mastra's classifier tooling.</li>
+  <li><span class="tag">Adopt</span> Core-side validation of decision outputs (distribution sums, weighted-mean scores, max-probability choice). This keeps "a robust harness" honest when a provider drifts.</li>
+  <li><span class="tag">Adopt</span> HMAC-signed approvals over a canonical digest of tool name and input, with a version prefix. Pair it with mononest's missing piece: approvals stored in a durable log so they survive restarts.</li>
+  <li><span class="tag">Adopt</span> Make models serializable, as AI SDK does with <code>WORKFLOW_SERIALIZE</code>. A durable engine must be able to persist "which model, with which config" as data, never as a live client object.</li>
+  <li><span class="tag">Avoid</span> Fail-the-whole-call refusal semantics for decisions. vian should return refusals per question, as Mastra does, and let policy decide.</li>
+  <li><span class="tag">Avoid</span> Two loop implementations with diverging option sets (<code>ToolLoopAgent</code> vs <code>WorkflowAgent</code>). vian should have one loop whose persistence is a pluggable journal, so durability is never a different feature matrix.</li>
+  <li><span class="tag">Consider</span> Making decision calls a first-class loop node (route, guard, approve) rather than a free function. AI SDK leaves this gap, and it is where vian can differentiate.</li>
+  <li><span class="tag">Consider</span> The <code>HarnessV2</code> design (an append-only session log, effects replayed not re-run, caller-owned sandboxes, credentials brokered at the host) as the template for wrapping whole third-party agents as vian runtimes. This addresses mononest's single-vendor flaw at the agent level, not just the model level.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://vercel.com/blog/ai-sdk-7">Vercel blog: AI SDK 7</a> (25 Jun 2026)</li>
+  <li><a href="https://ai-sdk.dev/docs/ai-sdk-core/decisions">AI SDK docs: Decisions (experimental_decide)</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/vercel/ai/tree/main/packages/provider/src/decision-model/v4">vercel/ai source: DecisionModelV4 spec</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://github.com/vercel/ai/blob/main/packages/ai/src/decide/decide.ts">vercel/ai source: decide.ts</a> and <a href="https://github.com/vercel/ai/blob/main/packages/ai/src/decide/decision-provider.ts">decision-provider.ts</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://github.com/vercel/ai/blob/main/packages/provider-utils/src/decision-language-model.ts">vercel/ai source: DecisionLanguageModel adapter</a> and <a href="https://github.com/vercel/ai/blob/main/packages/openai/src/openai-decision-model.ts">OpenAI decision model</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://github.com/vercel/ai/pull/20848">vercel/ai PR #20848: add experimental evaluation API and model spec</a> (16 Sep 2026); <a href="https://github.com/vercel/ai/pull/21935">PR #21935: rename experimental_evaluate to experimental_decide</a> (5 Oct 2026)</li>
+  <li><a href="https://github.com/vercel/ai/blob/main/packages/ai/src/generate-text/tool-approval-signature.ts">vercel/ai source: tool-approval-signature.ts</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://ai-sdk.dev/docs/agents/workflow-agent">AI SDK docs: WorkflowAgent</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://workflow-sdk.dev/docs/deploying">Workflow SDK docs: Deploying and Worlds</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://vercel.com/changelog/program-agent-harnesses-with-ai-sdk">Vercel changelog: Program agent harnesses with AI SDK</a> (12 Jun 2026, updated 17 Dec 2026)</li>
+  <li><a href="https://github.com/vercel/ai/blob/main/architecture/harness-abstraction.md">vercel/ai architecture: harness abstraction</a>, <a href="https://github.com/vercel/ai/blob/main/architecture/sandbox-abstraction.md">sandbox abstraction</a>, <a href="https://github.com/vercel/ai/blob/main/architecture/stream-text-loop-control.md">stream-text loop control</a>, <a href="https://github.com/vercel/ai/blob/main/architecture/provider-abstraction.md">provider abstraction</a> (main, 21 Dec 2026)</li>
+  <li><a href="https://ai-sdk.dev/docs/agents/subagents">AI SDK docs: Subagents</a> and <a href="https://ai-sdk.dev/cookbook/guides/agent-context-compaction">context compaction recipe</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://community.vercel.com/t/question-i-tried-to-implement-compaction/42071">Vercel community: compaction and prepareStep usage data</a> (community report, 2026)</li>
+  <li><a href="https://vercel.com/docs/ai-gateway">Vercel AI Gateway docs</a> (updated 16 Dec 2026)</li>
+  <li><a href="https://techcrunch.com/2026/10/22/openai-makes-its-jev-competitor-widely-available-as-decision-model-competition-heats-up/">TechCrunch: OpenAI makes its Jev competitor widely available</a> (22 Oct 2026)</li>
+  <li><a href="https://api.github.com/repos/vercel/ai">GitHub API: vercel/ai</a> and <a href="https://api.github.com/repos/vercel/workflow">vercel/workflow</a> (21 Dec 2026); <a href="https://api.npmjs.org/downloads/point/last-month/ai">npm downloads API: ai</a> (20 Nov to 19 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

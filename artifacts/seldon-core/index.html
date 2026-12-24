@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seldon Core 2 dissected</title>
+<meta name="claude:search" content="An architecture teardown of Seldon Core 2 and MLServer, Seldon&#x27;s Kubernetes platform for serving and composing ML models over Kafka with the Open Inference Protocol. Covers its components, pipeline data flow, the BSL license change, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Seldon Core 2 + MLServer</h1>
+   <p class="lede">Seldon Core 2 is Seldon Technologies' Kubernetes platform for serving and composing ML models. It runs models on shared inference servers (MLServer or NVIDIA Triton) and joins them into pipelines with Kafka. MLServer is its Apache-2.0 Python inference server, built on the Open Inference Protocol (V2).</p>
+   <p class="verdict">It is the clearest reference for treating heterogeneous models as typed nodes in a data-flow graph: tensor-in, tensor-out, with every edge a Kafka topic. Core 2 itself has been source-available (BSL 1.1) since January 2024, and public development has slowed since early 2026.</p>
+   <div class="facts">
+    <div><b>4.79k</b><span>GitHub stars, SeldonIO/seldon-core (21 Dec 2026)</span></div>
+    <div><b>BSL 1.1</b><span>Core 2 license since v2.7.0 (Jan 2024); MLServer is Apache-2.0</span></div>
+    <div><b>Go, Python</b><span>Go control and data plane; Python MLServer</span></div>
+    <div><b>Seldon</b><span>Maker: Seldon Technologies Ltd</span></div>
+    <div><b>v2.10.2</b><span>Latest Core 2 release (19 Dec 2025); MLServer 1.7.1 (Jun 2025)</span></div>
+    <div><b>Jan 2026</b><span>Last commit on the public v2 branch (19 Jan 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="Seldon Core 2 architecture. A control plane of Kubernetes CRDs, a Controller and a single Scheduler configures the data plane. Single-model requests go through Envoy to an Agent and inference server. Pipeline requests go through the Pipeline Gateway into Kafka topics, the Dataflow Engine joins and routes them, and the Model Gateway calls the servers.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="150" height="50" rx="6"/>
+     <rect x="210" y="20" width="120" height="50" rx="6"/>
+     <rect x="370" y="20" width="250" height="50" rx="6"/>
+     <rect x="20" y="150" width="110" height="50" rx="6"/>
+     <rect x="170" y="150" width="140" height="50" rx="6"/>
+     <rect x="350" y="150" width="270" height="50" rx="6"/>
+     <rect x="350" y="240" width="130" height="50" rx="6"/>
+     <rect x="490" y="240" width="130" height="50" rx="6"/>
+     <rect x="170" y="330" width="140" height="50" rx="6"/>
+     <rect x="350" y="330" width="270" height="50" rx="6"/>
+     <path d="M170 45 H204"/><path d="M204 45 l-8 -5 M204 45 l-8 5"/>
+     <path d="M330 45 H364"/><path d="M364 45 l-8 -5 M364 45 l-8 5"/>
+     <path d="M75 200 V355 H164"/><path d="M164 355 l-8 -5 M164 355 l-8 5"/>
+     <path d="M310 355 H344"/><path d="M344 355 l-8 -5 M344 355 l-8 5"/>
+     <path d="M495 70 V100 H240 V144" stroke-dasharray="4 4"/><path d="M240 144 l-5 -8 M240 144 l5 -8"/>
+     <path d="M620 60 H632 V355 H626" stroke-dasharray="4 4"/><path d="M626 355 l8 -5 M626 355 l8 5"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+     <path d="M130 175 H164"/><path d="M164 175 l-8 -5 M164 175 l-8 5"/>
+     <path d="M310 175 H344"/><path d="M344 175 l-8 -5 M344 175 l-8 5"/>
+     <path d="M395 200 V234"/><path d="M395 234 l-5 -8 M395 234 l5 -8"/>
+     <path d="M435 240 V206"/><path d="M435 206 l-5 8 M435 206 l5 8"/>
+     <path d="M555 200 V234"/><path d="M555 234 l-5 -8 M555 234 l5 -8"/>
+     <path d="M555 290 V324"/><path d="M555 324 l-5 -8 M555 324 l5 -8"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="95" y="42" text-anchor="middle" font-weight="600">CRDs</text>
+     <text x="95" y="58" text-anchor="middle">Model, Pipeline, Server</text>
+     <text x="270" y="42" text-anchor="middle" font-weight="600">Controller</text>
+     <text x="270" y="58" text-anchor="middle">reconciles</text>
+     <text x="495" y="42" text-anchor="middle" font-weight="600">Scheduler (one instance)</text>
+     <text x="495" y="58" text-anchor="middle">state on disk; places models</text>
+     <text x="250" y="94">pipeline specs</text>
+     <text x="75" y="172" text-anchor="middle" font-weight="600">Client</text>
+     <text x="75" y="188" text-anchor="middle">REST / gRPC</text>
+     <text x="240" y="172" text-anchor="middle" font-weight="600">Pipeline Gateway</text>
+     <text x="240" y="188" text-anchor="middle">sync to Kafka</text>
+     <text x="485" y="172" text-anchor="middle" font-weight="600">Kafka</text>
+     <text x="485" y="188" text-anchor="middle">a topic per model and pipeline I/O</text>
+     <text x="415" y="262" text-anchor="middle" font-weight="600">Dataflow Engine</text>
+     <text x="415" y="278" text-anchor="middle">Kafka Streams joins</text>
+     <text x="555" y="262" text-anchor="middle" font-weight="600">Model Gateway</text>
+     <text x="555" y="278" text-anchor="middle">topic to infer</text>
+     <text x="240" y="352" text-anchor="middle" font-weight="600">Envoy</text>
+     <text x="240" y="368" text-anchor="middle">single ingress</text>
+     <text x="485" y="352" text-anchor="middle" font-weight="600">Agent + MLServer / Triton</text>
+     <text x="485" y="368" text-anchor="middle">many models per server</text>
+     <text x="84" y="300">model call</text>
+     <text x="84" y="315">Seldon-Model</text>
+     <text x="563" y="312">V2 infer</text>
+     <text x="300" y="404" fill="var(--acc)">orange: one pipeline request</text>
+     <text x="20" y="404">dashed: control plane</text>
+    </g>
+   </svg>
+   <figcaption>Composition happens in Kafka, not in a central orchestrator. Every pipeline step reads one topic and writes another, so the data plane keeps serving if the control plane is down.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: microservices around Kafka, with a typed tensor protocol at every node</h2>
+ <p>Core 2 is a set of independently scaled services that talk gRPC. Only the Controller knows about Kubernetes. The rest can run under Docker Compose.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Plane</th><th>Job</th></tr></thead>
+  <tbody>
+   <tr><td>Controller</td><td>Control</td><td>A Kubernetes operator that reconciles Model, Pipeline, Experiment and Server CRDs with the Scheduler. One instance.</td></tr>
+   <tr><td>Scheduler</td><td>Control</td><td>Places models on servers whose capabilities match the model's <code>requirements</code>. It loads and unloads models, pipelines and experiments, and keeps its state on disk. One instance. On restart it waits for servers to reconnect, with a 10-minute default timeout.</td></tr>
+   <tr><td>Agent</td><td>Both</td><td>A sidecar next to each inference server. It loads and unloads models, reverse-proxies requests and collects metrics for autoscaling.</td></tr>
+   <tr><td>Envoy</td><td>Data</td><td>The single ingress. It uses weighted least-request load balancing across replicas.</td></tr>
+   <tr><td>Pipeline Gateway</td><td>Data</td><td>Turns a synchronous REST or gRPC call into a write to the pipeline's input topic and a read from its output topic.</td></tr>
+   <tr><td>Dataflow Engine</td><td>Data</td><td>Built on Kafka Streams. It moves tensors between steps and applies joins, triggers and tensor renames.</td></tr>
+   <tr><td>Model Gateway</td><td>Data</td><td>Consumes model input topics, calls the servers and writes the responses to output topics.</td></tr>
+   <tr><td>MLServer / Triton</td><td>Data</td><td>The inference servers. They speak V2/OIP, host many models per process and swap models when memory is overcommitted.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one pipeline request flows</h3>
+ <ol>
+  <li>The client posts a V2 payload to <code>/v2/models/{name}/infer</code> with the header <code>Seldon-Model: {name}.pipeline</code>. A bare model name skips Kafka and goes Envoy, Agent, server.</li>
+  <li>The Pipeline Gateway writes the request to <code>seldon.&lt;namespace&gt;.pipeline.&lt;name&gt;.inputs</code>.</li>
+  <li>The Dataflow Engine routes the request's tensors to each step's input topic. Steps with several inputs wait according to their join type: <code>inner</code> (all inputs), <code>outer</code> (wait <code>joinWindowMs</code>) or <code>any</code>.</li>
+  <li>The Model Gateway reads <code>seldon.&lt;ns&gt;.model.&lt;step&gt;.inputs</code>, calls the server over V2 and writes <code>.outputs</code>.</li>
+  <li>The Pipeline Gateway reads the pipeline output topic and answers the waiting call. The response carries an <code>x-request-id</code>.</li>
+  <li><code>seldon pipeline inspect &lt;name&gt; --request-id &lt;id&gt;</code> shows the data at every step, because every step's input and output is still in Kafka.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="Example pipeline: an input feeds a preprocess step, then a classifier and an LLM step in parallel. An inner join waits for both, and a policy step can send work back to the LLM step in a cycle bounded by maxStepRevisits.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="100" width="100" height="44" rx="6"/>
+    <rect x="160" y="100" width="110" height="44" rx="6"/>
+    <rect x="310" y="40" width="120" height="44" rx="6"/>
+    <rect x="310" y="160" width="120" height="44" rx="6"/>
+    <rect x="470" y="100" width="150" height="44" rx="6"/>
+    <path d="M120 122 H154"/><path d="M154 122 l-8 -5 M154 122 l-8 5"/>
+    <path d="M270 112 L304 70"/><path d="M304 70 l-9 2 M304 70 l-2 9"/>
+    <path d="M270 132 L304 174"/><path d="M304 174 l-2 -9 M304 174 l-9 -2"/>
+    <path d="M430 62 L466 108"/><path d="M466 108 l-2 -9 M466 108 l-9 -2"/>
+    <path d="M430 182 L466 136"/><path d="M466 136 l-9 2 M466 136 l-2 9"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.5">
+    <path d="M545 144 V226 H370 V210"/><path d="M370 210 l-5 8 M370 210 l5 8"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit" text-anchor="middle">
+    <text x="70" y="126">input topic</text>
+    <text x="215" y="126">preprocess</text>
+    <text x="370" y="58" font-weight="600">classifier</text>
+    <text x="370" y="74">sklearn, MLServer</text>
+    <text x="370" y="178" font-weight="600">llm-step</text>
+    <text x="370" y="194">LLM runtime</text>
+    <text x="545" y="118" font-weight="600">policy (join: inner)</text>
+    <text x="545" y="134">outputs to pipeline</text>
+    <text x="458" y="242" fill="var(--acc)">retry: allowCycles, maxStepRevisits caps loops</text>
+    <text x="320" y="20">each arrow is a Kafka topic: seldon.ns.model.step.inputs / outputs</text>
+   </g>
+  </svg>
+  <figcaption>Pipelines mix model types freely because every node shares one V2 tensor contract. Cycles are opt-in and bounded, which is how Seldon supports agent-style loops.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>Desired state</b>: Kubernetes CRDs, mirrored by the Scheduler into its local on-disk store.</li>
+  <li><b>In-flight and historical data</b>: Kafka topics per model and pipeline step. Retention is set by Kafka config, and this is what enables audit, replay and inspection.</li>
+  <li><b>Model weights</b>: fetched from any rclone URI (<code>storageUri</code>) into server memory. Overcommit evicts the least-used models.</li>
+  <li><b>Not stored</b>: a synchronous caller's wait. If the gateway or the caller dies mid-request, the client must retry. The step outputs already produced remain in Kafka.</li>
+ </ul>
+
+ <h3>MLServer, the node contract</h3>
+ <p>A runtime subclasses <code>MLModel</code> and implements <code>load()</code>, <code>predict()</code> and optionally <code>unload()</code>. Requests are V2 <code>InferenceRequest</code>s, a list of named, typed, shaped tensors. <b>Codecs</b>, chosen by <code>content_type</code>, decode them into NumPy, pandas, strings or custom types, and <code>@decode_args</code> does it from the Python signature. MLServer adds multi-model serving, a pool of parallel inference workers and adaptive batching. Prebuilt runtimes cover scikit-learn, XGBoost, LightGBM, CatBoost, Spark MLlib, MLflow, Hugging Face and others. Seldon's separate LLM Module (sold with Core+, license not public) ships LLM, prompt, conversational-memory and retrieval components as MLServer runtimes that plug into Core 2 pipelines.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: data flow over orchestration, shared servers over one pod per model</h2>
+ <div class="dec"><h3>Kafka as the pipeline backbone</h3><p>Every step input and output is a topic. The Dataflow Engine (Kafka Streams) does joins and routing.</p><p class="why">The docs call this "a decentralized route that focuses on the flow of data". It gives sync and async use, audit, replay and per-step inspection for free. The cost: Kafka is a hard dependency to operate, each hop adds latency, and a request/response call becomes produce, consume, correlate.</p></div>
+ <div class="dec"><h3>One typed wire contract (V2 / Open Inference Protocol) for every node</h3><p>Models, pipelines and custom components all speak named tensors over REST or gRPC. Pipelines are addressed like models.</p><p class="why">Any framework can join any pipeline, and KServe and Triton clients work unchanged. The cost: chat-shaped LLM traffic (messages, tool calls, token streams) does not fit tensors cleanly, so LLMs need their own runtime-specific formats.</p></div>
+ <div class="dec"><h3>Multi-model serving with overcommit</h3><p>The Scheduler bin-packs many models onto shared MLServer or Triton servers by capability tags and swaps out the least-used ones.</p><p class="why">Far fewer pods and GPUs for long-tail model fleets. The cost: cold loads when an evicted model is called, and noisy neighbours inside one server process.</p></div>
+ <div class="dec"><h3>Split control plane from data plane</h3><p>The Scheduler and Controller can be down while Envoy, the gateways and the servers keep serving.</p><p class="why">Control-plane failures do not stop inference. The cost: both the Scheduler and the Controller are single instances, and a Scheduler restart blocks control operations for up to the reconnect timeout (10 minutes by default).</p></div>
+ <div class="dec"><h3>Joins, triggers and bounded cycles in a declarative pipeline spec</h3><p>Steps declare <code>inputs</code>, <code>tensorMap</code>, <code>inputsJoinType</code>, <code>triggers</code>, and (documented since v2.9) <code>allowCycles</code> with <code>maxStepRevisits</code>.</p><p class="why">Conditional routing, multi-armed bandits and LLM-driven loops can be expressed without code, and the cycle cap stops runaway loops. The cost: control flow by tensor presence is indirect, circular pipeline-to-pipeline dependencies are not detected, and there is no general branching language.</p></div>
+ <div class="dec"><h3>Move Core 2 to the Business Source License</h3><p>Since v2.7.0 (Jan 2024), production use needs a commercial license. Non-profit education is exempt. Each version becomes Apache-2.0 four years after release.</p><p class="why">It protects Seldon's commercial business. The cost: Core 2 cannot be embedded in another product without a deal. The public repo has been quiet since Jan 2026, and MLServer (still Apache-2.0) is the part others can safely build on.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong for model fleets and composition, absent for agent concerns</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Any framework through MLServer runtimes or Triton backends, and custom runtimes in Python. LLM APIs (OpenAI, Gemini) and local LLM backends come only through the commercial LLM Module.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Its home ground: classifiers, regressors, vision, drift and outlier detectors and explainers, all as first-class Models.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Kafka keeps every step's I/O for replay and audit, and the Scheduler persists state. Synchronous requests are not resumable, and there is no workflow checkpointing.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. A human step would have to be an external consumer of a Kafka topic.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No agent abstraction. Cyclic pipelines are documented for agentic workflows where "an LLM decides control flow".</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>No tool-calling or MCP support found in the Core 2 or MLServer docs (Dec 2026).</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Conversational memory and retrieval exist only as LLM Module components.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-step data in Kafka, pipeline inspect by request id, OpenTelemetry tracing with per-step latency, and Prometheus metrics from the Agents.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Experiments do A/B and shadow traffic between models or pipelines, and detectors watch for drift. There is no offline eval harness.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Async inference by writing to Kafka topics, and pipelines are streams. I did not verify LLM token streaming through pipelines.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Multi-model serving, overcommit, model and server autoscaling, and adaptive batching and parallel workers in MLServer.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: four CRDs and one Python base class</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>What it is</th></tr></thead>
+  <tbody>
+   <tr><td><code>Model</code></td><td>An artifact (<code>storageUri</code>), capability <code>requirements</code> and memory. It is placed on a matching Server.</td></tr>
+   <tr><td><code>Server</code></td><td>A pool of MLServer or Triton replicas that advertise capabilities.</td></tr>
+   <tr><td><code>Pipeline</code></td><td>Steps, inputs, tensor maps, joins and triggers. Addressed as <code>{name}.pipeline</code>.</td></tr>
+   <tr><td><code>Experiment</code></td><td>Weighted or mirrored routing between models or pipelines.</td></tr>
+   <tr><td><code>MLModel</code></td><td>MLServer's runtime base class: <code>load</code>, <code>predict</code>, <code>unload</code>. Codecs map V2 tensors to native types.</td></tr>
+  </tbody>
+ </table></div>
+<pre><code># runtime.py: a custom MLServer runtime (simplified interface)
+from typing import List
+import numpy as np
+from mlserver import MLModel
+from mlserver.codecs import decode_args
+
+class RiskScorer(MLModel):
+    async def load(self) -&gt; bool:
+        self._model = load_my_model(self.settings.parameters.uri)
+        return True
+
+    @decode_args
+    async def predict(self, features: np.ndarray) -&gt; np.ndarray:
+        return self._model.predict_proba(features)</code></pre>
+<pre><code># model + pipeline (mlops.seldon.io/v1alpha1)
+apiVersion: mlops.seldon.io/v1alpha1
+kind: Model
+metadata: {name: iris}
+spec:
+  storageUri: "gs://seldon-models/scv2/samples/mlserver_1.5.0/iris-sklearn"
+  requirements: [sklearn]
+  memory: 100Ki
+---
+apiVersion: mlops.seldon.io/v1alpha1
+kind: Pipeline
+metadata: {name: chain}
+spec:
+  steps:
+    - name: model1
+    - name: model2
+      inputs: [model1]
+  output:
+    steps: [model2]</code></pre>
+<pre><code># call the pipeline like a model; the response has x-request-id
+curl http://$MESH/v2/models/chain/infer -H "Seldon-Model: chain.pipeline" \
+  -H 'Content-Type: application/json' -d @v2-request.json
+seldon pipeline inspect chain --request-id &lt;id&gt;</code></pre>
+ <p class="meta"><code>load_my_model</code> is a placeholder. The CRDs follow the Seldon docs examples.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>One typed contract (V2/OIP) for every model and pipeline, and it interoperates with KServe and Triton clients.</li>
+  <li>Kafka-backed pipelines make every intermediate tensor inspectable and replayable by request id.</li>
+  <li>Joins (inner, outer, any), triggers and tensor maps compose heterogeneous models declaratively.</li>
+  <li>Bounded cycles (<code>allowCycles</code>, <code>maxStepRevisits</code>) give a safe loop primitive for agent-like flows.</li>
+  <li>Multi-model serving and overcommit cut infrastructure for large fleets of small models.</li>
+  <li>MLServer's codec system and <code>@decode_args</code> are a clean way to map wire payloads to native types, and MLServer stays Apache-2.0.</li>
+  <li>Inference keeps serving when the control plane is down.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Core 2 is BSL 1.1: production use needs a paid license, and vian cannot embed or redistribute it.</li>
+  <li>Public activity has slowed: no Core 2 release since v2.10.2 (Dec 2025), no v2 commits since Jan 2026, and no MLServer release since Jun 2025.</li>
+  <li>Kafka is mandatory for pipelines, which is heavy for small teams and adds latency at every hop.</li>
+  <li>The Scheduler and Controller are single instances, and a restart stalls control operations for up to 10 minutes by default.</li>
+  <li>The tensor protocol is a poor fit for chat, tools and token streams. The LLM features are a separate commercial module.</li>
+  <li>No human-in-the-loop, tools, MCP or agent abstractions.</li>
+  <li>It is Kubernetes-centric in production. Local mode exists but is not how most users run it.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Large fleets of classical models</h3><p>Hundreds of per-tenant or per-region models share a few servers through overcommit.</p></div>
+  <div><h3>Model chains with audit</h3><p>Preprocessing, then a model, then an explainer or drift detector. Each step is kept in Kafka for regulators.</p></div>
+  <div><h3>Shadow and A/B rollout</h3><p>Experiments mirror live traffic to a candidate model or pipeline before switching.</p></div>
+  <div><h3>Streaming inference</h3><p>Producers write to pipeline input topics, and consumers read predictions asynchronously.</p></div>
+  <div><h3>Bounded LLM loops beside ML models</h3><p>A cyclic pipeline lets an LLM step revise until a classifier accepts, capped by <code>maxStepRevisits</code>.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Kubernetes teams serving many predictive models that need composition, rollout and audit, and that can pay for a license. &nbsp; <span class="nofit">Poor fit:</span> embedding in an open harness, chat-first agents with tools and approvals, or small deployments without Kafka.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> <b>OIP/V2 as the wire contract</b> for predictive models. Build an OIP client adapter so any MLServer, KServe or Triton model becomes a vian model with declared tensors. This is the non-LLM half of fixing mononest's prompt-shaped interface.</li>
+  <li><span class="tag">Adopt</span> MLServer's <b>codec idea</b>: a <code>content_type</code> on each input picks a decoder (NumPy, DataFrame, string, image). vian's model interface should carry typed parts plus a codec, not raw prompt strings.</li>
+  <li><span class="tag">Adopt</span> <b>Per-step persisted I/O addressable by request id</b>. Every node's input and output goes to vian's durable event log, so a run can be inspected and replayed. This is the durability flaw, fixed the way Seldon does it with Kafka, but over vian's own store.</li>
+  <li><span class="tag">Adopt</span> <b>Bounded cycles</b> as a graph primitive: loops are opt-in and capped per step, and the cap fails the run explicitly.</li>
+  <li><span class="tag">Consider</span> Join semantics (<code>inner</code>, <code>outer</code> with a window, <code>any</code>) for fan-in when vian runs an LLM and a classifier in parallel.</li>
+  <li><span class="tag">Avoid</span> Making Kafka a hard dependency of the harness core. Use a pluggable durable log so small deployments stay simple.</li>
+  <li><span class="tag">Avoid</span> Depending on Core 2 itself (BSL, stalled public development). Treat it as one deployment target that vian calls over OIP.</li>
+  <li><span class="tag">Avoid</span> Forcing LLMs into the tensor schema. Keep the LLM chat shape as its own model type with the same envelope and durability.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/SeldonIO/seldon-core/tree/v2">SeldonIO/seldon-core, v2 branch: README, LICENSE, releases, commits</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.seldon.ai/seldon-core-2/about/architecture">Seldon Core 2: Architecture</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.seldon.ai/seldon-core-2/user-guide/pipelines">Seldon Core 2: Pipelines</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.seldon.ai/seldon-core-2/user-guide/examples/pipeline-cyclic">Seldon Core 2: Cyclic pipelines (allowCycles, maxStepRevisits)</a> (v2.9 docs)</li>
+  <li><a href="https://github.com/SeldonIO/seldon-core/blob/v2/docs-gb/inference.md">Seldon Core 2: Inference (Seldon-Model header, Kafka topics, x-request-id)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.seldon.ai/seldon-core-2/user-guide/models">Seldon Core 2: Models, multi-model serving, overcommit</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/SeldonIO/MLServer">SeldonIO/MLServer README and docs/user-guide/custom.md</a> (read 21 Dec 2026)</li>
+  <li><a href="https://mlserver.readthedocs.io/en/latest/user-guide/content-type.html">MLServer content types and codecs</a> (now redirects to docs.seldon.ai/mlserver)</li>
+  <li><a href="https://docs.seldon.ai/llm-module">Seldon LLM Module</a> (read 21 Dec 2026)</li>
+  <li><a href="https://newreleases.io/project/github/SeldonIO/seldon-core/release/v2.7.0">Seldon Core v2.7.0 release (BSL change)</a> (Jan 2024)</li>
+  <li><a href="http://arxiv.org/abs/2210.14665">Desiderata for next generation of ML model serving (Seldon position paper)</a> (Oct 2022)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

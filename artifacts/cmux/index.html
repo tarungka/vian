@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cmux dissected</title>
+<meta name="claude:search" content="Architecture teardown of cmux, Manaflow's Ghostty-based macOS terminal for supervising parallel AI coding agents. Covers its socket and hook architecture, session restore, approvals Feed, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>cmux</h1>
+   <p class="lede">A native macOS terminal from Manaflow, built on libghostty, that treats coding agents as first-class panes. It adds a vertical-tab sidebar, attention rings, an approvals feed, an in-app browser and a socket API that agents and scripts can drive.</p>
+   <p class="verdict">cmux supervises agents; it does not orchestrate them. It learns agent state from each agent's own hooks and terminal escape sequences, and it recovers by re-running each agent's native resume command, not by keeping processes alive.</p>
+   <div class="facts">
+    <div><b>29,261</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>GPL-3.0+</b><span>App and CLI; server and cloud dirs are BUSL-1.1</span></div>
+    <div><b>Swift</b><span>AppKit app; Rust TUI, Go remote daemon</span></div>
+    <div><b>Manaflow, Inc.</b><span>Maker</span></div>
+    <div><b>v2.0.0 tag</b><span>16 Dec 2026; macOS only, iOS in beta</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="Agents in libghostty panes report state through hooks and escape sequences to the cmux CLI and a Unix socket; the app keeps session mappings, Feed, notifications and an event log, saves a snapshot on quit and resumes agents with their native resume command on relaunch.">
+    <defs>
+     <marker id="cm-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+     <marker id="cm-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="190" height="250" rx="8" stroke-dasharray="5 4"/>
+     <rect x="40" y="50" width="150" height="50" rx="6"/>
+     <rect x="40" y="120" width="150" height="50" rx="6"/>
+     <rect x="40" y="190" width="150" height="50" rx="6"/>
+     <rect x="260" y="60" width="140" height="50" rx="6"/>
+     <rect x="260" y="160" width="140" height="50" rx="6"/>
+     <rect x="440" y="20" width="180" height="250" rx="8"/>
+     <rect x="455" y="55" width="150" height="40" rx="5"/>
+     <rect x="455" y="105" width="150" height="40" rx="5"/>
+     <rect x="455" y="155" width="150" height="40" rx="5"/>
+     <rect x="455" y="205" width="150" height="40" rx="5"/>
+     <rect x="440" y="320" width="180" height="50" rx="6"/>
+     <rect x="260" y="300" width="140" height="40" rx="6" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="30" y="40" font-weight="600">libghostty panes</text>
+     <text x="115" y="80" text-anchor="middle">Claude Code</text>
+     <text x="115" y="150" text-anchor="middle" font-size="11">Codex, OpenCode, …</text>
+     <text x="115" y="220" text-anchor="middle">any shell process</text>
+     <text x="330" y="82" text-anchor="middle">cmux CLI</text>
+     <text x="330" y="98" text-anchor="middle" font-size="11">cmux hooks …</text>
+     <text x="330" y="182" text-anchor="middle">Unix socket</text>
+     <text x="330" y="198" text-anchor="middle" font-size="11">v2 JSON lines</text>
+     <text x="450" y="40" font-weight="600">cmux.app (Swift)</text>
+     <text x="530" y="79" text-anchor="middle" font-size="11">session map + lifecycle</text>
+     <text x="530" y="129" text-anchor="middle" font-size="11">Feed (approvals)</text>
+     <text x="530" y="179" text-anchor="middle" font-size="11">rings, sidebar, notify</text>
+     <text x="530" y="229" text-anchor="middle" font-size="11">event log seq + boot_id</text>
+     <text x="530" y="342" text-anchor="middle">saved snapshot</text>
+     <text x="530" y="358" text-anchor="middle" font-size="11">layout, cwd, scrollback</text>
+     <text x="330" y="324" text-anchor="middle" font-size="11">scripts, other agents</text>
+     <text x="198" y="60" font-size="11">hook JSON</text>
+     <text x="214" y="262" font-size="11">OSC 9/99/777</text>
+     <text x="338" y="140" font-size="11">feed.push</text>
+     <text x="404" y="214" font-size="11">calls</text>
+     <text x="338" y="262" font-size="11">send, read-screen</text>
+     <text x="628" y="300" text-anchor="end" font-size="11">saves on quit</text>
+     <text x="230" y="404" fill="#ff4f00" font-size="12">relaunch: agent --resume &lt;session id&gt;</text>
+    </g>
+    <g fill="none" stroke-width="1.5">
+     <path d="M190 75 L258 82" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+     <path d="M190 145 L258 95" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+     <path d="M330 110 L330 158" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+     <path d="M400 185 L453 75" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+     <path d="M400 190 L453 125" stroke="currentColor" marker-end="url(#cm-a)"/>
+     <path d="M190 215 C 260 260, 400 260, 453 178" stroke="currentColor" marker-end="url(#cm-a)"/>
+     <path d="M330 300 L330 212" stroke="currentColor" marker-end="url(#cm-a)"/>
+     <path d="M530 270 L530 318" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+     <path d="M440 360 C 300 410, 120 400, 100 272" stroke="#ff4f00" marker-end="url(#cm-k)"/>
+    </g>
+   </svg>
+   <figcaption>The key path in orange: hooks tell cmux each agent's session id and state, the app keeps that mapping, and on relaunch it rebuilds the layout and runs the agent's own resume command.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a GUI terminal whose control plane is a local socket fed by agent hooks</h2>
+ <p>cmux is one macOS process (Swift and AppKit) that embeds libghostty for terminal rendering and WebKit for browser panes. It is not a Ghostty fork; it reads the user's Ghostty config for themes and keybindings. Everything else in the repository supports that app: a Go remote daemon, a Rust headless multiplexer, an iOS client and paid cloud machines.</p>
+
+ <h3>Object model</h3>
+ <p>A <b>window</b> holds <b>workspaces</b> (the vertical tabs in the sidebar). A workspace holds split <b>panes</b>. A pane holds <b>surfaces</b> (horizontal tabs): a terminal, a browser, a Markdown viewer or a diff viewer. Every object has a UUID, a short ref such as <code>workspace:2</code> and an index; all three are accepted wherever a command takes a handle. Terminals started by cmux get <code>CMUX_WORKSPACE_ID</code>, <code>CMUX_SURFACE_ID</code> and <code>CMUX_SOCKET_PATH</code>, so a hook or script inside a pane knows where it lives without being told.</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>What it does</th><th>Where state lives</th></tr></thead>
+  <tbody>
+   <tr><td>cmux.app</td><td>Windows, sidebar, panes, notification rings, Feed panel, browser, Settings. Owns all live state.</td><td>Memory; snapshot under <code>~/Library/Application Support/cmux/</code></td></tr>
+   <tr><td>Control socket</td><td>Unix socket speaking newline-delimited JSON (the "v2" methods such as <code>events.stream</code>, <code>feed.push</code>, <code>agent.message.send</code>, <code>surface.send_text</code>). Optional password.</td><td>None of its own</td></tr>
+   <tr><td><code>cmux</code> CLI</td><td>A thin socket client with hundreds of commands: create workspaces and splits, send keys, read the screen, drive the browser, notify, stream events. Also the target that installed agent hooks call.</td><td>Stateless</td></tr>
+   <tr><td>Agent hook integrations</td><td>About 20 per-agent installers (Claude Code via a wrapper, plus Codex, Gemini, OpenCode, Cursor, Copilot, Kiro, Amp, Pi and others). Each writes config into that agent's own settings so its lifecycle events call back into cmux.</td><td><code>~/.cmuxterm/&lt;agent&gt;-hook-sessions.json</code></td></tr>
+   <tr><td>Feed</td><td>Shows permission requests, plan approvals and multiple-choice questions. The hook process blocks until a human answers.</td><td>2,000-item ring in memory, full audit in <code>~/.cmuxterm/workstream.jsonl</code></td></tr>
+   <tr><td>Event stream</td><td>Reconnectable stream of window, workspace, pane, surface, notification, Feed and agent events with a process-local <code>seq</code> and a <code>boot_id</code>.</td><td><code>~/.cmuxterm/events.jsonl</code></td></tr>
+   <tr><td><code>cmuxd-remote</code> (Go)</td><td>Bootstrapped over SSH. Runs a per-slot daemon that owns remote PTYs, so remote terminals survive local close, reconnect and app relaunch. Also proxies browser traffic through the remote network.</td><td>Remote <code>~/.cmux/daemon/&lt;version&gt;/&lt;slot&gt;/</code></td></tr>
+   <tr><td><code>cmux-tui</code> (Rust)</td><td>A headless, tmux-like server (<code>cmux server start</code>) with its own resource protocol <code>cmux.protocol/2</code>; used for durable sessions and cloud VMs.</td><td>Its own server process</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one agent turn flows</h3>
+ <ol>
+  <li>The user runs <code>claude</code> (or <code>codex</code>, …) in a pane. The installed hook fires on session start and reports the agent's native session id, the surface id, cwd, PID and a sanitized launch command. cmux stores that mapping.</li>
+  <li>While the agent works, hooks report lifecycle (<code>running</code>, <code>idle</code>, <code>needsInput</code>). The sidebar shows it, alongside git branch, PR status, ports and the latest notification text.</li>
+  <li>If the agent asks for permission, the hook pipes the event to <code>cmux hooks feed</code>, which sends <code>feed.push</code>. The <code>FeedCoordinator</code> records it, shows it, posts a macOS notification if the window is not focused, and parks the hook on a semaphore keyed by <code>request_id</code> for up to 120 seconds.</li>
+  <li>The human clicks Allow or Deny in Feed or in the notification. <code>feed.permission.reply</code> wakes the hook, which prints the decision JSON the agent expects, and the agent continues.</li>
+  <li>When the turn ends, a Stop hook marks the agent idle and the pane gets a blue ring. Agents without hooks can still raise attention through OSC 9/99/777 escape sequences or <code>cmux notify</code>.</li>
+ </ol>
+
+ <h3>Recovery: rebuilt app state plus native resume</h3>
+ <p>On quit cmux writes a versioned snapshot of layout, working directories, best-effort scrollback and browser history. On relaunch it rebuilds the layout first, then runs each agent's own resume command (<code>claude --resume &lt;id&gt;</code>, <code>codex resume &lt;id&gt;</code>, <code>gemini --resume &lt;id&gt;</code> and so on). The README states the limit plainly: cmux "does not checkpoint arbitrary live process state". For processes that must outlive the app, users opt in to <code>cmux local-tmux</code>, <code>cmux local-zellij</code>, SSH sessions on the persistent remote daemon, or a cloud VM. Custom tools can attach a resume command to a surface with <code>cmux surface resume set</code>; such bindings auto-run only if trusted (process-detected tmux, or a prefix the user approved, bound to cwd and env).</p>
+
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="Agent lifecycle in cmux: running, idle and needs input are reported by hooks; idle background agents over the limit are hibernated with SIGTERM and later resumed with their native resume command; quit and relaunch also resume from the saved session id.">
+   <defs>
+    <marker id="cm-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="cm-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="240" y="20" width="140" height="44" rx="22"/>
+    <rect x="40" y="130" width="140" height="44" rx="22"/>
+    <rect x="440" y="130" width="160" height="44" rx="22"/>
+    <rect x="240" y="230" width="140" height="44" rx="22" stroke="#ff4f00"/>
+    <rect x="440" y="230" width="160" height="44" rx="22" stroke-dasharray="5 4"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+    <text x="310" y="47">running</text>
+    <text x="110" y="157">needsInput</text>
+    <text x="520" y="157">idle</text>
+    <text x="310" y="257" fill="#ff4f00">hibernated</text>
+    <text x="520" y="257">quit / snapshot</text>
+   </g>
+   <g fill="none" stroke-width="1.5">
+    <path d="M250 60 L160 128" stroke="currentColor" marker-end="url(#cm-b)"/>
+    <path d="M180 140 L262 64" stroke="currentColor" marker-end="url(#cm-b)"/>
+    <path d="M370 60 L470 128" stroke="currentColor" marker-end="url(#cm-b)"/>
+    <path d="M450 132 L370 62" stroke="currentColor" marker-end="url(#cm-b)"/>
+    <path d="M500 174 L382 244" stroke="#ff4f00" marker-end="url(#cm-c)"/>
+    <path d="M310 230 L310 66" stroke="#ff4f00" marker-end="url(#cm-c)"/>
+    <path d="M580 174 L580 228" stroke="currentColor" marker-end="url(#cm-b)"/>
+    <path d="M600 250 C 640 120, 470 30, 382 40" stroke="currentColor" marker-end="url(#cm-b)"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+    <text x="196" y="86" text-anchor="end">PermissionRequest</text>
+    <text x="200" y="132">Feed answer</text>
+    <text x="430" y="86">Stop hook</text>
+    <text x="388" y="110">prompt</text>
+    <text x="318" y="190" fill="#ff4f00">SIGTERM when idle,</text>
+    <text x="318" y="204" fill="#ff4f00">off-screen, over 12,</text>
+    <text x="318" y="218" fill="#ff4f00">~60 s stable</text>
+    <text x="302" y="150" fill="#ff4f00" text-anchor="end">tab visited:</text>
+    <text x="302" y="164" fill="#ff4f00" text-anchor="end">native resume</text>
+    <text x="574" y="206" text-anchor="end">app quit</text>
+    <text x="616" y="110" text-anchor="end">relaunch: resume id</text>
+   </g>
+  </svg>
+  <figcaption>Hooks drive the state machine. Hibernation and relaunch both use the same idea: kill or lose the process, keep the session id, resume through the agent's own CLI.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: native app, agent-owned state, explicit limits on what survives</h2>
+ <div class="dec"><h3>Native Swift/AppKit on libghostty, not Electron or a TUI</h3><p>The author found Electron and Tauri orchestrators slow and wanted to stay in a terminal, so cmux is a native app that embeds Ghostty's renderer as a library.</p><p class="why">Fast startup, low memory and GPU rendering. The cost is a macOS-only app; Linux and Windows users get nothing except the separate Rust TUI.</p></div>
+ <div class="dec"><h3>"A primitive, not a solution"</h3><p>The Zen of cmux says it gives terminals, a browser, notifications, splits and a CLI, and does not prescribe how to work with agents.</p><p class="why">Any agent or workflow fits. The cost is that cmux has no task queue, scheduler, retry policy or merge flow; teams build those on top or use another tool.</p></div>
+ <div class="dec"><h3>Learn state from the agent's own hooks and escape sequences</h3><p>cmux installs hooks into each agent's config and reads OSC 9/99/777, instead of parsing the screen.</p><p class="why">State is accurate and carries the native session id. The cost is about 20 per-agent adapters (config paths, resume flags, hook names) that break when vendors change their CLIs; the changelog is full of such fixes.</p></div>
+ <div class="dec"><h3>Recover by native resume, not by process checkpoint</h3><p>The app snapshots layout and cwd, and agent hooks save session ids; restore runs each agent's resume command. Live process survival is opt-in via tmux, zellij, the remote daemon or a VM.</p><p class="why">Recovery is cheap and robust to app crashes and updates. The cost is that an in-flight tool call or a plain process dies on quit; only state the agent itself persisted comes back. The resume command is sanitized to drop prompts and credentials so a restore does not start a new task.</p></div>
+ <div class="dec"><h3>Block the hook for approvals</h3><p>Permission prompts become Feed items; the hook process waits on a semaphore (up to 120 s) until the human answers in the sidebar or a notification.</p><p class="why">One place to answer prompts from many agents, with an audit log. The cost is a bounded wait inside a hook process, not a durable approval record that survives an app restart.</p></div>
+ <div class="dec"><h3>Agent-to-agent messages go through hooks, never keystrokes</h3><p><code>cmux agent message</code> queues text that the recipient's hook injects as context; states are queued, delivered, read and failed. The message carries a banner saying it is not an operator instruction.</p><p class="why">No message can land in a half-typed prompt or press Enter for someone. The cost is uneven delivery: Claude Code polls and can wake idle, but Codex and Kiro only see messages at their next hook.</p></div>
+ <div class="dec"><h3>Reconnectable events with <code>seq</code> and <code>boot_id</code></h3><p>A live socket stream with bounded replay plus an append-only JSONL file.</p><p class="why">Consumers can resume from a cursor and detect gaps when cmux restarts. The cost is that <code>seq</code> is process-local, so a restart forces a resync from the JSONL log.</p></div>
+ <div class="dec"><h3>Split licence: GPL client, BUSL server</h3><p>The app, CLI and TUI are GPL-3.0-or-later. Web, relay and cloud worker directories are BUSL-1.1 and need a commercial licence for production use, including self-hosting.</p><p class="why">Funds the company through cmux Pro and Cloud. GitHub reports the licence as NOASSERTION, and embedding the server parts in another product is not free.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on supervision and approvals, absent on scheduling and evals</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Agent-agnostic rather than model-agnostic: any terminal agent runs, and about 20 agent CLIs get first-class hooks and resume. cmux never calls a model itself, except to auto-name workspaces through the agent's own CLI.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Any process can run in a pane and call <code>cmux notify</code> or <code>set-status</code>, but there is no abstraction for classifiers, decision models or rules.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Versioned layout snapshot, hook session map, native resume, wake verification with a 90 s check, a persistent remote PTY daemon and an append-only event log. Local live processes do not survive quit unless you opt in to tmux or zellij.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Feed handles permission requests, plan exit and questions from many agents in one panel, with actionable macOS notifications, an iOS client and a "jump to latest unread" shortcut. Approvals are not durable across restart.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>cmux claude-teams</code> and <code>codex-teams</code> show subagents as native splits; <code>chief dispatch</code> starts one agent per task in a new workspace, optionally in a git worktree; agent messages connect them. There is no scheduler, dependency graph or merge step.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>cmux exposes tools to agents through its CLI (with a <code>cmux --skill</code> guide) and a scriptable browser ported from agent-browser. It is not an MCP host or a tool runtime.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Context stays inside each agent. The only memory feature is Chief's file-based fact store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Sidebar status, PR and port metadata, <code>cmux top</code> for per-surface resources, a cursor-based event stream and JSONL logs for Feed and events. There is no token or cost accounting.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Live terminal output, <code>read-screen</code>, <code>surface.wait_text_change</code> and the event stream. These are terminal and lifecycle events, not model tokens.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Agents run as the user. Isolation is optional: git worktrees through <code>chief dispatch</code>, SSH hosts, or paid cloud VMs.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one socket, one CLI, handles everywhere</h2>
+ <p>Core abstractions: window, workspace, pane, surface; notification; Feed item; agent session record (agent, session id, surface, cwd, lifecycle, sanitized launch command); agent message (queued, delivered, read, failed); event (<code>seq</code>, <code>boot_id</code>, category, name). Commands accept a UUID, a ref or an index, and <code>--json</code> gives machine output.</p>
+<pre><code># one agent per task, in a new workspace and git worktree, wait until it is working
+cmux chief dispatch --agent claude --worktree ~/src/api --wait-working -- "Fix the flaky auth test"
+
+# from a hook or script inside any pane
+cmux notify --title "Done" --body "Task complete"
+cmux set-status build "passing"
+
+# message another agent through its hooks, not its keyboard
+cmux agent message workspace:4 --from reviewer "Review posted on #123."
+
+# follow agent and Feed activity with a durable cursor
+cmux events --category feed --category agent \
+  --cursor-file ~/.cache/cmux/events.seq --reconnect
+
+# the same stream over the raw socket (one JSON request line)
+{"id":"client-1","method":"events.stream","params":{"after_seq":123,"categories":["notification","feed"]}}</code></pre>
+ <p class="meta">Commands taken from the repository's <code>docs/cli-contract.md</code>, <code>docs/events.md</code>, <code>docs/notifications.md</code> and <code>docs/agent-messages.md</code> (main branch, Dec 2026). The <code>set-status</code> arguments are illustrative.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Agent-neutral: works with any terminal agent and has hooks and resume for about 20 agent CLIs.</li>
+  <li>Hook-sourced state is precise: real session ids, real lifecycle, no screen scraping.</li>
+  <li>One Feed for approvals from many agents, mirrored in native notifications and an iOS app.</li>
+  <li>Clear survival story: the README says what restores (layout, cwd, scrollback, agent sessions) and what does not (live processes).</li>
+  <li>Careful input safety: <code>send</code> refuses to type into open agent dialogs, and messages never use keystrokes.</li>
+  <li>Everything is scriptable through a stable CLI contract and a socket, so agents can drive cmux like a human.</li>
+  <li>Cursor-based event stream with restart detection through <code>boot_id</code>.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>macOS only for the main app.</li>
+  <li>Not an orchestrator: no queue, retries, dependencies, budgets or merge flow.</li>
+  <li>Approvals live in a hook waiting on a semaphore; they do not survive an app restart.</li>
+  <li>Large surface area: about 2,800 Swift files in <code>Sources/</code> alone, plus Rust, Go, iOS and web code; many features are beta or roadmap.</li>
+  <li>Per-agent adapters need constant upkeep as vendors change hook formats and resume flags.</li>
+  <li>Mixed licensing: BUSL server and cloud parts, and GitHub cannot classify the licence.</li>
+  <li>No evaluation, cost or token accounting.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Running 5 to 20 local agents at once</h3><p>Rings, unread jumps and sidebar metadata show which agent needs you without reading every pane.</p></div>
+  <div><h3>Approving tool calls in one place</h3><p>Feed collects permission prompts and questions from Claude Code, Codex, OpenCode and others.</p></div>
+  <div><h3>Agents that test their own web changes</h3><p>A browser pane beside the terminal, scriptable over the same socket, lets an agent click through the dev server.</p></div>
+  <div><h3>Remote and cloud agents</h3><p><code>cmux ssh</code> with the persistent remote daemon keeps PTYs alive across disconnects and relaunches.</p></div>
+  <div><h3>Home-grown orchestration</h3><p>Scripts or a coordinator agent can create workspaces, dispatch agents, read screens and message peers through the CLI.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> a developer on a Mac who supervises many interactive coding agents and wants a fast terminal. &nbsp; <span class="nofit">Poor fit:</span> unattended, server-side or non-coding pipelines that need scheduling, retries and durable approvals.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> A small lifecycle vocabulary (<code>running</code>, <code>idle</code>, <code>needsInput</code>, <code>unknown</code>) that every backend reports, whether it is an LLM, a decision model or an external agent CLI. cmux shows this can be uniform across very different runtimes.</li>
+  <li><span class="tag">Adopt</span> Events with a monotonic <code>seq</code>, a <code>boot_id</code> and an append-only log, so clients resume from a cursor and detect gaps. For vian, make <code>seq</code> durable rather than process-local.</li>
+  <li><span class="tag">Adopt</span> Resume by reference: store the backend's own session id and a sanitized relaunch command, and never replay prompts or credentials on restore. This answers mononest's restart problem for external agents.</li>
+  <li><span class="tag">Adopt</span> Agent-to-agent messages with explicit states (queued, delivered, read, failed), injected at turn boundaries and labelled as not coming from the operator.</li>
+  <li><span class="tag">Avoid</span> cmux's approval model, where the decision lives in a blocked hook process with a timeout. vian's approvals must be persisted records that a restarted process can still resolve, which was mononest's third flaw.</li>
+  <li><span class="tag">Avoid</span> Making the supervisor a desktop app. Put state in a daemon and treat GUI, CLI and mobile as views, as cmux itself is moving towards with <code>cmux-tui server</code> and the remote daemon.</li>
+  <li><span class="tag">Consider</span> Emitting OSC 9/99/777 notifications and a <code>--skill</code> style one-page guide, so vian-run agents light up in cmux and similar supervisors at no extra cost.</li>
+  <li><span class="tag">Consider</span> Publishing a survival matrix like cmux's README: what survives quit, crash, update and machine sleep.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/manaflow-ai/cmux">manaflow-ai/cmux repository, README and LICENSE</a> (main branch, read 21 Dec 2026; stars from GitHub API the same day)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/docs/agent-hooks.md">docs/agent-hooks.md: integrations, session records, Agent Hibernation</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/docs/feed.md">docs/feed.md: Feed data flow and FeedCoordinator</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/docs/events.md">docs/events.md: event stream, seq and boot_id</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/docs/agent-messages.md">docs/agent-messages.md: agent-to-agent messages</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/docs/cli-contract.md">docs/cli-contract.md: CLI and environment contract</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/daemon/remote/README.md">daemon/remote/README.md: cmuxd-remote and persistent PTY slots</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/cmux-tui/README.md">cmux-tui/README.md: Rust headless multiplexer</a> (Dec 2026)</li>
+  <li><a href="https://github.com/manaflow-ai/cmux/blob/main/CHANGELOG.md">CHANGELOG.md</a> (entries to 0.65.2, 14 Oct 2026, plus Unreleased)</li>
+  <li><a href="https://cmux.com/blog/zen-of-cmux">The Zen of cmux</a> (cmux blog, undated)</li>
+  <li><a href="https://github.com/andyrewlee/awesome-agent-orchestrators">awesome-agent-orchestrators</a> (category taxonomy, Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

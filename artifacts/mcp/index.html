@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Context Protocol (MCP) dissected</title>
+<meta name="claude:search" content="An architecture teardown of the Model Context Protocol (MCP) as of the stateless 2026-07-28 spec: protocol layers, Multi Round-Trip Requests, the Tasks and Apps extensions, typed outputSchema tools and Linux Foundation governance. Includes design decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Model Context Protocol (MCP)</h1>
+   <p class="lede">An open JSON-RPC protocol that lets an AI application (the host) discover and call tools, read resources and fetch prompts from external servers. Anthropic released it in November 2024. Since December 2025 it has been a project of the Linux Foundation&#8217;s Agentic AI Foundation.</p>
+   <p class="verdict">Since revision 2026-07-28, MCP is stateless. Every request carries its own version, identity and capabilities, so a server needs no session. Interactive or long-running work goes back to the client as a <code>requestState</code> blob to echo, or to the Tasks extension as a durable handle. That makes MCP a good typed edge for vian&#8217;s tools and non-LLM models, but it is not a durability layer vian can rely on.</p>
+   <div class="facts">
+    <div><b>2026-07-28</b><span>Current spec revision (5th revision; first was 2024-11-05)</span></div>
+    <div><b>~0.5B / month</b><span>Tier-1 SDK downloads (vendor-stated, Jul 2026)</span></div>
+    <div><b>93k</b><span>GitHub stars, modelcontextprotocol/servers (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License, moving over from MIT; docs CC-BY-4.0</span></div>
+    <div><b>TS, Python, Go, C#</b><span>Tier-1 SDKs; Rust in beta</span></div>
+    <div><b>LF / AAIF</b><span>Governance; Lead Maintainers decide</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="MCP topology: a host app holds one MCP client per server. Local servers run over stdio. Remote calls go through a gateway that routes on Mcp-Method and Mcp-Name headers to any stateless server instance.">
+    <defs>
+     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="16" y="16" width="220" height="388" rx="10"/>
+     <rect x="36" y="56" width="180" height="56" rx="6"/>
+     <rect x="36" y="176" width="180" height="48" rx="6"/>
+     <rect x="36" y="286" width="180" height="48" rx="6"/>
+     <rect x="36" y="352" width="180" height="38" rx="6" stroke-dasharray="4 3"/>
+     <rect x="430" y="40" width="190" height="60" rx="6"/>
+     <rect x="300" y="268" width="112" height="86" rx="6"/>
+     <rect x="450" y="160" width="170" height="44" rx="6"/>
+     <rect x="450" y="226" width="170" height="44" rx="6"/>
+     <rect x="450" y="292" width="170" height="44" rx="6"/>
+     <rect x="450" y="364" width="170" height="40" rx="6" stroke-dasharray="4 3"/>
+     <path d="M126 112V174" marker-end="url(#ah)"/>
+     <path d="M216 84H226V306H218" marker-end="url(#ah)"/>
+     <path d="M216 196H330V70H428" marker-end="url(#ah)"/>
+     <path d="M126 334V350" marker-end="url(#ah)"/>
+     <path d="M300 330H218" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+     <path d="M620 182H630V384H622" stroke-dasharray="3 3" marker-end="url(#ah)"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2.2">
+     <path d="M216 300H298" marker-end="url(#aa)"/>
+     <path d="M412 300L448 184" marker-end="url(#aa)"/>
+     <path d="M412 306L448 250" marker-end="url(#aa)"/>
+     <path d="M412 312L448 314" marker-end="url(#aa)"/>
+    </g>
+    <g fill="currentColor" font-size="12" text-anchor="middle">
+     <text x="126" y="38" font-size="13" font-weight="600">Host app (chat, IDE, agent)</text>
+     <text x="126" y="80" font-weight="600">LLM (any vendor)</text>
+     <text x="126" y="98" font-size="11">sees tool names and schemas</text>
+     <text x="126" y="197" font-weight="600">MCP client A</text>
+     <text x="126" y="213" font-size="11">one client per server</text>
+     <text x="126" y="307" font-weight="600">MCP client B</text>
+     <text x="126" y="323" font-size="11">sends _meta, echoes requestState</text>
+     <text x="126" y="375" font-size="11">consent and elicitation UI</text>
+     <text x="134" y="148" font-size="11" text-anchor="start">selects tool</text>
+     <text x="338" y="140" font-size="11" text-anchor="start">JSON-RPC over stdio</text>
+     <text x="525" y="66" font-weight="600">Local server</text>
+     <text x="525" y="84" font-size="11">subprocess, same machine</text>
+     <text x="258" y="292" font-size="11">tools/call</text>
+     <text x="258" y="346" font-size="11">result</text>
+     <text x="356" y="292" font-weight="600">Gateway / WAF</text>
+     <text x="356" y="312" font-size="11">routes on headers</text>
+     <text x="356" y="328" font-size="11">Mcp-Method,</text>
+     <text x="356" y="342" font-size="11">Mcp-Name</text>
+     <text x="356" y="376" font-size="11">round-robin, no stickiness</text>
+     <text x="535" y="150" font-size="11">remote server instances, no session</text>
+     <text x="535" y="187">instance 1</text>
+     <text x="535" y="253">instance 2</text>
+     <text x="535" y="319">instance 3</text>
+     <text x="535" y="388" font-size="11">app state: handles, tasks</text>
+    </g>
+   </svg>
+   <figcaption>MCP has no protocol session. The accent path is one self-contained <code>tools/call</code>. Any instance can answer it, and state shared across calls lives in the application, not in the transport.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: self-describing JSON-RPC requests over two transports, with features in layers</h2>
+ <p>MCP has three roles. The <b>host</b> is the AI application the user runs. Inside it, one <b>client</b> per connection talks to one <b>server</b>, which exposes capabilities. Messages are JSON-RPC 2.0. MCP defines no runtime: the host chooses the model and runs the agent loop, decides when to call tools and asks the user for consent. The 2026-07-28 revision removed the <code>initialize</code> handshake and the <code>Mcp-Session-Id</code> header. Each request now carries <code>io.modelcontextprotocol/protocolVersion</code>, <code>clientCapabilities</code> and (SHOULD) <code>clientInfo</code> in <code>_meta</code>.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>What it defines</th><th>2026-07-28 state</th></tr></thead>
+  <tbody>
+   <tr><td>Base protocol</td><td>JSON-RPC requests, results, errors; <code>_meta</code>; a required <code>resultType</code> on every result</td><td><code>resultType</code> is <code>complete</code>, <code>input_required</code>, or <code>task</code> (Tasks extension). Error codes -32020 to -32099 are reserved for the spec.</td></tr>
+   <tr><td>Discovery</td><td><code>server/discover</code>: supported versions, capabilities, identity</td><td>Servers MUST implement it. Clients MAY call it first, or just send requests.</td></tr>
+   <tr><td>Transports</td><td>stdio (local subprocess) and Streamable HTTP (POST; the reply is JSON or an SSE stream)</td><td><code>Mcp-Method</code> and <code>Mcp-Name</code> headers are required. <code>x-mcp-header</code> can mirror tool args into <code>Mcp-Param-*</code> headers. SSE resumability was removed. Legacy HTTP+SSE is Deprecated.</td></tr>
+   <tr><td>Server features</td><td>Tools (model-controlled), Resources (app-controlled data by URI), Prompts (user-controlled templates)</td><td>Lists are cacheable (<code>ttlMs</code>, <code>cacheScope</code>). Change notifications go over one opt-in <code>subscriptions/listen</code> stream.</td></tr>
+   <tr><td>Client features</td><td>Elicitation (ask the user), Sampling (server borrows the host LLM), Roots (filesystem scope)</td><td>All three are reached only through MRTR. Sampling and Roots are Deprecated.</td></tr>
+   <tr><td>Authorization</td><td>OAuth-based authorization for HTTP servers</td><td>CIMD is preferred, and DCR is Deprecated. RFC 9207 <code>iss</code> is checked. Credentials are bound to their issuer.</td></tr>
+   <tr><td>Extensions</td><td>Opt-in features named <code>{vendor}/{name}</code> and negotiated in <code>capabilities.extensions</code></td><td>Stable: MCP Apps, OAuth Client Credentials, Enterprise-Managed Auth. Beta: Tasks (headed for Core), Skills, Server Cards, Events.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One tool call, end to end</h3>
+ <ol>
+  <li>The host gets the tool catalog with <code>tools/list</code>. It may cache the catalog for <code>ttlMs</code>, and deterministic ordering keeps the LLM prompt cache stable. Then it puts names, descriptions and <code>inputSchema</code> into the model context.</li>
+  <li>The model picks a tool. The host may ask the user to confirm (the spec says a human SHOULD be able to deny invocations). The client sends <code>tools/call</code> with the arguments and the per-request <code>_meta</code>.</li>
+  <li>Over HTTP, a gateway can route, rate-limit or block the request using only its headers. Any server instance can handle it.</li>
+  <li>If the server needs more, it returns <code>resultType: "input_required"</code> with <code>inputRequests</code> (an elicitation form, for example) and an opaque <code>requestState</code>. The original request ends there.</li>
+  <li>The client gets the answers and <em>retries</em> with a new JSON-RPC id, <code>inputResponses</code> and the same <code>requestState</code>. The server rebuilds its context from the blob alone, and it must verify the blob&#8217;s integrity.</li>
+  <li>The final result carries <code>content</code> (text, image, audio, resource links) and, if the tool declares <code>outputSchema</code>, a conforming <code>structuredContent</code>. If the tool failed but the model could fix it, the result has <code>isError: true</code>.</li>
+  <li>For long work under the Tasks extension, the server instead returns <code>resultType: "task"</code> with a <code>taskId</code> it has already stored durably. The client polls <code>tasks/get</code>, answers mid-flight input with <code>tasks/update</code>, and can resume polling after a restart.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 400" role="img" aria-label="Sequence: tools/call returns input_required with requestState; the client asks the user and retries with inputResponses; the server returns either a complete result or a task handle that the client polls.">
+   <defs>
+    <marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="ba" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="40" y="12" width="100" height="30" rx="6"/>
+    <rect x="250" y="12" width="100" height="30" rx="6"/>
+    <rect x="510" y="12" width="100" height="30" rx="6"/>
+    <path d="M90 42V392M300 42V392M560 42V392" stroke-dasharray="2 4" stroke-width="1"/>
+    <path d="M558 110H302" stroke-dasharray="5 4" marker-end="url(#bh)"/>
+    <path d="M298 150H92" marker-end="url(#bh)"/>
+    <path d="M92 182H298" stroke-dasharray="5 4" marker-end="url(#bh)"/>
+    <path d="M558 262H302" stroke-dasharray="5 4" marker-end="url(#bh)"/>
+    <path d="M558 300H302" stroke-dasharray="5 4" marker-end="url(#bh)"/>
+    <path d="M302 340H558" marker-end="url(#bh)"/>
+    <path d="M558 378H302" stroke-dasharray="5 4" marker-end="url(#bh)"/>
+   </g>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2.2">
+    <path d="M302 72H558" marker-end="url(#ba)"/>
+    <path d="M302 222H558" marker-end="url(#ba)"/>
+   </g>
+   <g fill="currentColor" font-size="11" text-anchor="middle">
+    <text x="90" y="32" font-size="12" font-weight="600">User</text>
+    <text x="300" y="32" font-size="12" font-weight="600">Client</text>
+    <text x="560" y="32" font-size="12" font-weight="600">Server</text>
+    <text x="430" y="66">1  tools/call  id 1, _meta</text>
+    <text x="430" y="104">2  input_required + requestState</text>
+    <text x="195" y="144">3  elicitation form</text>
+    <text x="195" y="176">4  accept + content</text>
+    <text x="430" y="216">5  retry id 2: inputResponses, requestState</text>
+    <text x="430" y="256">6a  complete: content, structuredContent</text>
+    <text x="430" y="294">6b  or task: taskId, pollIntervalMs</text>
+    <text x="430" y="334">7  tasks/get taskId (also after restart)</text>
+    <text x="430" y="372">8  completed: result</text>
+    <text x="195" y="262" text-anchor="middle">no server memory between</text>
+    <text x="195" y="278" text-anchor="middle">1 and 5: state rides in the blob</text>
+   </g>
+  </svg>
+  <figcaption>Multi Round-Trip Requests replace server-initiated calls. A pause for a human is two independent requests joined by a client-held blob. Only the Tasks extension (6b to 8) adds a durable handle stored on the server.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>No conversation state lives in the protocol. The <b>host</b> owns the conversation, model context and consent records. During a multi-round-trip pause, the <b>client</b> holds the <code>requestState</code>. Under Tasks it should also persist <code>taskId</code> durably. The <b>server</b> owns application state behind explicit handles that a tool returns and the model passes back as arguments, such as a basket id or a browser context. The Tasks extension requires the server to store a task before it returns the handle. A dropped Streamable HTTP response stream now loses the in-flight request, and the client must re-issue it with a new id.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: trade server memory for horizontal scale and intermediary visibility</h2>
+ <div class="dec"><h3>Stateless core: no handshake, no session id (SEP-2575, SEP-2567)</h3><p>Version, capabilities and client identity travel in every request&#8217;s <code>_meta</code>. List results may not vary per connection, though they may vary by the caller&#8217;s authorization.</p><p class="why">Why: any request can reach any instance behind a plain round-robin balancer, with no shared session store. Cost: every request is larger, existing session-based servers face a breaking migration, and state across calls becomes the tool designer&#8217;s job through explicit handles the model must carry forward.</p></div>
+ <div class="dec"><h3>Multi Round-Trip Requests instead of server-to-client requests (SEP-2322)</h3><p>Elicitation, sampling and roots requests come back as an <code>input_required</code> result. The client retries the original call with answers and an opaque <code>requestState</code>.</p><p class="why">Why: the server needs no held-open stream and no sticky routing, and a pause can last as long as the client wants. Cost: the server must treat <code>requestState</code> as attacker-controlled. It must protect integrity with HMAC or AEAD, and should bind the principal, a TTL and the originating request. Single use is not guaranteed, and the server must re-run any work it did before the pause.</p></div>
+ <div class="dec"><h3>Long-running work moved out of core into a Tasks extension (SEP-2663)</h3><p><code>io.modelcontextprotocol/tasks</code> uses poll-based <code>tasks/get</code>, <code>tasks/update</code> for input and cooperative <code>tasks/cancel</code>. The server decides per request whether to create a task.</p><p class="why">Why: the experimental Tasks in 2025-11-25 used a blocking <code>tasks/result</code> that did not fit a stateless core. Moving it to an extension lets it evolve faster. Cost: durability is optional. Clients and servers must both opt in, and host support varies (it is Beta as of Dec 2026).</p></div>
+ <div class="dec"><h3>Typed tool contracts via JSON Schema 2020-12</h3><p><code>inputSchema</code> is required. If a tool declares <code>outputSchema</code>, its results MUST include conforming <code>structuredContent</code>, which can be any JSON value since this revision (SEP-2106). Clients SHOULD validate it.</p><p class="why">Why: hosts and code can consume results without parsing prose, which makes non-LLM computations first-class tool results. Cost: annotations such as <code>readOnlyHint</code> are untrusted unless the server is trusted. Validation is a client SHOULD, and backwards compatibility still asks servers to repeat the JSON as text.</p></div>
+ <div class="dec"><h3>Routing metadata in HTTP headers (SEP-2243)</h3><p><code>Mcp-Method</code> and <code>Mcp-Name</code> are required, must match the body (otherwise <code>HeaderMismatch</code>), and are optionally joined by per-argument <code>Mcp-Param-*</code> headers.</p><p class="why">Why: gateways, WAFs and rate limiters can work without parsing JSON. Cost: the request is duplicated across headers and body, and any argument mirrored into a header is visible to intermediaries.</p></div>
+ <div class="dec"><h3>Deprecate what assumes a host-side LLM or a live connection (SEP-2577)</h3><p>Roots, Sampling and Logging are Deprecated under a new policy with a minimum 12-month window. The suggested replacements are tool parameters, direct LLM provider calls, and stderr or OpenTelemetry.</p><p class="why">Why: these features need the server to reach back into the client mid-request, which is what the stateless core removes. Cost: servers that relied on borrowing the host&#8217;s model through Sampling must now hold their own provider keys.</p></div>
+ <div class="dec"><h3>Extensions with a staged lifecycle (SEP-3392)</h3><p>Extensions are named <code>{vendor-prefix}/{name}</code>, disabled by default, and move from Experimental to Beta to Stable or Core. Stable revisions are tied to core spec revisions and do not change.</p><p class="why">Why: the core can stay small while UI, auth and async features move at their own pace. Cost: what an MCP server can do now depends on which extensions each host supports, so implementers must check a client matrix.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent tool interop, partial durability, nothing for multi-agent or evals</h2>
+ <p class="meta">Ratings measure what the protocol enables for a harness built on it, not what any one SDK ships.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The protocol never names a model. Any host with any LLM vendor can consume any server. AWS, Google Cloud and Microsoft Foundry are among the partners quoted at the 2026-07-28 launch. Deprecating Sampling removes the one place a server could depend on the host&#8217;s model.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A classifier, DMN engine or RL policy can sit behind a tool with typed <code>inputSchema</code> and <code>outputSchema</code> and return <code>structuredContent</code>. But tools are defined as &quot;model-controlled&quot;. There is no tensor type, and no determinism, version or explanation fields beyond free-form <code>_meta</code>.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Under the Tasks extension, a task is stored before its handle is returned, and a client can resume polling by <code>taskId</code> after a crash. In the core, a broken stream loses the request (SSE resumability was removed). There is no replay or exactly-once guarantee.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Elicitation forms with a JSON Schema (<code>requestedSchema</code>) and URL-mode elicitation work through MRTR. The Tasks extension adds an <code>input_required</code> status that can wait any length of time. The spec says hosts SHOULD let a human deny tool calls, but approval UX is left to each host.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Out of scope. You can wrap an agent as a tool, but MCP has no agent identity, no delegation and no conversation between peers. The ecosystem defers this to A2A.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>This is the de facto standard for tool access. It has cacheable catalogs, deterministic ordering for the prompt cache, and resources and prompts alongside tools. The client must handle tool-name collisions across servers by prefixing.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Resources (URI-addressed data, with subscriptions) and Prompts provide context. MCP defines nothing for memory, conversation history or context compaction. Those belong to the host.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>W3C <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code> travel in <code>_meta</code> (SEP-414), and routing headers make traffic easy to meter. Logging is deprecated in favor of OpenTelemetry. The OTel GenAI MCP conventions exist but are still at Development stability.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Not addressed. Conformance scenarios exist for extension graduation, but the protocol has nothing for scoring agent or tool behavior.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A response can be an SSE stream that carries request-scoped <code>notifications/progress</code> before the result. <code>subscriptions/listen</code> delivers list and resource changes. Partial tool output has no standard chunk type.</p></div>
+ <div class="cap"><b>Auth &amp; security</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>OAuth-based authorization uses CIMD, RFC 9207 issuer checks and issuer-bound credentials, with Stable machine-to-machine and enterprise-managed auth extensions. The spec cannot stop prompt injection through tool descriptions or results, so it marks annotations untrusted.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The core is stateless, lists are cacheable with <code>cacheScope</code> public or private, and routing happens in headers. A remote server scales like any stateless HTTP API.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a tool is a schema pair, and a pause is a retry</h2>
+ <h3>Core types</h3>
+ <ul>
+  <li><b>Tool</b>: <code>name</code> (1–128 chars, unique per server), <code>title</code>, <code>description</code>, <code>icons</code>, <code>inputSchema</code> (required), <code>outputSchema</code>, <code>annotations</code>.</li>
+  <li><b>CallToolResult</b>: <code>resultType</code>, <code>content[]</code> (text, image, audio, resource_link, resource; MIME-typed, with audience and priority annotations), <code>structuredContent</code>, <code>isError</code>.</li>
+  <li><b>InputRequiredResult</b>: <code>inputRequests</code> (a map of ElicitRequest, CreateMessageRequest or ListRootsRequest) plus <code>requestState</code>. Allowed only on <code>tools/call</code>, <code>resources/read</code> and <code>prompts/get</code>.</li>
+  <li><b>CacheableResult</b>: <code>ttlMs</code> and <code>cacheScope</code> on discover, list and read results.</li>
+  <li><b>Task</b> (extension): <code>taskId</code>, status (<code>working</code>, <code>input_required</code>, <code>completed</code>, <code>failed</code>, <code>cancelled</code>), <code>ttlMs</code>, <code>pollIntervalMs</code>, and <code>result</code> or <code>error</code> when terminal.</li>
+ </ul>
+ <h3>Wire sample: a classifier exposed as a typed tool, paused for approval</h3>
+ <p>Shapes follow the 2026-07-28 Tools and MRTR pages. The tool and values are illustrative.</p>
+<pre><code>// tools/list entry
+{ "name": "score_claim",
+  "inputSchema":  { "type": "object", "properties": { "claim_id": { "type": "string" } },
+                    "required": ["claim_id"] },
+  "outputSchema": { "type": "object", "properties": {
+                      "label": { "type": "string" }, "score": { "type": "number" },
+                      "model_version": { "type": "string" } },
+                    "required": ["label", "score", "model_version"] } }
+
+// 1. request: every call is self-describing
+{ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+  "params": { "name": "score_claim", "arguments": { "claim_id": "C-881" },
+    "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+               "io.modelcontextprotocol/clientCapabilities": { "elicitation": {} },
+               "io.modelcontextprotocol/clientInfo": { "name": "vian", "version": "0.1.0" } } } }
+
+// 2. server needs a human decision; it keeps nothing
+{ "jsonrpc": "2.0", "id": 1, "result": { "resultType": "input_required",
+    "inputRequests": { "approve": { "method": "elicitation/create",
+      "params": { "mode": "form", "message": "Release PII to scorer?",
+        "requestedSchema": { "type": "object",
+          "properties": { "ok": { "type": "boolean" } }, "required": ["ok"] } } } },
+    "requestState": "&lt;AEAD-sealed: principal, ttl, digest of call&gt;" } }
+
+// 3. retry with a NEW id, the answer, and the same blob
+{ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+  "params": { "name": "score_claim", "arguments": { "claim_id": "C-881" },
+    "inputResponses": { "approve": { "action": "accept", "content": { "ok": true } } },
+    "requestState": "&lt;same blob&gt;", "_meta": { "...": "..." } } }
+
+// 4. typed result
+{ "jsonrpc": "2.0", "id": 2, "result": { "resultType": "complete",
+    "content": [ { "type": "text", "text": "{\"label\":\"fraud\",\"score\":0.91,\"model_version\":\"gbm-7\"}" } ],
+    "structuredContent": { "label": "fraud", "score": 0.91, "model_version": "gbm-7" } } }</code></pre>
+ <p class="meta">Error split: an unknown tool or malformed request returns a JSON-RPC error (for example -32602). A business or validation failure returns a normal result with <code>isError: true</code>, so the model can correct itself.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>It is the industry&#8217;s tool contract. One server works across vendors&#8217; hosts, with Tier-1 SDKs in four languages and close to half a billion SDK downloads a month (vendor-stated).</li>
+  <li>The stateless core means remote servers scale and fail over like ordinary HTTP services. A dead instance costs one retry, not a session.</li>
+  <li>MRTR is a clean, verifiable model for pausing: the approval state is a signed blob, so no server memory has to survive the wait.</li>
+  <li><code>outputSchema</code> with <code>structuredContent</code> gives typed, machine-checkable results, which suits deterministic and non-LLM components.</li>
+  <li>Governance is explicit: numbered SEPs, a 12-month deprecation window, a deprecated-features registry, and a staged extension lifecycle under the Linux Foundation.</li>
+  <li>The design is gateway-friendly. Header routing, cache hints and OTel trace context fit enterprise infrastructure without custom parsing.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Revisions break things. 2026-07-28 removed the handshake, sessions, SSE resumability, <code>ping</code> and the old Tasks design, only months after 2025-11-25.</li>
+  <li>Durability is an optional Beta extension. Without it, a dropped stream loses in-flight work and the client has to re-issue it.</li>
+  <li>Security depends on hosts. Tool descriptions and results are prompt-injection surfaces, annotations are untrusted, and consent UX is only a SHOULD.</li>
+  <li>The vocabulary is LLM-centric (&quot;model-controlled&quot; tools, content blocks for context windows). Non-LLM metadata such as determinism, version and explanation is not standardized.</li>
+  <li>MRTR makes the server re-run any work done before the pause and carry context in a blob size it controls. One-time-use semantics need server-side enforcement.</li>
+  <li>Features are fragmented across extensions. Apps, Tasks and Skills behave differently by host, so the client matrix decides what actually works.</li>
+  <li>It has no agent-to-agent semantics, no evals and no memory model, so a harness still needs its own run model around it.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Exposing internal APIs to many agent hosts</h3><p>Write one server with a typed schema and OAuth, and every MCP host can use it without per-vendor plugins.</p></div>
+  <div><h3>Wrapping deterministic engines as tools</h3><p>A rules engine, solver or classifier behind <code>outputSchema</code> returns auditable JSON that the LLM calls but does not compute.</p></div>
+  <div><h3>Approval-gated actions</h3><p>Elicitation through MRTR pauses a destructive tool for a typed confirmation, with no server-side session.</p></div>
+  <div><h3>Long jobs from chat</h3><p>CI runs, batch imports and training jobs return a Tasks handle that the client can poll after a restart.</p></div>
+  <div><h3>Inline interactive UI</h3><p>With MCP Apps, a tool points to a <code>ui://</code> resource that the host renders in a sandboxed iframe, for dashboards, forms and viewers.</p></div>
+  <div><h3>Enterprise tool gateways</h3><p>Central gateways authorize, meter and audit tool traffic using the <code>Mcp-Method</code> and <code>Mcp-Name</code> headers.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> exposing or consuming tools, data and typed computations across vendors and hosts. &nbsp; <span class="nofit">Poor fit:</span> agent-to-agent delegation, durable workflow orchestration, or anything that needs exactly-once execution guarantees.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> MCP as vian&#8217;s tool edge, in both directions: consume MCP servers as tools, and project vian&#8217;s own models (classifiers, DMN, policies) outward as MCP tools with <code>inputSchema</code> and <code>outputSchema</code>. That directly addresses mononest&#8217;s LLM-only interface, because the contract is a schema pair, not a prompt.</li>
+  <li><span class="tag">Adopt</span> MRTR&#8217;s approval pattern inside vian: a pause returns an <em>input-required</em> result plus a sealed state token (principal, TTL, digest of the call). That makes approvals survive restarts, which mononest&#8217;s in-memory approvals could not, as long as vian also persists the token and the pending request in its own store.</li>
+  <li><span class="tag">Adopt</span> the per-request self-description (version, capabilities, client identity in <code>_meta</code>) and <code>traceparent</code> propagation for vian&#8217;s internal model calls. Then workers can stay stateless and replaceable.</li>
+  <li><span class="tag">Avoid</span> using MCP as vian&#8217;s durability layer. Core MCP loses in-flight requests on a broken stream, and Tasks is opt-in Beta. vian needs its own checkpointed run log, and should treat MCP task ids as external references stored in that log.</li>
+  <li><span class="tag">Avoid</span> depending on Sampling, which lets a server borrow the host&#8217;s model. It is Deprecated, and it would tie tool servers to whatever vendor the host uses, the same single-vendor coupling mononest suffered from.</li>
+  <li><span class="tag">Consider</span> adding determinism, model version and explanation to every vian result as typed fields. MCP leaves these to free-form <code>_meta</code>. vian can define them once and map them into <code>structuredContent</code> when projecting outward.</li>
+  <li><span class="tag">Consider</span> pinning to one spec revision per release and testing against the deprecated-features registry. Revisions have shipped every 3 to 8 months since 2024, with a 12-month deprecation window.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://blog.modelcontextprotocol.io/posts/2026-07-28/">MCP blog: The 2026-07-28 Specification</a>, D. Soria Parra and D. Delimarsky (28 Jul 2026)</li>
+  <li><a href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">MCP spec 2026-07-28: Key Changes</a> (28 Jul 2026)</li>
+  <li><a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr">MCP spec: Multi Round-Trip Requests</a> (2026-07-28)</li>
+  <li><a href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">MCP spec: Tools</a> (2026-07-28)</li>
+  <li><a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">MCP spec: Streamable HTTP transport</a> (2026-07-28)</li>
+  <li><a href="https://modelcontextprotocol.io/extensions/overview">MCP Extensions overview and lifecycle</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://modelcontextprotocol.io/extensions/tasks/overview">MCP Tasks extension</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://modelcontextprotocol.io/extensions/apps/overview">MCP Apps extension</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://modelcontextprotocol.io/community/governance">MCP Governance and Stewardship</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/LICENSE">MCP LICENSE (MIT to Apache-2.0 transition)</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://blog.modelcontextprotocol.io/posts/2025-12-09-mcp-joins-agentic-ai-foundation/">MCP joins the Agentic AI Foundation</a> (9 Dec 2025)</li>
+  <li><a href="https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation">Linux Foundation: formation of the Agentic AI Foundation</a> (9 Dec 2025)</li>
+  <li><a href="https://www.anthropic.com/news/model-context-protocol">Anthropic: Introducing the Model Context Protocol</a> (25 Nov 2024)</li>
+  <li><a href="https://github.com/modelcontextprotocol">GitHub: modelcontextprotocol org (servers 93k stars, python-sdk 25k, typescript-sdk 14k, spec repo 10k)</a> (21 Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/releases">OpenTelemetry semantic-conventions-genai v0.1.0</a> (21 Nov 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. Download counts are vendor-stated.</p>
+</div></section>
+
+</body>
+</html>

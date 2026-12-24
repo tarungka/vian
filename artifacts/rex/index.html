@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rex dissected</title>
+<meta name="claude:search" content="An architecture teardown of Rex, the closed-source terminal and multiplexer from Superlogical (Mitchell Hashimoto), assumed to be the rex in question. Covers its server and client model, session restore, the OSC 7501 and 7577 protocols and its API, plus pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Rex</h1>
+   <p class="lede">Rex is a closed-source, free terminal plus multiplexer from Superlogical, the company Mitchell Hashimoto announced in July 2026. A server holds every session, window and terminal, and thin clients on Mac, iPhone, iPad and (in alpha) Windows attach from anywhere. Agents drive it through a CLI, Lua and a schema-first API.</p>
+   <p class="verdict"><strong>Identification: most likely, unconfirmed.</strong> &#8220;rex&#8221; is read here as Superlogical&#8217;s Rex because it pairs with herdr: both are persistent agent-supervising terminal servers, and they share the OSC 7501 and 7577 protocols. Several unrelated &#8220;rex&#8221; repos exist. Claims marked <span class="meta">[secondary]</span> come only from press or review articles; everything else is from Superlogical&#8217;s own docs.</p>
+   <div class="facts">
+    <div><b>~140,000</b><span>People invited from the waitlist; &#8220;tens of thousands&#8221; daily users (3 Dec 2026)</span></div>
+    <div><b>Proprietary, free</b><span>License; no account, no telemetry</span></div>
+    <div><b>Undisclosed</b><span>Server language; clients built on libghostty (MIT)</span></div>
+    <div><b>Superlogical</b><span>Maker; founded by Mitchell Hashimoto (Jul 2026)</span></div>
+    <div><b>GA 3 Dec 2026</b><span>Status; public testing from 5 Oct 2026; Windows client alpha</span></div>
+    <div><b>OSC 7501 · 7577</b><span>Open status and resume specs it publishes (rev 0.4, Oct 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="Rex clients on Mac, iOS, Windows and the CLI reach one Rex server over local sockets, SSH, Tailscale or a paired relay. The server holds sessions, windows and blocks, screen history, status records and verified resume records, and saves a snapshot to disk.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="135" height="44" rx="6"/>
+     <rect x="175" y="20" width="135" height="44" rx="6"/>
+     <rect x="330" y="20" width="135" height="44" rx="6"/>
+     <rect x="485" y="20" width="135" height="44" rx="6"/>
+     <rect x="20" y="100" width="600" height="34" rx="6" stroke-dasharray="4 3"/>
+     <rect x="20" y="160" width="600" height="130" rx="8"/>
+     <rect x="40" y="190" width="260" height="40" rx="5"/>
+     <rect x="320" y="190" width="280" height="40" rx="5"/>
+     <rect x="40" y="240" width="170" height="40" rx="5" stroke="var(--acc)"/>
+     <rect x="225" y="240" width="200" height="40" rx="5"/>
+     <rect x="440" y="240" width="160" height="40" rx="5"/>
+     <rect x="40" y="330" width="130" height="40" rx="5"/>
+     <rect x="190" y="330" width="130" height="40" rx="5"/>
+     <rect x="340" y="330" width="110" height="40" rx="5"/>
+     <rect x="470" y="330" width="130" height="40" rx="5" stroke-dasharray="4 3"/>
+     <path d="M87 64v32M81 88l6 8 6-8"/>
+     <path d="M242 64v32M236 88l6 8 6-8"/>
+     <path d="M397 64v32M391 88l6 8 6-8"/>
+     <path d="M552 64v32M546 88l6 8 6-8"/>
+     <path d="M320 134v22M314 148l6 8 6-8"/>
+     <path d="M255 330v-46M249 292l6-8 6 8"/>
+     <path d="M395 290v36M389 318l6 8 6-8"/>
+     <path d="M535 290v36M529 318l6 8 6-8"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2">
+     <path d="M105 330v-46M99 292l6-8 6 8"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+     <text x="87" y="47" text-anchor="middle">Rex for Mac</text>
+     <text x="242" y="47" text-anchor="middle">iPhone / iPad</text>
+     <text x="397" y="47" text-anchor="middle">Windows (alpha)</text>
+     <text x="552" y="40" text-anchor="middle">rex CLI · Lua</text>
+     <text x="552" y="56" text-anchor="middle" font-size="11">agents via skill</text>
+     <text x="320" y="122" text-anchor="middle" font-size="11">Unix socket / named pipe · SSH · Tailscale · paired relay (E2E) · WebSocket data</text>
+     <text x="36" y="182" font-size="13" font-weight="600">Rex server (personal, shared or login mode)</text>
+     <text x="170" y="215" text-anchor="middle">sessions › windows › blocks</text>
+     <text x="460" y="215" text-anchor="middle">API: object.verb + JSON Schema</text>
+     <text x="125" y="258" text-anchor="middle">status records</text>
+     <text x="125" y="273" text-anchor="middle" font-size="11">OSC 7501</text>
+     <text x="325" y="258" text-anchor="middle">resume records</text>
+     <text x="325" y="273" text-anchor="middle" font-size="11">OSC 7577 + trust rules</text>
+     <text x="520" y="258" text-anchor="middle">screen + history</text>
+     <text x="520" y="273" text-anchor="middle" font-size="11">per terminal</text>
+     <text x="105" y="355" text-anchor="middle">claude</text>
+     <text x="255" y="355" text-anchor="middle">pi</text>
+     <text x="395" y="355" text-anchor="middle">shell</text>
+     <text x="535" y="347" text-anchor="middle">snapshot</text>
+     <text x="535" y="361" text-anchor="middle" font-size="11">servers/&lt;id&gt;/</text>
+     <text x="113" y="312" font-size="11">working, blocked…</text>
+     <text x="263" y="312" font-size="11">signed argv</text>
+     <text x="403" y="312" font-size="11">runs</text>
+     <text x="543" y="312" font-size="11">saves</text>
+     <text x="20" y="400" font-size="12">Server restart: sessions return; trusted programs re-run their reported command.</text>
+    </g>
+   </svg>
+   <figcaption>The server is the source of truth for every session; programs report their own state (orange) and their own resume command, and clients on any device are views.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one server owns sessions, every device is a client, programs describe themselves</h2>
+ <p>Rex&#8217;s docs describe it as &#8220;a new type of terminal&#8221; that &#8220;combines a native terminal app, built around the libghostty core, with a powerful multiplexer.&#8221; The source is closed, so this section draws on the public docs, the API reference and two open protocol specs. Internals the docs do not cover are marked.</p>
+
+ <h3>Components</h3>
+ <ul>
+  <li><strong>Server.</strong> It runs shells and their programs and &#8220;keeps each terminal&#8217;s screen and history and keeps running when no app is connected.&#8221; Rex for Mac runs one locally. Standalone servers run on Linux, FreeBSD and Windows.</li>
+  <li><strong>Clients.</strong> Rex for Mac, Rex for iOS (iPhone and iPad), Rex for Windows (alpha; public release expected early 2027) and the <code>rex</code> CLI. One client can connect to several servers at once.</li>
+  <li><strong>Object model.</strong> A <em>session</em> holds related work and runs whether or not anyone views it. A <em>window</em> is a tab in a session. A <em>block</em> is a pane, and &#8220;today a block is always a terminal.&#8221; Every object has a permanent id plus an optional label, which scripts use for targeting.</li>
+  <li><strong>Automation.</strong> The CLI and the Lua API &#8220;all derive dynamically from the server API&#8221;. Lua scripts can do anything a client can and react to events. The agent skill teaches Claude Code, Codex and others to use the CLI.</li>
+ </ul>
+
+ <h3>Server modes and process model</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Mode</th><th>Runs as</th><th>Who connects</th><th>Upgrade behaviour</th></tr></thead>
+  <tbody>
+   <tr><td>Personal</td><td>Your account; socket in <code>$XDG_RUNTIME_DIR/rex</code></td><td>You</td><td>Auto-started servers stop about 10 s after their last session; the docs do not say how upgrades behave</td></tr>
+   <tr><td>Shared</td><td>The <code>rex</code> system account</td><td>Members of the <code>rex</code> group; all programs run as <code>rex</code></td><td>A package upgrade restarts the service and &#8220;ends every program&#8221;; sessions are then restored</td></tr>
+   <tr><td>Login</td><td>Root, which hands each connection to that account&#8217;s own server</td><td>Accounts allowed by <code>/etc/rex/accounts.jsonc</code>; no passwords or keys, identity comes from how you connect</td><td>Account servers outlive the login server&#8217;s stop, restart or upgrade, so their sessions survive</td></tr>
+  </tbody>
+ </table></div>
+ <p>Transport: the local server uses a Unix socket or a Windows named pipe that only your account can open. Remote access uses SSH, built-in Tailscale (with a Let&#8217;s Encrypt certificate) or <em>pairing</em>. Pairing starts through a global relay and moves to a direct path when possible. Traffic is end-to-end encrypted, and the relay sees each side&#8217;s IP address and public key but not content. Terminal content streams over a WebSocket at <code>/api/data</code>, opened with a one-time ticket from <code>data.connect</code> (subprotocol such as <code>rex.data.terminal.v1</code>). The <code>server.*</code> admin methods are accepted only on the local socket; any other connection gets 403. Administrators can lock features down with a root-owned device policy, where the strictest value wins.</p>
+ <p><strong>Where terminal emulation runs is not documented.</strong> The docs say the server keeps each terminal&#8217;s screen and history, and <code>rex capture</code> prints screen and scrollback. <span class="meta">[secondary]</span> CodeSource reports that the server &#8220;tees raw PTY bytes&#8221; to clients without re-emulating, and that clients emulate with libghostty. Ganglani quotes Hashimoto saying the server has &#8220;no concept of a terminal&#8221; and that scrollback is per client. These accounts partly conflict with the docs; treat them as unverified.</p>
+
+ <h3>Session restore after a server restart</h3>
+ <figure style="max-width:640px;margin:16px 0">
+  <svg viewBox="0 0 640 330" role="img" aria-label="On server restart Rex restores each block's program by the first rule that applies: a trusted OSC 7577 report, then a detection resume rule, then a fresh shell in the last directory.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="20" width="260" height="44" rx="6"/>
+    <rect x="20" y="100" width="260" height="56" rx="6"/>
+    <rect x="20" y="192" width="260" height="56" rx="6"/>
+    <rect x="20" y="280" width="260" height="40" rx="6"/>
+    <rect x="380" y="100" width="240" height="56" rx="6" stroke="var(--acc)"/>
+    <rect x="380" y="192" width="240" height="56" rx="6"/>
+    <path d="M150 64v32M144 88l6 8 6-8"/>
+    <path d="M150 156v32M144 180l6 8 6-8"/>
+    <path d="M150 248v28M144 268l6 8 6-8"/>
+    <path d="M280 220h96M368 214l8 6-8 6"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2">
+    <path d="M280 128h96M368 122l8 6-8 6"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+    <text x="150" y="47" text-anchor="middle">server starts, reads snapshot</text>
+    <text x="150" y="124" text-anchor="middle">program reported OSC 7577</text>
+    <text x="150" y="142" text-anchor="middle">and a trust rule allows it?</text>
+    <text x="150" y="216" text-anchor="middle">a detection resume rule</text>
+    <text x="150" y="234" text-anchor="middle">names the program?</text>
+    <text x="150" y="305" text-anchor="middle">shell in the last working directory</text>
+    <text x="300" y="120" font-size="11">yes</text>
+    <text x="300" y="212" font-size="11">yes</text>
+    <text x="158" y="180" font-size="11">no</text>
+    <text x="158" y="270" font-size="11">no</text>
+    <text x="500" y="124" text-anchor="middle">run reported argv in cwd</text>
+    <text x="500" y="142" text-anchor="middle" font-size="11">fresh environment, never retried</text>
+    <text x="500" y="216" text-anchor="middle">run the rule&#8217;s resume</text>
+    <text x="500" y="234" text-anchor="middle">command</text>
+   </g>
+  </svg>
+  <figcaption>Restore is a trust decision, not a replay: a block gets its program back only if the program said how and the user&#8217;s rules allow it.</figcaption>
+ </figure>
+ <p>Quitting or restarting a client loses nothing, because the server holds the state. After a server restart, sessions, windows and blocks return with their labels, and programs restart by the rules above. The docs say Claude Code resumes and Pi resumes from 1.6.1. Codex, OpenCode, Gemini CLI, Copilot CLI and Crush ship rules but do not resume yet. Some programs are never saved: <code>claude -p</code>, programs wrapped in non-shell sandboxes, and programs you quit (removed about 2 s after exit). Program resume is off when the server runs as root or SYSTEM. Saved commands are plain text, files are 0600, and the docs warn &#8220;a saved command can hold a secret&#8221;; encryption is planned. <span class="meta">[secondary]</span> The community has built several recovery add-ons (rexume, rexurrect, rex-agent-resume), which suggests the built-in restore was not enough for some users.</p>
+
+ <h3>The two protocols</h3>
+ <ul>
+  <li><strong>OSC 7501 Program Status</strong> (rev 0.4, 10 Oct 2026). <code>ESC ] 7501 ; state=…:id=…:kind=…:progress=…:app=…:title=…:msg=… ST</code>. States are <code>idle | working | done | blocked | error | clear</code>; <code>kind</code> is <code>permission | question | auth</code>. Records form a tree by <code>/</code>-separated id, and each report replaces its record. <code>working</code> and <code>blocked</code> records drop on process exit or a new prompt (OSC 133 A), while <code>done</code> and <code>error</code> persist. Programs feature-detect with <code>?</code>. Rex shows these states on tabs and in the session picker.</li>
+  <li><strong>OSC 7577 Program Resume.</strong> The terminal puts a random 22 to 64 character <code>OSC7577_TOKEN</code> in the first process&#8217;s environment. The program reports <code>pid:time:argv(base64,…):cwd:mac</code>. <code>mac</code> is plain SHA-256 over the body, <code>:</code> and the token, not an HMAC. Reports more than about 60 s off the terminal&#8217;s clock, or older than the last report for that pid, are ignored. A resume is &#8220;only a hint&#8221;: each argv element reaches the program unchanged, and no shell text is built from it.</li>
+ </ul>
+ <p>Both specs are published under Rex&#8217;s docs but describe themselves as generic. herdr-core implements both, and the herdr TUI implements OSC 7501 root records.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: a terminal product first, with agent supervision built from open escape sequences</h2>
+ <div class="dec"><h3>The server is the source of truth; clients are disposable and cross-device</h3><p>All session state lives on the server. Any app on any device attaches and finds work as it was left.</p><p class="why">Why: agents run for hours, and people move between laptop and phone. Cost: every feature needs a client on each platform, and Windows and Android lag. Android has only community clients <span class="meta">[secondary]</span>.</p></div>
+ <div class="dec"><h3>Build on libghostty instead of a new emulator</h3><p>Clients use the MIT-licensed libghostty core, and Superlogical says it will keep upstreaming shared terminal work.</p><p class="why">Why: terminal correctness and speed come from years of Ghostty work. Cost: Rex inherits libghostty&#8217;s scope and stays tied to a project now governed by a non-profit.</p></div>
+ <div class="dec"><h3>Programs describe themselves through open protocols</h3><p>Status (OSC 7501) and resume (OSC 7577) are escape sequences any program can emit, published as specs, rather than per-agent screen scraping.</p><p class="why">Why: escape sequences work through SSH and nested shells with no SDK, and other terminals can adopt them. herdr already has. Cost: an agent that does not adopt them gets no status or resume, except through Rex&#8217;s shipped detection rules.</p></div>
+ <div class="dec"><h3>Resume is authenticated and opt-in</h3><p>Reports need a per-terminal secret token and a fresh timestamp. Restore runs only when a trust rule in <code>init.lua</code> allows the program, optionally limited to a directory.</p><p class="why">Why: any output in a terminal, including a malicious file someone <code>cat</code>s, could otherwise plant a command that runs at the next restart. Cost: setup friction. A config that fails to load means &#8220;Rex trusts nothing&#8221;, and resumed programs lose their original environment.</p></div>
+ <div class="dec"><h3>A schema-first API that generates the CLI and Lua</h3><p>Every method is <code>object.verb</code> with JSON Schema input and output and <code>additionalProperties: false</code>. <code>rex api list/describe</code> and <code>/llms.txt</code> expose it.</p><p class="why">Why: one contract serves humans, scripts and agents, and typos fail loudly. Cost: because the code is closed, the schema is the only contract, and there is no documented &#8220;run and wait for agent state&#8221; method comparable to herdr&#8217;s <code>agent.wait</code>.</p></div>
+ <div class="dec"><h3>OS identity and admin policy instead of Rex accounts</h3><p>Shared and login server modes use Unix accounts. The device policy is root-owned and the strictest value wins. There are no Rex accounts, no licence checks and no telemetry.</p><p class="why">Why: it can be adopted at work without a SaaS dependency. Cost: no per-client permissions; access to a shared server is access to the <code>rex</code> account.</p></div>
+ <div class="dec"><h3>Closed source, free for now</h3><p>The app is proprietary and free. Superlogical has not announced a business model.</p><p class="why">Why: not stated by the company. Cost: users cannot audit or fork it, and the internals (server language, emulation placement) stay opaque.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: an excellent substrate for agents, not an agent framework</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Runs any terminal program; the skill supports Claude Code, Codex, OpenCode, Pi and Antigravity CLI. Rex never calls a model.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Any process can report OSC 7501 status, including a training loop with <code>progress</code>. There is no model abstraction.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Survives every client loss. Server restart restores structure and trusted programs. A login-server upgrade keeps account servers running. Processes do not survive a restart of their own server.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Blocked and done states on tabs and in the session picker, pick-up from iPhone, and API events for client prompts. Approval happens in the agent&#8217;s own UI; Rex has no approval objects. <span class="meta">[secondary]</span> &#8220;Activity mode&#8221; groups processes by working, waiting and done.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Agents can <code>rex run</code>, <code>split</code>, <code>send</code>, <code>capture</code> and <code>wait</code> for exit. Agent-to-agent delegation, worktrees and review come from community plugins such as rex-agents, bullpen and orbital.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The CLI plus skill is the tool surface. A Community MCP server exposes only the docs and Discord, to Discord members.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Screen and history per terminal; conversation memory stays inside each agent.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>A typed event stream (block, session, client, config events), screen capture as text or HTML, and status records. No traces or cost data, and no telemetry by design.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Per-block data WebSockets with one-time tickets and versioned subprotocols, plus event subscriptions for Lua and clients.</p></div>
+ <div class="cap"><b>Security &amp; access</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Authenticated resume, an admin device policy, local-only admin methods, end-to-end encrypted pairing and OS-account isolation per user. Still no sandbox per agent.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Programs run as the server&#8217;s account. Isolation means a separate machine or account; community tools such as Glade add per-session containers <span class="meta">[secondary]</span>.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: ids and labels on sessions, windows and blocks, driven by one CLI</h2>
+ <ul>
+  <li><strong>Session / window / block</strong>, each with a permanent id (<code>session:&lt;uuid&gt;</code>, <code>block:&lt;uuid&gt;</code>) and an optional label.</li>
+  <li><strong>Block methods</strong>, namespaced by creator (for example <code>com.superlogical.terminal.format</code>), called through <code>block.method</code>. The terminal&#8217;s <code>input</code> method takes <code>parts</code> such as <code>{"paste": …}</code> and <code>{"key": "enter"}</code> and honours bracketed paste.</li>
+  <li><strong>Client methods</strong> (<code>client.perform</code>, <code>client.action</code>): one client or script can ask another to act, with a timeout.</li>
+  <li><strong>Events</strong>: <code>block_created</code>, <code>block_closed</code>, <code>session_created</code>, <code>client_prompt_requested</code> and others.</li>
+ </ul>
+ <p>Commands below are taken from Rex&#8217;s CLI, agent-skill and session-restore docs:</p>
+<pre><code># teach installed agents (Claude Code, Codex, ...) to drive Rex
+rex skill setup
+
+# run tests in a new block and wait for the exit status
+rex run --wait -- go test ./...
+
+# tail logs in a split, type into a labelled block, read its screen
+rex run --split=below --ratio 30 -- tail -f app.log
+rex send --submit 'make test'
+rex capture -b logs --trim &gt; screen.txt
+rex wait --for 10m "$B" || echo timed out
+
+# the schema-first API underneath
+rex api call server.status
+echo '{"label":"x"}' | rex api call session.create -
+
+-- init.lua: restrict which programs may resume
+rex.set("resume.trust.claude.dir", "~/code")
+
+# any program can report status (msg is base64)
+printf '\033]7501;state=blocked:kind=permission:app=deploy:msg=%s\033\\' \
+  "$(printf 'Approve prod deploy?' | base64)"</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Real cross-device continuity: a session started on a Mac is live on an iPhone or a remote Linux server with no VPN (pairing) or with Tailscale built in.</li>
+  <li>Restore is designed against injection: a token-checked OSC 7577 report plus user trust rules, documented edge cases, and resume off for root.</li>
+  <li>Open, versioned status and resume specs that other tools already implement (herdr).</li>
+  <li>A schema-first API with strict validation, from which the CLI and Lua are generated, gives one contract for humans and agents.</li>
+  <li>Enterprise-ready deployment: shared and login server modes, an admin device policy, and no accounts, licence checks or telemetry.</li>
+  <li>Terminal quality comes from libghostty, Hashimoto&#8217;s Ghostty work.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Closed source: the server language, emulation placement and failure modes cannot be audited.</li>
+  <li>Programs die on a restart of their own server (for example a shared-server upgrade); only trusted programs that support resume come back.</li>
+  <li>Thin native orchestration: no documented wait-for-agent-state primitive, and delegation, worktrees and review rely on unofficial plugins.</li>
+  <li>Platform gaps: the Windows client is alpha, Android is community-only, and Linux has no first-party desktop client.</li>
+  <li>Saved resume commands are stored in plain text and may contain secrets.</li>
+  <li>No per-agent sandbox or permission layer, so the agent-facing CLI is a privileged surface <span class="meta">[secondary: Ganglani]</span>.</li>
+  <li>Young, with no business model announced, so long-term pricing and licensing are unknown.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Agents on a dev box, checked from a phone</h3><p>Run Claude Code on a Linux server and answer its blocked prompt from an iPhone.</p></div>
+  <div><h3>Team shared machine</h3><p>A login server gives each engineer their own account server on one beefy host, under admin policy.</p></div>
+  <div><h3>Agent-assisted terminal work</h3><p>An agent with the skill opens a split, runs <code>psql</code>, reads the result and closes only what it created.</p></div>
+  <div><h3>Status from your own tools</h3><p>Long builds or deploys emit OSC 7501 so tabs show working, blocked or error.</p></div>
+  <div><h3>Base for community orchestrators</h3><p>Plugins such as rex-agents and bullpen add delegation and worktree-per-task on top of the CLI.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> people supervising interactive agents across devices who want a first-class terminal. &nbsp; <span class="nofit">Poor fit:</span> teams that need open source, audited orchestration, per-agent isolation or structured non-terminal AI workloads.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Authenticated, opt-in resume records: a per-run secret, a fresh timestamp, an argv with no shell text, and a trust rule. That is a concrete answer to mononest&#8217;s &#8220;approvals could not resume after restart&#8221;: persist a verifiable continuation, not a process.</li>
+  <li><span class="tag">Adopt</span> OSC 7501&#8217;s record tree (root plus <code>/</code>-separated child ids, <code>kind</code>, <code>progress</code>, <code>msg</code>) as the shape of vian&#8217;s run status. It fits LLM calls, classifier batches and sub-agents alike, which helps fix the &#8220;LLM-only interface&#8221; flaw.</li>
+  <li><span class="tag">Adopt</span> A schema-first control API with strict validation that generates the CLI and SDK bindings, plus an <code>llms.txt</code> help endpoint agents can read.</li>
+  <li><span class="tag">Adopt</span> Separate admin methods (local socket only) from data methods, and use one-time tickets for streaming connections.</li>
+  <li><span class="tag">Avoid</span> Leaving process survival to luck. A restart of a Rex server, like a herdr TUI restart, ends running work. vian should hold execution in a component that outlives its control plane, as herdr-core&#8217;s holder does.</li>
+  <li><span class="tag">Avoid</span> Leaving orchestration primitives to plugins. Waits on run state, delegation and approvals should be core, durable APIs in vian.</li>
+  <li><span class="tag">Consider</span> Emitting OSC 7501 and 7577 from vian&#8217;s terminal runner so vian runs show status and resume in both Rex and herdr, at no vendor cost, which counters single-vendor lock-in.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://www.superlogical.com/rex/docs/what-is-rex">Rex docs: What is Rex</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/features/session-restore">Rex docs: Session restore</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/automate/server-api">Rex docs: Server API</a> and <a href="https://www.superlogical.com/rex/docs/reference/api">API reference</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/reference/cli">Rex docs: CLI reference</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/automate/agent-skill">Rex docs: Agent skill</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/linux/server-modes">Rex docs: Server modes</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/server/device-policy">Rex docs: Device policy</a> and <a href="https://www.superlogical.com/rex/docs/security/privacy">Privacy</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/build/program-status">OSC 7501 Program Status Protocol, rev 0.4</a> (10 Oct 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/build/program-resume">OSC 7577 Program Resume Protocol</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://www.superlogical.com/updates">Superlogical updates: &#8220;Rex is now available to everyone&#8221;</a> (3 Dec 2026)</li>
+  <li><a href="https://mitchellh.com/writing/superlogical">Mitchell Hashimoto: Superlogical</a> (29 Jul 2026)</li>
+  <li><a href="https://www.infoworld.com/article/4204427/hashimotos-superlogical-bets-that-agentic-software-development-needs-more-than-a-better-terminal.html">InfoWorld on Superlogical</a> (3 Aug 2026) [secondary]</li>
+  <li><a href="https://codesource.io/blog/superlogical-rex-architecture-libghostty-multiplexer">CodeSource: Rex architecture</a> (4 Dec 2026) [secondary]</li>
+  <li><a href="https://www.kunalganglani.com/blog/rex-terminal-ai-agent-multiplexer">Kunal Ganglani: Rex review</a> (undated, Dec 2026) [secondary; its &#8220;over 100,000 daily active testers&#8221; conflicts with Superlogical&#8217;s &#8220;tens of thousands&#8221; daily users]</li>
+  <li><a href="https://github.com/beejmaxx/awesome-rex">awesome-rex community list</a> (649 stars, GitHub API, 21 Dec 2026) [community]</li>
+  <li><a href="https://github.com/lapierrejl/rex-agents">rex-agents README</a> (&#8220;Not made or endorsed by Superlogical&#8221;) [community]</li>
+  <li><a href="https://github.com/herdrdev/herdr-app">herdr-app README</a>, which links OSC 7577 to Rex&#8217;s docs (16 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. The identification of &#8220;rex&#8221; as Superlogical&#8217;s Rex is the most likely reading but has not been confirmed with the requester.</p>
+</div></section>
+
+</body>
+</html>

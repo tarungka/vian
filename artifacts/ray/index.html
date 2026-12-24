@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ray dissected</title>
+<meta name="claude:search" content="A teardown of Ray, Anyscale&#x27;s open source distributed compute engine, including Ray Core, Ray Serve, Serve LLM and RLlib. Covers the ownership-based architecture, failure model, design decisions, pros and cons, use cases and lessons for a model-agnostic, durable agent harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Ray</h1>
+   <p class="lede">Ray is an open source distributed compute engine for Python, developed mainly by Anyscale. Ray Core provides remote tasks, stateful actors and a shared-memory object store. Libraries built on it handle model serving (Ray Serve, Serve LLM), reinforcement learning (RLlib), data processing, training and tuning.</p>
+   <p class="verdict">Of everything reviewed here, Ray is the best layer for running mixed models (LLMs, classifiers, RL policies) on CPUs and GPUs. It does not provide durability. State lives in process memory, objects die with their owner, and Ray Workflows, the library that used to add persistence, is deprecated and has no replacement.</p>
+   <div class="facts">
+    <div><b>44,571</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Python / C++</b><span>Python API on a C++ core (Java frontend too)</span></div>
+    <div><b>Anyscale</b><span>Maker; Ray is a PyTorch Foundation project since Oct 2025</span></div>
+    <div><b>2.61.0</b><span>Latest release (5 Dec 2026)</span></div>
+    <div><b>Deprecated</b><span>Ray Workflows, the durable layer (Mar 2025)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 460" role="img" aria-label="Ray cluster: a driver leases a worker from its local raylet and pushes the task to it directly. Each worker keeps an ownership table. Raylets schedule work and host the Plasma object store. The GCS on the head node holds cluster metadata and writes through to Redis only if configured.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+     <rect x="20" y="20" width="600" height="110" rx="8" stroke-dasharray="5 4"/>
+     <rect x="40" y="52" width="130" height="60" rx="6"/>
+     <rect x="250" y="52" width="150" height="60" rx="6"/>
+     <rect x="470" y="52" width="130" height="60" rx="6" stroke-dasharray="4 3"/>
+     <rect x="20" y="190" width="290" height="220" rx="8" stroke-dasharray="5 4"/>
+     <rect x="330" y="190" width="290" height="220" rx="8" stroke-dasharray="5 4"/>
+     <rect x="40" y="225" width="120" height="165" rx="6"/>
+     <rect x="180" y="225" width="115" height="165" rx="6"/>
+     <rect x="345" y="225" width="115" height="165" rx="6"/>
+     <rect x="480" y="225" width="120" height="165" rx="6"/>
+     <path d="M40 300 H160 M480 300 H600"/>
+     <path d="M400 82 H462" /><path d="M456 77 L463 82 L456 87"/>
+     <path d="M276 112 V218" stroke-dasharray="3 3"/><path d="M271 212 L276 219 L281 212"/>
+     <path d="M374 112 V218" stroke-dasharray="3 3"/><path d="M369 212 L374 219 L379 212"/>
+     <path d="M100 390 V438 H540 V398"/><path d="M535 404 L540 397 L545 404"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linejoin="round">
+     <path d="M80 112 V218"/><path d="M75 212 L80 219 L85 212"/>
+     <path d="M150 112 L232 218"/><path d="M224 214 L233 219 L233 209"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+     <text x="30" y="40" font-size="11">HEAD NODE</text>
+     <text x="105" y="78" text-anchor="middle" font-weight="600">Driver</text>
+     <text x="105" y="96" text-anchor="middle" font-size="11">your main(); owns results</text>
+     <text x="325" y="78" text-anchor="middle" font-weight="600">GCS</text>
+     <text x="325" y="96" text-anchor="middle" font-size="11">nodes, actors, placement groups</text>
+     <text x="535" y="78" text-anchor="middle" font-weight="600">Redis</text>
+     <text x="535" y="96" text-anchor="middle" font-size="11">optional, for GCS HA</text>
+     <text x="431" y="74" text-anchor="middle" font-size="11">writes</text>
+     <text x="325" y="150" text-anchor="middle" font-size="11">health checks,</text>
+     <text x="325" y="164" text-anchor="middle" font-size="11">resource view</text>
+     <text x="88" y="160" font-size="11" fill="var(--acc)">1 lease worker</text>
+     <text x="196" y="150" font-size="11" fill="var(--acc)">2 push task</text>
+     <text x="196" y="164" font-size="11" fill="var(--acc)">spec (gRPC)</text>
+     <text x="30" y="208" font-size="11">WORKER NODE</text>
+     <text x="340" y="208" font-size="11">WORKER NODE</text>
+     <text x="100" y="250" text-anchor="middle" font-weight="600">Raylet</text>
+     <text x="100" y="270" text-anchor="middle" font-size="11">scheduler,</text>
+     <text x="100" y="285" text-anchor="middle" font-size="11">worker leases</text>
+     <text x="100" y="325" text-anchor="middle" font-weight="600">Plasma</text>
+     <text x="100" y="345" text-anchor="middle" font-size="11">shared-memory</text>
+     <text x="100" y="360" text-anchor="middle" font-size="11">object store,</text>
+     <text x="100" y="375" text-anchor="middle" font-size="11">spills to disk</text>
+     <text x="237" y="250" text-anchor="middle" font-weight="600">Worker</text>
+     <text x="237" y="272" text-anchor="middle" font-size="11">core worker (C++)</text>
+     <text x="237" y="292" text-anchor="middle" font-size="11">ownership table:</text>
+     <text x="237" y="307" text-anchor="middle" font-size="11">ref counts,</text>
+     <text x="237" y="322" text-anchor="middle" font-size="11">object locations</text>
+     <text x="237" y="347" text-anchor="middle" font-size="11">in-process store</text>
+     <text x="237" y="362" text-anchor="middle" font-size="11">(objects ≤ 100 KB)</text>
+     <text x="402" y="250" text-anchor="middle" font-weight="600">Actor</text>
+     <text x="402" y="272" text-anchor="middle" font-size="11">stateful worker;</text>
+     <text x="402" y="287" text-anchor="middle" font-size="11">state in memory</text>
+     <text x="402" y="312" text-anchor="middle" font-size="11">restarts via</text>
+     <text x="402" y="327" text-anchor="middle" font-size="11">max_restarts;</text>
+     <text x="402" y="342" text-anchor="middle" font-size="11">state is lost</text>
+     <text x="540" y="250" text-anchor="middle" font-weight="600">Raylet</text>
+     <text x="540" y="270" text-anchor="middle" font-size="11">scheduler,</text>
+     <text x="540" y="285" text-anchor="middle" font-size="11">worker leases</text>
+     <text x="540" y="325" text-anchor="middle" font-weight="600">Plasma</text>
+     <text x="540" y="345" text-anchor="middle" font-size="11">shared-memory</text>
+     <text x="540" y="360" text-anchor="middle" font-size="11">object store</text>
+     <text x="320" y="452" text-anchor="middle" font-size="11">3 large objects copied between nodes on demand</text>
+    </g>
+   </svg>
+   <figcaption>Each worker keeps the metadata for the objects it created; this is Ray's ownership model. The GCS stores only cluster metadata, and that is lost on failure unless the GCS writes through to Redis.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: decentralized ownership on a thin control plane, with libraries built as actors</h2>
+ <p>A Ray cluster is a head node plus any number of worker nodes. Every node runs a <b>raylet</b>, which pairs a local scheduler with a shared-memory object store (Plasma), and a pool of <b>worker processes</b>. The head node also runs the <b>Global Control Service (GCS)</b>, and usually the <b>driver</b>, which is the process running your top-level program. Every component is written in C++. Python, Java and C++ frontends all embed the same "core worker" library, and that library holds the ownership table and the in-process object store [1].</p>
+ <p>Most metadata never reaches a central store. Whichever worker creates an <code>ObjectRef</code>, by calling <code>f.remote()</code> or <code>ray.put()</code>, becomes that object's <b>owner</b>. The owner tracks reference counts and locations and makes sure the creating task runs. The GCS holds only data that changes rarely and that many workers read: node membership, actor locations, placement groups, pickled function definitions and a small key-value store [1].</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Holds</th><th>On failure</th></tr></thead>
+  <tbody>
+   <tr><td>Worker (core worker)</td><td>Ownership table, small objects (up to 100 KB by default) inline in its heap, and specs of pending tasks it may need to re-run for lineage.</td><td>Everything it owns becomes unreachable. Any caller gets <code>OwnerDiedError</code>, even if physical copies still exist [1][2].</td></tr>
+   <tr><td>Raylet + Plasma</td><td>Local task queue, worker leases, large objects in shared memory, and objects spilled to local disk.</td><td>Workers on that node fate-share with the raylet. Lost objects can be rebuilt by re-running the tasks that made them (lineage) [1].</td></tr>
+   <tr><td>GCS</td><td>Nodes, actors, placement groups, the function table, runtime envs and a small KV store.</td><td>Held in memory by default. Recovers only if backed by HA Redis, and even then no actors or workers can be created during recovery. Running tasks keep going [1].</td></tr>
+   <tr><td>Actor</td><td>Whatever your class keeps in memory.</td><td>Restarted if <code>max_restarts</code> allows. The constructor runs again, and earlier state is gone unless you saved it somewhere yourself.</td></tr>
+   <tr><td>Serve controller</td><td>Deployment targets, replica sets and autoscaling decisions.</td><td>Checkpointed to the GCS and restarted by Ray. Requests keep flowing in the meantime, but autoscaling pauses [3].</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One task, end to end</h3>
+ <ol>
+  <li>The caller runs <code>f.remote(x)</code> and immediately gets back an <code>ObjectRef</code>. The caller is now the owner of the result.</li>
+  <li>Small arguments get copied into the task spec. A large argument is first <code>ray.put()</code> into Plasma, and only its reference goes into the spec. The owner waits until every <code>ObjectRef</code> argument exists somewhere in the cluster.</li>
+  <li>The owner asks its local raylet for a <b>worker lease</b>. The distributed scheduler can spill the request over to another node. It also pulls large arguments to the chosen node, then grants the lease.</li>
+  <li>The owner sends the task spec over gRPC <b>straight to the leased worker</b>, bypassing the raylet. The worker fetches the pickled function from the GCS the first time it needs it.</li>
+  <li>The worker sends small results back inline to the owner's in-process store. Large results go into local Plasma, and the worker just tells the owner where they are.</li>
+  <li>When the process dies (a system failure), the task is retried up to <code>max_retries</code> times. When your code raises an exception (an application failure), the error is stored as the result. It is not retried unless the exception type is listed in <code>retry_exceptions</code> [1].</li>
+ </ol>
+ <p>This path takes about one round trip, under 200 µs, and handles roughly 10k tasks/s per client, scaling linearly across clients. Those numbers come from the Ray team's whitepaper (Oct 2022) [1].</p>
+
+ <h3>Libraries are applications of Core</h3>
+ <p><b>Ray Serve</b> runs one controller actor, an HTTP or gRPC proxy actor (on the head node by default, optionally on every node) and replica actors for each deployment. A <code>DeploymentHandle</code> sends requests to replicas using "power of two choices" routing, capped by <code>max_ongoing_requests</code>. Handle calls between deployments skip the proxy. The autoscaler runs inside the controller and works from queue-length metrics that handles and replicas push to it [3]. <b>Serve LLM</b> specializes this setup. An <code>LLMServer</code> deployment wraps one engine instance, vLLM or SGLang, through an <code>LLMEngine</code> protocol. An <code>OpenAiIngress</code> provides <code>/v1/chat/completions</code>, <code>/v1/completions</code> and <code>/v1/embeddings</code>. Routing can be prefix-aware or session-aware, and prefill and decode can be split into separate deployments [4]. In Ray 2.61, <code>KVAwareRouter</code> gained session pinning, LoRA support and Anthropic <code>/v1/messages</code> support, and new replicas can copy weights from a running replica (ModelExpress) [7].</p>
+ <figure>
+  <svg viewBox="0 0 760 300" role="img" aria-label="Ray Serve request path: client to proxy to ingress replica, which calls an LLMServer deployment and a classifier deployment through deployment handles. The Serve controller creates and scales replicas and checkpoints to the GCS.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+    <rect x="20" y="115" width="90" height="56" rx="6"/>
+    <rect x="150" y="108" width="130" height="70" rx="6"/>
+    <rect x="320" y="100" width="160" height="86" rx="6"/>
+    <rect x="540" y="30" width="200" height="76" rx="6"/>
+    <rect x="540" y="180" width="200" height="76" rx="6"/>
+    <rect x="320" y="226" width="160" height="58" rx="6" stroke-dasharray="5 4"/>
+    <path d="M480 165 L534 200"/><path d="M526 200 L535 201 L531 193"/>
+    <path d="M400 226 V192" stroke-dasharray="3 3"/><path d="M395 198 L400 191 L405 198"/>
+    <path d="M480 250 H534" stroke-dasharray="3 3"/><path d="M528 245 L535 250 L528 255"/>
+    <path d="M480 240 C 520 240 520 120 534 104" stroke-dasharray="3 3"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linejoin="round">
+    <path d="M110 143 H144"/><path d="M138 138 L145 143 L138 148"/>
+    <path d="M280 143 H314"/><path d="M308 138 L315 143 L308 148"/>
+    <path d="M480 120 L534 80"/><path d="M526 80 L535 79 L531 87"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="Geist,system-ui,sans-serif">
+    <text x="65" y="140" text-anchor="middle" font-weight="600">Client</text>
+    <text x="65" y="156" text-anchor="middle" font-size="11">HTTP / gRPC</text>
+    <text x="215" y="136" text-anchor="middle" font-weight="600">Proxy actor</text>
+    <text x="215" y="152" text-anchor="middle" font-size="11">Uvicorn or grpcio;</text>
+    <text x="215" y="166" text-anchor="middle" font-size="11">queues if replicas full</text>
+    <text x="400" y="126" text-anchor="middle" font-weight="600">Ingress replicas</text>
+    <text x="400" y="144" text-anchor="middle" font-size="11">your deployment class;</text>
+    <text x="400" y="159" text-anchor="middle" font-size="11">holds DeploymentHandles</text>
+    <text x="400" y="174" text-anchor="middle" font-size="11">power-of-two routing</text>
+    <text x="640" y="58" text-anchor="middle" font-weight="600">LLMServer replicas</text>
+    <text x="640" y="76" text-anchor="middle" font-size="11">vLLM / SGLang engine,</text>
+    <text x="640" y="91" text-anchor="middle" font-size="11">GPU placement group</text>
+    <text x="640" y="208" text-anchor="middle" font-weight="600">Classifier / policy replicas</text>
+    <text x="640" y="226" text-anchor="middle" font-size="11">sklearn, torch, RLModule;</text>
+    <text x="640" y="241" text-anchor="middle" font-size="11">CPU or fractional GPU</text>
+    <text x="400" y="250" text-anchor="middle" font-weight="600">Serve controller</text>
+    <text x="400" y="267" text-anchor="middle" font-size="11">autoscaler; state → GCS</text>
+    <text x="500" y="62" font-size="11" fill="var(--acc)">handle.remote()</text>
+    <text x="586" y="278" font-size="11">creates, scales,</text>
+    <text x="586" y="292" font-size="11">replaces replicas</text>
+    <text x="120" y="130" font-size="11" fill="var(--acc)">request</text>
+   </g>
+  </svg>
+  <figcaption>In Serve, an LLM and a classifier are the same kind of thing: a deployment made of actor replicas, called through a handle and scaled on its own.</figcaption>
+ </figure>
+ <p><b>RLlib</b> uses the "new API stack" built from <code>Algorithm</code>/<code>AlgorithmConfig</code>, <code>EnvRunner</code> actors that step environments and produce episodes, and <code>Learner</code> actors in a <code>LearnerGroup</code> that compute gradients. An <code>RLModule</code> covers exploration, inference and training. EnvRunners hold an inference-only copy with training-only parts such as the value function removed, and the algorithm syncs weights into it after each update [5]. <b>Ray Sandboxes</b> (<code>ray.experimental.sandbox</code>, alpha, Ray 2.58 or later) run model-generated code under gVisor. You can checkpoint a sandbox and restore it into several branches, but a restore must run on the node that holds the checkpoint [6]. <b>Ray Workflows</b>, the durable DAG library, was deprecated in March 2025. The Ray team wrote: "We do not plan to replace this functionality", and suggested Airflow or Temporal instead [8].</p>
+ <p><b>Deployment.</b> You can run Ray from the CLI (<code>ray start</code>), on Kubernetes through KubeRay, or on Anyscale's managed platform. The Serve docs note that, outside KubeRay, Serve cannot recover from a failed Ray cluster [3].</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: speed and generality first, with durability left to someone else</h2>
+ <div class="dec"><h3>Ownership instead of a central metadata store</h3><p>Before 0.8, Ray kept task and object metadata in a central store. It now keeps that metadata in the worker that created each reference.</p><p class="why">This is what gets submission to roughly one round trip and lets throughput grow with the number of callers. The cost: "an object will fate-share with its owner", and "ownership currently cannot be transferred" [1]. If a driver or parent task dies, every object and child task under it goes too.</p></div>
+ <div class="dec"><h3>Two-tier object storage with zero-copy reads</h3><p>Objects up to 100 KB by default stay in the owner's heap. Larger ones go into per-node shared memory. Values that support it, such as numpy arrays, are handed to readers as pointers into shared memory, with no copy.</p><p class="why">Workers on the same node can share one copy of a large tensor or dataframe. The cost is memory management: you have to tune object store capacity, spilling and an OOM killer that terminates hungry workers to protect the store [1].</p></div>
+ <div class="dec"><h3>Lineage reconstruction instead of checkpoints</h3><p>When an object is lost, Ray re-runs the tasks that produced it. This has been on by default for non-actor tasks since 2.0 [1].</p><p class="why">It keeps the common path cheap because nothing is written to disk. It only works if tasks are deterministic and safe to repeat, though. It does not recover actor state, and it fails when the owner is gone. That makes it recovery for compute, not persistence for an application.</p></div>
+ <div class="dec"><h3>A thin, in-memory GCS; HA through external Redis</h3><p>The GCS is a single-threaded server, apart from health checks and resource polling, with an in-memory hash map as its default store. It can write through to Redis [1].</p><p class="why">Because the GCS stays off the hot path, its speed seldom limits applications. Without HA Redis, though, the head node is a single point of failure. Even with Redis, no actors, placement groups or workers can be created during recovery [1].</p></div>
+ <div class="dec"><h3>Schedule against resources, not machines</h3><p>Tasks and actors ask for logical resources (CPU, GPU, fractional GPU, custom labels). Placement groups reserve resource bundles together as a gang.</p><p class="why">The same code runs on a laptop and on a cluster, and an LLM replica can reserve a whole tensor-parallel bundle of GPUs. The cost: work that is hard-pinned to a custom resource or node cannot be retried somewhere else if that node dies [2].</p></div>
+ <div class="dec"><h3>Libraries built as compositions of actors</h3><p>Serve, Serve LLM, RLlib, Data and Train are ordinary Ray programs: controllers, proxies, replicas, EnvRunners and Learners are all actors.</p><p class="why">Serving, RL training and batch inference all run on one runtime, so they can call each other. The trade-off is that every library inherits Core's failure model. Serve's controller state, for example, is only as durable as the GCS, and queued requests and open connections are lost when a machine fails [3].</p></div>
+ <div class="dec"><h3>Dropping durable workflows</h3><p>Workflows was deprecated in March 2025, and the team said it is "already at more than full capacity" [8].</p><p class="why">This keeps Ray focused on compute. If you need persisted progress, timers or human waits, you now have to pair Ray with a separate engine such as Temporal or Airflow.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent at running any model, close to nothing for agent control flow</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A deployment can wrap any Python model or any API client. Serve LLM supports vLLM and SGLang through an engine protocol and has an OpenAI-compatible ingress. Ray has no LLM-provider abstraction of its own, so calls to hosted APIs are just your own code.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>This is its strongest area. Classifiers, rankers, vision models and RLlib policies are all deployments with their own resources and autoscaling. RLlib trains RL policies and exposes an inference-only <code>RLModule</code>.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>It retries tasks, restarts actors and rebuilds lost objects through lineage. Application progress is not saved to disk, actor state is lost on restart, and Workflows is deprecated. A full cluster loss means starting over.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>No pause, signal or approval primitive. The closest option is an actor that blocks while it waits, and the wait is lost if the actor dies.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Actors make natural hosts for long-lived agents, and RLlib's <code>MultiRLModule</code> handles multi-agent RL. For LLM agents there is no orchestration, handoff or messaging protocol.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Ray Sandboxes (alpha) give tool calls and generated code an isolated place to run under gVisor, with network allowlists. There is no tool schema, tool registry or MCP support.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The object store is a cache of immutable values for compute, not conversational memory. Serve LLM's prefix-aware and session-aware routing reuses the engine's KV cache, which helps context speed but is not memory.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>There is a dashboard, a state API for tasks, actors and objects, and Serve metrics export (2.61 adds <code>--metrics-export-port</code>). You don't get agent-level traces, prompts or token accounting.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>RLlib evaluates RL policies, and Tune runs hyperparameter sweeps. There is nothing for scoring LLM or agent outputs.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Serve streams responses through <code>handle.options(stream=True)</code> and streaming HTTP. Serve LLM streams tokens on its OpenAI-compatible endpoints. Streams do not resume after a failure.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Each deployment autoscales on its own, with scale to zero for Serve LLM apps. Placement groups support tensor and pipeline parallel engines, and prefill and decode can be split.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>The gVisor sandboxes support CPU, memory and disk limits, GPUs, checkpoint and restore, and branching. They are alpha, and a checkpoint can only be restored on the node that created it [6].</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: three primitives (task, actor, object), plus deployments for serving</h2>
+ <ul>
+  <li><b>Task</b>: a <code>@ray.remote</code> function. Calling it with <code>.remote()</code> returns an <code>ObjectRef</code>. Options include <code>num_cpus</code>, <code>num_gpus</code>, <code>max_retries</code> and <code>retry_exceptions</code>.</li>
+  <li><b>Actor</b>: a <code>@ray.remote</code> class. Its methods run one after another on a dedicated worker unless the actor is async or threaded. <code>max_restarts</code> and <code>max_task_retries</code> control recovery. A detached actor can outlive its driver.</li>
+  <li><b>Object</b>: an immutable value referenced by an <code>ObjectRef</code>. You use it through <code>ray.get</code>, <code>ray.put</code> and <code>ray.wait</code>, or by passing the ref to another task.</li>
+  <li><b>Deployment</b> (Serve): a class or function marked with <code>@serve.deployment</code>. <code>.bind()</code> builds an application graph, and constructor arguments become <code>DeploymentHandle</code>s at runtime. A call returns a <code>DeploymentResponse</code>, which you can pass on to another call without awaiting it.</li>
+  <li><b>RLModule / AlgorithmConfig</b> (RLlib): a typed config builds an <code>Algorithm</code>, and the <code>RLModule</code> is the network you serve.</li>
+ </ul>
+ <pre><code>import ray
+
+@ray.remote(max_retries=3, retry_exceptions=[TimeoutError])
+def embed(batch: list[str]) -&gt; list[list[float]]:
+    ...  # system failures are retried; TimeoutError is retried too
+
+refs = [embed.remote(b) for b in batches]   # returns ObjectRefs at once
+vectors = ray.get(refs)                     # blocks; owner = this process</code></pre>
+ <pre><code>from ray import serve
+from ray.serve.handle import DeploymentHandle
+
+@serve.deployment(ray_actor_options={"num_cpus": 1})
+class RiskModel:
+    def __init__(self):
+        self.model = load_model()            # your own loader, e.g. sklearn
+
+    async def __call__(self, features: list[float]) -&gt; float:
+        return float(self.model.predict_proba([features])[0, 1])
+
+@serve.deployment(max_ongoing_requests=32,
+                  autoscaling_config={"min_replicas": 1, "max_replicas": 8})
+class Decide:
+    def __init__(self, risk: DeploymentHandle):
+        self.risk = risk                     # handle, injected by bind()
+
+    async def __call__(self, request):
+        body = await request.json()
+        p = await self.risk.remote(body["features"])
+        return {"approve": p &lt; 0.2, "risk": p}
+
+serve.run(Decide.bind(RiskModel.bind()), route_prefix="/decide")</code></pre>
+ <p class="meta">The second sample shows a decision model served behind an HTTP route. The same composition pattern works with an <code>LLMServer</code> deployment in place of <code>RiskModel</code>. <code>load_model</code> is a placeholder for your own code.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>One runtime serves LLMs, classical models and RL policies. Each one is a deployment with its own resources and autoscaling, and they compose through handles.</li>
+  <li>Task dispatch is fast: about one round trip under 200 µs and roughly 10k tasks/s per client (whitepaper, Oct 2022).</li>
+  <li>Fine-grained scheduling: fractional GPUs, custom resources and placement groups for multi-GPU engines.</li>
+  <li>Serve LLM is engine-agnostic (vLLM, SGLang) and has an OpenAI-compatible ingress, prefix- and session-aware routing, and prefill/decode disaggregation. As of 2.61 it also accepts Anthropic <code>/v1/messages</code>.</li>
+  <li>RLlib's new stack cleanly separates inference from training, so a trained policy can be served like any other model.</li>
+  <li>Governance is neutral: Ray has been a PyTorch Foundation project since October 2025, which reduces dependence on a single vendor.</li>
+  <li>Ray Sandboxes add gVisor isolation with checkpoint and branch for running agent code at RL scale.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Nothing persists application progress. Workflows is deprecated with no replacement, and actor state disappears on restart.</li>
+  <li>Objects fate-share with their owner, and ownership cannot be transferred. When a driver dies, its whole subtree goes with it.</li>
+  <li>GCS HA requires an external HA Redis. During GCS recovery, no actors or workers can be created.</li>
+  <li>It is heavy to operate: clusters or KubeRay, object store sizing, spilling and an OOM killer to tune.</li>
+  <li>No agent concepts at all: no HITL, no MCP, no tool schemas, no LLM evals, no prompt tracing.</li>
+  <li>Breaking changes are frequent. Ray 2.61 alone turned token auth on by default, raised the minimum pyarrow to 23 and dropped Python 3.10 wheels.</li>
+  <li>Commercial direction is uncertain. Nscale agreed in July 2026 to buy Anyscale for a reported $1.65B in equity, with closing dependent on Nscale's IPO [11][12].</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Multi-model inference graphs</h3><p>An LLM, a reranker and a fraud classifier sit behind one endpoint. Each scales on its own and runs on its own GPU or CPU budget.</p></div>
+  <div><h3>Self-hosted LLM serving</h3><p>vLLM or SGLang behind an OpenAI-compatible router, with KV-aware routing, LoRA multiplexing and scale to zero.</p></div>
+  <div><h3>RL decision policies</h3><p>Train with RLlib, then serve the inference-only <code>RLModule</code> as a deployment.</p></div>
+  <div><h3>Batch inference and embeddings</h3><p>Ray Data streams large datasets through model actors spread across many GPUs.</p></div>
+  <div><h3>Agentic RL rollouts</h3><p>Thousands of sandboxed code-execution environments, which can be checkpointed and branched for tree search.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> the compute and serving layer under a harness, especially with GPUs or non-LLM models. &nbsp; <span class="nofit">Poor fit:</span> run state, approvals, timers or anything that has to survive a cluster restart.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Use Ray Serve as an optional serving backend behind vian's model interface for models that are not hosted APIs: self-hosted LLMs, classifiers, RL policies. vian talks to it over HTTP (OpenAI-compatible or a typed tensor contract), so no single vendor is baked in. That fixes mononest's OpenAI-only flaw without tying vian to Ray.</li>
+  <li><span class="tag">Adopt</span> Copy Serve's composition idea. A "pipeline of models" (a classifier gates an LLM, which calls a policy) should be a first-class graph in vian, with typed edges, not glue code inside the agent loop. That directly fixes the LLM-prompt-only model interface.</li>
+  <li><span class="tag">Avoid</span> Don't keep runs, approvals or conversation state in Ray actors or the object store. That would repeat mononest's in-memory flaw. Put the run journal in a durable store and treat every Ray call as a journaled step with an idempotency key and the model version recorded.</li>
+  <li><span class="tag">Avoid</span> Don't import Ray into vian's core. Ray's fate-sharing and cluster dependency would become vian's. vian should run with no cluster, and Ray should be a deployment option.</li>
+  <li><span class="tag">Consider</span> Learn from the ownership model. Ray made "the creator owns the state" fast but fragile. vian can keep the clarity of a single owner per run and still persist the run, so that the owner's death delays work rather than destroying it.</li>
+  <li><span class="tag">Consider</span> Ray Sandboxes for running model-generated code at scale once they leave alpha. Plan for restores being pinned to one node and for gVisor setup on every worker.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.google.com/document/d/1tBw9A4j62ruI5omIJbMxly-la5w4q_TjyJgJL_jN2fI/preview">Ray v2 Architecture whitepaper</a>, Ray Team (Oct 2022)</li>
+  <li><a href="https://docs.ray.io/en/latest/ray-core/fault-tolerance.html">Ray Core fault tolerance</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.ray.io/en/latest/serve/architecture.html">Ray Serve architecture</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.ray.io/en/latest/serve/llm/architecture/overview.html">Ray Serve LLM architecture overview</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.ray.io/en/latest/rllib/key-concepts.html">RLlib key concepts</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.ray.io/en/latest/ray-core/sandboxes.html">Ray Sandboxes</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/ray-project/ray/releases/tag/ray-2.61.0">Ray 2.61.0 release notes</a> (5 Dec 2026)</li>
+  <li><a href="https://discuss.ray.io/t/ray-workflows-deprecated/22132">Ray forum: Ray Workflows deprecated</a> (28 Mar 2025)</li>
+  <li><a href="https://docs.anyscale.com/release-notes/platform/2025">Anyscale platform release notes 2025</a> (30 Mar 2025 entry)</li>
+  <li><a href="https://pytorch.org/blog/pytorch-foundation-welcomes-ray-to-deliver-a-unified-open-source-ai-compute-stack/">PyTorch Foundation welcomes Ray</a> (22 Oct 2025)</li>
+  <li><a href="https://techcrunch.com/2026/07/30/nscale-buys-anyscale-as-it-seeks-to-own-more-of-the-ai-compute-stack/">TechCrunch: Nscale buys Anyscale</a> (30 Jul 2026)</li>
+  <li><a href="https://www.sec.gov/Archives/edgar/data/0002110365/000119312526395475/ck0002110365-20260918.htm">Nscale Form S-1</a> (18 Sep 2026)</li>
+  <li><a href="https://docs.ray.io/en/latest/serve/model_composition.html">Ray Serve model composition</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://api.github.com/repos/ray-project/ray">GitHub API: ray-project/ray</a> (21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

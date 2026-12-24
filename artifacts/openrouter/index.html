@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRouter dissected</title>
+<meta name="claude:search" content="An architecture teardown of OpenRouter, the hosted model marketplace and router that puts 400+ models from 80+ providers behind one key and OpenAI-, Anthropic- and Decisions-compatible APIs. Covers its model and provider routing, fallbacks, credits and BYOK, prompt-cache routing, the pending Stripe acquisition, pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>OpenRouter</h1>
+   <p class="lede">A hosted model marketplace and router: one API key, one prepaid credit balance and OpenAI-, Anthropic- and Decisions-compatible endpoints in front of 400+ models from 80+ inference providers. Stripe agreed to acquire it in August 2026.</p>
+   <p class="verdict">OpenRouter's real product is provider routing for the same model: it picks among many hosts of one model by price, speed and uptime, and bills you once. That makes it the lowest-effort way for a harness to reach every model, at the price of sending every prompt through a third party that will soon be owned by a payments company.</p>
+   <div class="facts">
+    <div><b>400+ / 80+</b><span>Models / providers (Stripe, 19 Aug 2026)</span></div>
+    <div><b>20.7M</b><span>npm downloads of its AI SDK provider, 20 Nov–19 Dec 2026</span></div>
+    <div><b>Proprietary</b><span>Hosted service; AI SDK provider is Apache-2.0</span></div>
+    <div><b>HTTP API</b><span>TS and Python SDKs; any OpenAI or Anthropic client</span></div>
+    <div><b>Stripe (pending)</b><span>Deal announced 19 Aug 2026; no closing announced by Dec 2026</span></div>
+    <div><b>$0 markup</b><span>On inference; 5.5% card fee on credit purchases</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="OpenRouter request path: a harness calls the hosted API with one key; OpenRouter checks credits or BYOK, resolves the model, fallback list or Auto Router choice, filters the provider pool by policy, ranks providers by price, speed and uptime with sticky routing for caches, normalises the request, and calls one of 80+ providers. Usage is debited from credits and traces can be broadcast to observability tools.">
+    <defs>
+     <marker id="oa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="ob" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="10" y="150" width="130" height="64" rx="6"/>
+     <rect x="190" y="10" width="280" height="340" rx="10" stroke-dasharray="6 4"/>
+     <rect x="206" y="44" width="248" height="40" rx="5"/>
+     <rect x="206" y="98" width="248" height="54" rx="5"/>
+     <rect x="206" y="166" width="248" height="40" rx="5"/>
+     <rect x="206" y="220" width="248" height="54" rx="5" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="206" y="288" width="248" height="44" rx="5"/>
+     <rect x="505" y="110" width="125" height="28" rx="5"/>
+     <rect x="505" y="146" width="125" height="28" rx="5"/>
+     <rect x="505" y="182" width="125" height="28" rx="5"/>
+     <rect x="505" y="218" width="125" height="28" rx="5"/>
+     <rect x="505" y="254" width="125" height="28" rx="5"/>
+     <rect x="190" y="372" width="135" height="50" rx="5"/>
+     <rect x="335" y="372" width="135" height="50" rx="5"/>
+    </g>
+    <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+     <path d="M140 172H188" marker-end="url(#ob)"/>
+     <path d="M330 84V96" marker-end="url(#ob)"/>
+     <path d="M330 152V164" marker-end="url(#ob)"/>
+     <path d="M330 206V218" marker-end="url(#ob)"/>
+     <path d="M330 274V286" marker-end="url(#ob)"/>
+     <path d="M454 310H484V232H503" marker-end="url(#ob)"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <path d="M190 198H142" marker-end="url(#oa)"/>
+     <path d="M257 350V370" stroke-dasharray="4 3" marker-end="url(#oa)"/>
+     <path d="M402 350V370" stroke-dasharray="4 3" marker-end="url(#oa)"/>
+    </g>
+    <g fill="currentColor" font-size="12">
+     <text x="75" y="176" text-anchor="middle" font-weight="600">Harness / app</text>
+     <text x="75" y="194" text-anchor="middle" font-size="11">one key, any</text>
+     <text x="75" y="207" text-anchor="middle" font-size="11">OpenAI/Anthropic SDK</text>
+     <text x="164" y="165" text-anchor="middle" font-size="11">request</text>
+     <text x="166" y="212" text-anchor="middle" font-size="11">reply</text>
+     <text x="204" y="32" font-weight="600">openrouter.ai/api · hosted</text>
+     <text x="216" y="61">1 Key, credits or BYOK</text>
+     <text x="216" y="76" font-size="11">balance check · rate tier</text>
+     <text x="216" y="115">2 Which model?</text>
+     <text x="216" y="130" font-size="11">model · models[] fallbacks ·</text>
+     <text x="216" y="144" font-size="11">openrouter/auto (decision model)</text>
+     <text x="216" y="183">3 Filter provider pool</text>
+     <text x="216" y="198" font-size="11">only/ignore · zdr · data_collection</text>
+     <text x="216" y="238" font-weight="600">4 Rank and pick a provider</text>
+     <text x="216" y="253" font-size="11">price · throughput · latency · uptime</text>
+     <text x="216" y="267" font-size="11">weighted shares; sticky for caches</text>
+     <text x="216" y="306">5 Normalise and plugins</text>
+     <text x="216" y="321" font-size="11">tools · response-healing · web search</text>
+     <text x="567" y="129" text-anchor="middle">Anthropic</text>
+     <text x="567" y="165" text-anchor="middle">OpenAI</text>
+     <text x="567" y="201" text-anchor="middle">Google</text>
+     <text x="567" y="237" text-anchor="middle">DeepSeek</text>
+     <text x="567" y="273" text-anchor="middle">Groq</text>
+     <text x="567" y="302" text-anchor="middle" font-size="11">… 80+ providers</text>
+     <text x="257" y="393" text-anchor="middle" font-weight="600">Credits ledger</text>
+     <text x="257" y="410" text-anchor="middle" font-size="11">debit model actually used</text>
+     <text x="402" y="393" text-anchor="middle" font-weight="600">Broadcast</text>
+     <text x="402" y="410" text-anchor="middle" font-size="11">traces to 22 destinations</text>
+    </g>
+   </svg>
+   <figcaption>Reconstructed from documented behaviour, since OpenRouter does not publish its internals. The key step is 4: choosing which host serves a model, not which model to call.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: two nested routers, one for models and one for providers</h2>
+ <p>OpenRouter is a closed, hosted service, so this section describes the documented control surface and behaviour rather than its code. Everything a harness controls goes in the request body; nothing runs in your process except an HTTP client.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>What it does</th><th>Controlled by</th></tr></thead>
+  <tbody>
+   <tr><td>API surfaces</td><td><code>POST /api/v1/responses</code> (primary), Chat Completions, Anthropic-compatible <code>/v1/messages</code> (base URL <code>https://openrouter.ai/api</code>), <code>/api/v1/decisions</code>, embeddings, images, speech, transcription, video, batches, <code>/api/v1/models</code>.</td><td>Base URL plus <code>Authorization: Bearer</code>. Optional <code>HTTP-Referer</code> and <code>X-OpenRouter-Title</code> for public app rankings.</td></tr>
+   <tr><td>Model router</td><td>Tries <code>model</code>, then each entry of <code>models</code> on any error (context length, moderation, rate limit, downtime). <code>openrouter/auto</code> narrows the pool, asks a fast decision model (a <code>jev-router</code> stage) to rate the request, and picks a model and reasoning effort within a <code>cost_tier</code>. Variants: <code>openrouter/auto-code</code>, <code>openrouter/auto-beta</code>.</td><td><code>model</code>, <code>models</code>, Auto Router settings; the Messages API uses <code>fallbacks</code> (max 3).</td></tr>
+   <tr><td>Provider router</td><td>For the chosen model, filters hosts, then splits traffic by shares computed from effective price (including cache hit rate), throughput, time to first token, rate limits, reliability and tool-call quality. Each request picks one host at random, weighted by those shares. Failures retry on the remaining hosts.</td><td>The <code>provider</code> object: <code>order</code>, <code>allow_fallbacks</code>, <code>require_parameters</code>, <code>data_collection</code>, <code>zdr</code>, <code>only</code>, <code>ignore</code>, <code>quantizations</code>, <code>sort</code>, <code>max_price</code>, preferred throughput and latency. Model suffixes <code>:nitro</code> and <code>:floor</code>.</td></tr>
+   <tr><td>Cache affinity</td><td>After a cached request, later requests for the same model stick to the same host for up to 60 minutes of inactivity, if that host's cache reads are cheaper. Conversations are identified by a hash of the first system and first user message, or by <code>session_id</code> / <code>x-session-id</code>.</td><td><code>session_id</code>; bypassed by a manual <code>provider.order</code>.</td></tr>
+   <tr><td>Plugins and server tools</td><td><code>response-healing</code> repairs malformed JSON; PDF inputs; context compression (middle-out); the <code>openrouter:web_search</code> server tool; Alignment and Armor (beta) check messages and tool calls against plain-English rules.</td><td><code>plugins</code> and <code>tools</code> arrays.</td></tr>
+   <tr><td>Billing and keys</td><td>Prepaid USD credits debited per request at the price of the model that actually served it. BYOK uses your provider keys: free up to $25,000 of list-price usage a month on pay-as-you-go, then 5%.</td><td>Account settings; per-request cost in usage and <code>/api/v1/generation</code>.</td></tr>
+   <tr><td>Broadcast</td><td>Ships traces to 22 destinations (Langfuse, LangSmith, Datadog, Braintrust, an OpenTelemetry collector and others) with sampling and a privacy mode that strips prompts and completions.</td><td>Settings, no code changes.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One request, end to end</h3>
+ <ol>
+  <li>The harness posts to OpenRouter with one key. OpenRouter checks the credit balance (or BYOK setup) and the account's rate tier.</li>
+  <li>It resolves the target: a fixed model, a <code>models</code> fallback list, or an Auto Router choice.</li>
+  <li>For that model it filters hosts by your <code>provider</code> policy and account guardrails, then ranks and samples a host, preferring the one that holds your prompt cache.</li>
+  <li>It translates the normalised request (tools, structured output, cache markers) to the host's API and streams the reply back in the format you called.</li>
+  <li>On error it tries the next host, then the next model. The response's <code>model</code> field says which model answered; you are billed for that one.</li>
+  <li>Usage, cost and cache savings (<code>cached_tokens</code>, <code>cache_write_tokens</code>, <code>cache_discount</code>) come back in the response; Broadcast exports a trace.</li>
+ </ol>
+
+ <figure style="max-width:760px">
+  <svg viewBox="0 0 640 280" role="img" aria-label="Fallback lifecycle: an outer loop walks the model and its fallback models; for each model an inner loop walks ranked providers. A provider success ends the request and bills that model; a provider error moves to the next provider; when providers run out the outer loop moves to the next model; when models run out the last error is returned.">
+   <defs>
+    <marker id="oc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="od" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="20" width="450" height="240" rx="10" stroke-dasharray="6 4"/>
+    <rect x="40" y="70" width="390" height="150" rx="8" stroke-dasharray="3 3"/>
+    <rect x="60" y="110" width="150" height="44" rx="6"/>
+    <rect x="260" y="110" width="150" height="44" rx="6"/>
+    <rect x="480" y="110" width="150" height="44" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="480" y="210" width="150" height="44" rx="6"/>
+   </g>
+   <g fill="none" stroke-width="1.6" style="stroke:var(--acc)">
+    <path d="M210 132H258" marker-end="url(#od)"/>
+    <path d="M410 132H478" marker-end="url(#od)"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M335 154V186H135V156" marker-end="url(#oc)"/>
+    <path d="M430 200H446V58H135V68" marker-end="url(#oc)"/>
+    <path d="M460 232H478" marker-end="url(#oc)"/>
+   </g>
+   <g fill="currentColor" font-size="12">
+    <text x="24" y="40" font-weight="600">Outer loop: model, then each entry of models[]</text>
+    <text x="54" y="92" font-weight="600">Inner loop: ranked hosts of this model</text>
+    <text x="135" y="129" text-anchor="middle" font-weight="600">next host</text>
+    <text x="135" y="145" text-anchor="middle" font-size="11">filter, rank, sample</text>
+    <text x="335" y="129" text-anchor="middle" font-weight="600">call host</text>
+    <text x="335" y="145" text-anchor="middle" font-size="11">translated request</text>
+    <text x="555" y="129" text-anchor="middle" font-weight="600">success</text>
+    <text x="555" y="145" text-anchor="middle" font-size="11">bill the model used</text>
+    <text x="555" y="229" text-anchor="middle" font-weight="600">return error</text>
+    <text x="555" y="245" text-anchor="middle" font-size="11">all models exhausted</text>
+    <text x="345" y="178" font-size="11">host error</text>
+    <text x="290" y="54" text-anchor="middle" font-size="11">hosts exhausted → next model</text>
+   </g>
+  </svg>
+  <figcaption>Two loops: every host of a model is tried before the next model. Setting <code>allow_fallbacks: false</code> or <code>only</code> shrinks the inner loop.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: a marketplace that makes hosts compete</h2>
+ <div class="dec"><h3>Route between hosts of the same model, by default</h3><p>A model slug such as <code>anthropic/claude-sonnet-5</code> maps to several hosts. Traffic is spread by measured price, throughput, latency, uptime and tool-call quality.</p><p class="why">Why: open-weight models are served by many hosts at different prices and quality, and closed models by first-party APIs plus cloud resellers; routing between them is where most of the uptime and price gains are. Cost: two requests in one conversation can hit different hosts with different quantisation, context limits or tool-call behaviour, unless you pin with <code>order</code>, <code>only</code>, <code>quantizations</code> or <code>require_parameters</code>.</p></div>
+ <div class="dec"><h3>Prepaid credits as the account model</h3><p>You buy credits once and every provider is paid out of that balance. Inference has no markup; the fee is taken at top-up.</p><p class="why">Why: one invoice replaces dozens of provider accounts, which is the core value for small teams and for apps reselling AI. Cost: a 5.5% card fee (5% crypto) on every dollar, and your spend data and payment relationship live with OpenRouter, soon with Stripe.</p></div>
+ <div class="dec"><h3>Fail over on any error, bill the model that answered</h3><p>The <code>models</code> list triggers on context-length, moderation, rate-limit and downtime errors. Billing follows the <code>model</code> field of the response.</p><p class="why">Why: the harness gets an answer without writing retry code. Cost: a request can silently land on a different, more expensive or weaker model, and a <code>:free</code> model that falls back to a paid one is charged. A harness must read <code>model</code> on every response.</p></div>
+ <div class="dec"><h3>Policy in the request body, not in server-side config</h3><p>Routing, privacy (<code>zdr</code>, <code>data_collection</code>), price caps and plugins are request fields; account-level guardrails add defaults.</p><p class="why">Why: any client can express policy without an admin console, and policy travels with the code. Cost: harnesses that cannot set extra body fields (some coding agents) get only defaults, and policy is only as consistent as every call site.</p></div>
+ <div class="dec"><h3>Sticky routing to protect prompt caches</h3><p>After a cache hit, the same conversation stays on the same host for up to 60 minutes of inactivity.</p><p class="why">Why: provider prompt caches are per host, so load balancing would otherwise throw away cache discounts on every turn of an agent loop. Cost: stickiness overrides the normal load split, and a manual <code>order</code> disables it, so you choose between control and cache savings.</p></div>
+ <div class="dec"><h3>Classifier-driven model selection</h3><p><code>openrouter/auto</code> uses a fast decision model to rate each request and pick a model and reasoning effort. OpenRouter also exposes decision models directly at <code>/api/v1/decisions</code>.</p><p class="why">Why: most requests do not need the largest model, and decision models answer quickly. Cost: routing quality is opaque; you see which model answered, and router metadata, but cannot audit the policy.</p></div>
+ <div class="dec"><h3>Hosted only</h3><p>There is no self-hosted OpenRouter; only SDKs and integrations are open source.</p><p class="why">Why: the marketplace, live provider metrics and the credit ledger only work centrally. Cost: every prompt crosses OpenRouter's network, and data residency, retention and vendor neutrality depend on its policies and, after the Stripe deal closes, on Stripe's.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: maximal model reach, nothing above the request</h2>
+ <p>Ratings describe what OpenRouter enables for a harness built on it.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>400+ models from 80+ providers behind Responses, Chat Completions and Anthropic Messages surfaces. Tool calling is normalised across providers. No self-hosted or private models.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>/api/v1/decisions</code> serves typed judgments (<code>noul</code>/<code>predicate</code>, <code>choice</code>, <code>score</code>, <code>box</code>, <code>multi_choice</code>) and value extraction from models such as <code>typesafe/jev-1.14</code>, <code>cloudflare/clef-flash</code>, <code>inception/mercury-decide</code> and <code>liquid/d1.2</code>. Also embeddings, images, speech, transcription and video.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Host and model failover per request, and batches for asynchronous jobs. No run state, checkpoints or resumable streams. A cancelled stream usually loses its cache discount.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None at the gateway. Armor (beta) can block tool calls by rule, but it rejects rather than pausing for approval.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>An Agent SDK (<code>@openrouter/agent</code>, <code>openrouter_agent</code>) runs a tool-calling loop. I did not find multi-agent orchestration in the docs; coordination is the harness's job.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Normalised function calling, <code>require_parameters</code> to avoid hosts that drop tool support, an <code>openrouter:web_search</code> server tool, and Armor rules on tool calls. I found no MCP gateway in the docs.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Cross-provider prompt caching with sticky routing and per-response cache accounting, plus middle-out context compression. No stored conversation memory.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Activity dashboard, per-generation lookup, and Broadcast to 22 destinations including an OpenTelemetry collector, with sampling and privacy mode.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No eval runner. Broadcast can feed eval platforms such as Braintrust and LangSmith.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Streaming on Responses, Chat Completions and Messages. I could not confirm streaming for Decisions.</p></div>
+ <div class="cap"><b>Cost &amp; access governance</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Per-request <code>max_price</code>, provider allow and deny lists, ZDR and data-collection filters, and key-level controls. Less granular than a self-hosted gateway's team and tag budgets.</p></div>
+ <div class="cap"><b>Data control</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Prompts are not logged by default and <code>zdr</code> restricts routing to zero-retention hosts, but all traffic transits a hosted third party that cannot be self-hosted.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: an OpenAI-compatible endpoint with two routing objects</h2>
+ <p>There is no OpenRouter-specific type system to learn. The abstractions are a <b>model slug</b> (<code>vendor/model</code>, with <code>~…-latest</code> aliases and <code>:free</code>, <code>:nitro</code>, <code>:floor</code> suffixes), a <b>model list</b> for fallbacks, and a <b>provider policy</b> object. Responses carry the serving <code>model</code>, usage and cost.</p>
+<pre><code>from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://openrouter.ai/api/v1",
+    api_key="&lt;OPENROUTER_API_KEY&gt;",
+)
+
+response = client.responses.create(
+    model="~anthropic/claude-sonnet-latest",
+    input="Summarise this incident report.",
+    extra_body={
+        # outer loop: try these models in order on any error
+        "models": ["~anthropic/claude-sonnet-latest", "gryphe/mythomax-l2-13b"],
+        # inner loop: which hosts may serve each model
+        "provider": {
+            "zdr": True,                  # zero-data-retention hosts only
+            "require_parameters": True,   # skip hosts that drop params
+            "sort": "throughput",
+        },
+    },
+)
+print(response.model)        # the model that actually answered (and was billed)
+print(response.output_text)</code></pre>
+ <p class="meta">Client setup, model slugs and the <code>models</code> example come from OpenRouter's quickstart and fallback docs; field names come from its provider-routing reference (December 2026).</p>
+ <h3>What a harness sees</h3>
+ <ul>
+  <li><b>Silent substitution is a feature.</b> Fallbacks, the Auto Router and host routing can each change what served the request. Log <code>model</code> and the provider for every call, or replays and evals will not be comparable.</li>
+  <li><b>Cache behaviour depends on identity.</b> Send a stable <code>session_id</code> per agent run so sticky routing keeps the cache warm across turns.</li>
+  <li><b>Closed harnesses can be redirected.</b> Claude Code and the Claude Agent SDK can point their Anthropic base URL at <code>https://openrouter.ai/api</code>. OpenRouter documents this in a community guide; it is not a path Anthropic supports.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Broadest hosted catalog: 400+ models through one key and one balance.</li>
+  <li>Host-level routing improves uptime and price for the same model without any client code.</li>
+  <li>Compatible with OpenAI Responses, Chat Completions and Anthropic Messages, so most harnesses switch by base URL.</li>
+  <li>Decision models are first-class (<code>/api/v1/decisions</code>), so typed classifiers and LLMs share one key and bill.</li>
+  <li>Prompt-cache-aware routing, with explicit cache accounting on each response.</li>
+  <li>Broadcast exports traces to 22 tools with privacy mode and no instrumentation.</li>
+  <li>No infrastructure to run, and free models for prototyping (50 requests a day, or 1,000 after buying 10 credits).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Every prompt transits a third party; there is no self-hosted option.</li>
+  <li>Pending Stripe ownership raises vendor-neutrality and data questions, though OpenRouter says its product, roadmap and model-neutral approach stay the same.</li>
+  <li>5.5% card fee on credits, and 5% on BYOK usage above $25,000 a month.</li>
+  <li>Default host routing can change quantisation, limits or tool behaviour between calls unless you pin hosts.</li>
+  <li>Fallbacks can move a request to a costlier or weaker model; you must check <code>model</code> on every response.</li>
+  <li>Routing internals and Auto Router choices are opaque; you cannot audit the ranking.</li>
+  <li>Budget and access controls are coarser than a self-hosted gateway's.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Model bake-offs and evals</h3><p>Run the same harness against dozens of models with one key and compare cost and quality.</p></div>
+  <div><h3>Open-weight models without contracts</h3><p>Reach open models across many hosts, with failover between them.</p></div>
+  <div><h3>Consumer apps reselling AI</h3><p>One prepaid balance, BYOK for heavy users, and app attribution headers.</p></div>
+  <div><h3>Routing by request difficulty</h3><p>Send traffic to <code>openrouter/auto</code> and let a decision model pick model and reasoning effort.</p></div>
+  <div><h3>Typed classification beside chat</h3><p>Call decision models for triage and guardrails on the same key as the main LLM.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> small teams and prototypes that want every model now with no infrastructure. &nbsp; <span class="nofit">Poor fit:</span> regulated data, strict residency, workloads that need deterministic hosts, or anyone who must not depend on a single hosted intermediary.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Separate "which model" from "which host". A vian model reference should name a model and carry a host policy (allowed hosts, quantisation, required parameters, retention). That is the cleanest answer to mononest's single-vendor runtime.</li>
+  <li><span class="tag">Adopt</span> Record the serving model and host on every step. OpenRouter shows that substitution happens silently; vian's durable step log must store what actually answered, or a resumed run cannot be replayed or audited.</li>
+  <li><span class="tag">Adopt</span> A session identifier per run that the routing layer uses for cache affinity. It costs nothing and keeps long agent loops cheap after a resume.</li>
+  <li><span class="tag">Adopt</span> Decision models as a separate endpoint and type, as OpenRouter's <code>/decisions</code> does, not as prompts to an LLM. That addresses mononest's LLM-only model interface.</li>
+  <li><span class="tag">Avoid</span> Making OpenRouter the only path. A pending acquisition and a hosted-only design are exactly the single-vendor risk vian exists to remove. Treat it as one adapter among several.</li>
+  <li><span class="tag">Avoid</span> Fallback-on-any-error for steps that need consistent behaviour (graders, approvals, structured extraction). vian should let a step declare that substitution is not allowed.</li>
+  <li><span class="tag">Consider</span> OpenRouter as vian's default "reach everything" adapter for development and evals, with a self-hosted gateway for production data.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://stripe.com/newsroom/news/stripe-agrees-to-acquire-openrouter">Stripe newsroom: Stripe agrees to acquire OpenRouter</a> (19 Aug 2026)</li>
+  <li><a href="https://fortune.com/2026/08/16/stripe-7-billion-deal-ai-firm-openrouter-acquisition/">Fortune: Stripe's reported $7 billion deal for OpenRouter</a> (16 Aug 2026)</li>
+  <li><a href="https://thenextweb.com/news/stripe-openrouter-acquisition-confirmed">The Next Web: Stripe seals its OpenRouter deal for a reported $7.5bn or more</a> (Aug 2026)</li>
+  <li><a href="https://techcrunch.com/2026/05/26/openrouter-more-than-doubles-valuation-to-1-3b-in-a-year">TechCrunch: OpenRouter more than doubles valuation to $1.3B</a> (26 May 2026)</li>
+  <li><a href="https://www.forrester.com/blogs/stripe-is-acquiring-openrouter-to-control-the-ai-consumption-layer/">Forrester: Stripe is acquiring OpenRouter to control the AI consumption layer</a> (Aug 2026)</li>
+  <li><a href="https://openrouter.ai/docs/quickstart">OpenRouter quickstart: endpoints, SDKs, headers</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/features/provider-routing">OpenRouter provider routing</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/guides/routing/model-fallbacks">OpenRouter model fallbacks</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/features/model-routing">OpenRouter Auto Router</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/features/prompt-caching">OpenRouter prompt caching and sticky routing</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/api/reference/decisions">OpenRouter Decisions API reference</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/guides/features/plugins">OpenRouter plugins</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/features/tool-calling">OpenRouter tool calling</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/guides/features/broadcast">OpenRouter Broadcast</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/faq">OpenRouter FAQ: pricing, fees, BYOK, logging, free limits</a> (read Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/guides/community/anthropic-agent-sdk">OpenRouter guide: Claude Agent SDK</a> (read Dec 2026)</li>
+  <li><a href="https://github.com/OpenRouterTeam/ai-sdk-provider">OpenRouterTeam/ai-sdk-provider</a>, license via GitHub API (21 Dec 2026)</li>
+  <li><a href="https://api.npmjs.org/downloads/point/last-month/@openrouter/ai-sdk-provider">npm downloads: @openrouter/ai-sdk-provider</a> (20 Nov–19 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. OpenRouter's internal architecture is not public; the diagrams reflect documented behaviour.</p>
+</div></section>
+
+</body>
+
+</html>

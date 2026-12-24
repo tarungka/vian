@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent communication explained</title>
+<meta name="claude:search" content="A long illustrated explainer on how AI agents communicate with tools, other agents, user interfaces and supervisors. It walks through MCP and A2A message flows with JSON examples, six multi-agent topologies, delivery guarantees, idempotency, security and identity, with about twenty-three sequence, state and flow diagrams, comparison tables and a recommended design. Similar to a protocol primer or systems design guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#14201d,#e4ece8);--mute:light-dark(#4c5a56,#9fb1aa);--line:light-dark(#d9e2de,#26332f);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--card:light-dark(#f4f8f5,#16201d);--link:light-dark(#00695a,#8fd9c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.62 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+a{color:var(--link)}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;letter-spacing:-.01em}
+header{background:var(--g);color:#fff}
+.hero{max-width:1240px;margin:0 auto;padding:48px 20px 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center}
+.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 20px;color:#fff}
+.hero .sum{color:var(--lime);font-size:17px}
+.hero .sum a{color:#fff}
+.hero .sum code{background:#ffffff1f;color:#fff}
+.kicker{color:var(--lime);font-size:14px;margin:0 0 12px;opacity:.85}
+.hero figure{margin:0;background:light-dark(#fff,#0f1513);border-radius:14px;padding:18px;color:var(--ink)}
+.hero figcaption{font-size:14px;color:var(--mute);margin-top:10px}
+nav{background:light-dark(#f0f6f2,#121b18);border-bottom:1px solid var(--line)}
+nav .scroll{max-width:1240px;margin:0 auto;display:flex;gap:6px;padding:10px 20px;white-space:nowrap}
+nav a{text-decoration:none;color:var(--ink);font-size:14px;padding:8px 12px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+nav a:hover,nav a:focus-visible{border-color:var(--g);outline:none;box-shadow:0 0 0 2px var(--link)}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:5}}
+main{max-width:1240px;margin:0 auto;padding:24px 20px 80px}
+main>*{max-width:760px;margin-inline:auto}
+main>.dia,main>.scroll,main>.code{max-width:1040px}
+main h2{font-size:clamp(26px,3.4vw,36px);margin:64px auto 16px;padding-top:24px;border-top:3px solid var(--g)}
+:root[data-theme=dark] main h2{border-top-color:var(--lime)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) main h2{border-top-color:var(--lime)}}
+main h3{font-size:22px;margin:40px auto 10px}
+main h4{font-size:17px;margin:28px auto 8px}
+p,li{max-width:70ch}
+code{font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--card);padding:1px 5px;border-radius:5px}
+.code{position:relative;margin:18px auto}
+.code pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
+.code pre code{background:none;padding:0;overflow-wrap:normal}
+.copy{position:absolute;top:8px;right:8px;font:500 13px Inter,sans-serif;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--link)}
+.dia{margin:28px auto 6px;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow-x:auto;text-align:center}
+.dia svg{max-width:100%;height:auto}
+.wait{color:var(--mute);font-size:14px;margin:0 auto}
+.cap{font-size:14px;color:var(--mute);margin:6px auto 22px;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:18px 0}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-family:"Inter Tight",Inter,sans-serif;background:var(--card);white-space:nowrap}
+td code{font-size:13px}
+blockquote{border-left:4px solid var(--coral);margin:18px auto;padding:4px 18px;color:var(--mute)}
+hr{border:0;border-top:1px solid var(--line)}
+footer{background:var(--g);color:var(--lime);padding:28px 20px;font-size:14px;text-align:center}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:32px}}
+@media(max-width:600px){table{font-size:13px}body{font-size:16px}}
+</style>
+</head>
+<body>
+<header><div class="hero">
+<div><p class="kicker">vian research · December 2026</p><h1>Follow one message from tool to swarm</h1><div class="sum"><p>AI agents communicate the way distributed services do: by sending typed, structured messages that wrap a small amount of natural language. Almost everything that makes it work, or fail, is ordinary distributed-systems engineering: who decides who acts next, what context crosses each boundary, how a paused job resumes, and what happens when a message arrives twice. By December 2026 the standards have split into lanes. <strong>MCP</strong> (spec 2026-07-28) connects an agent to its tools and is now a stateless request/response protocol. <strong>A2A</strong> (v1.0.1 stable, v1.1.0-rc tagged) connects agents to other agents through durable <em>Tasks</em> with a state machine. <strong>AG-UI</strong> streams an agent's work to a user interface. Terminal supervisors use Unix sockets and the OSC 7501 escape code. Identity rides underneath all of them in OAuth tokens, with IETF work (WIMSE, RFC 8693 token exchange, identity chaining) filling in delegation across hops. The evidence on multi-agent design is sobering. Multi-agent systems use about <strong>15x the tokens of chat</strong> (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>). They help on parallel, breadth-first work, and they <strong>degrade sequential planning by 39–70%</strong> (<a target="_blank" rel="noopener" href="https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work">Google Research</a>). No protocol gives exactly-once delivery or protection against a peer agent that injects instructions. For vian, the recommendation (not a decision) is one internal, A2A-shaped message and task model written to the run journal, an explicit context mapper at every boundary, at-least-once delivery with idempotency keys, a rule that peer messages are data rather than authority, and thin adapters at four edges: MCP for tools, A2A for remote agents, AG-UI for user interfaces, and OSC 7501 plus a socket for terminal supervisors.</p></div></div>
+<figure><div class="dia" data-i="0" style="margin:0;border:0;padding:0;background:none"><p class="wait">Drawing diagram…</p></div><figcaption><p>Figure 1. The four edges of a harness (plus the model API), each with its own wire protocol.</p></figcaption></figure>
+</div></header>
+<nav aria-label="Sections"><div class="scroll"><a href="#a-harness-talks-in-four-directions-and-each-has-its-own-protocol">A harness talks in four directions, and…</a><a href="#one-agent-calling-one-tool-is-a-function-call-with-a-schema">One agent calling one tool is a function…</a><a href="#two-agents-either-call-and-return-or-hand-over-the-conversation">Two agents either call and return, or hand…</a><a href="#many-agents-settle-into-six-shapes-that-differ-on-two-questions">Many agents settle into six shapes that…</a><a href="#across-the-network-a2a-turns-a-request-into-a-durable-task">Across the network, A2A turns a request…</a><a href="#people-and-supervisors-get-event-streams-and-a-pause-answer-continue-loop">People and supervisors get event streams…</a><a href="#reliability-starts-from-the-assumption-that-every-message-arrives-twice">Reliability starts from the assumption that…</a><a href="#security-means-checking-who-is-asking-and-never-letting-a-message-carry-authority">Security means checking who is asking and…</a><a href="#what-vian-should-adopt-one-internal-model-four-thin-adapters">What vian should adopt: one internal model,…</a><a href="#conclusion">Conclusion</a><a href="#glossary">Glossary</a></div></nav>
+<main>
+<p>The report builds up in layers. It starts with one agent calling one tool, then two agents, then many. After that it covers the protocols on the wire, then how to make delivery reliable, then how to make it secure, and finally what vian should build. Every term is defined the first time it appears, and a glossary at the end collects them.</p>
+<h2 id="a-harness-talks-in-four-directions-and-each-has-its-own-protocol">A harness talks in four directions, and each has its own protocol</h2>
+<p>A <strong>harness</strong> is the program that runs an AI model in a loop: it sends the model a prompt, reads what the model wants to do, carries out those actions, and feeds results back. A harness has to talk to four kinds of counterparts, and the 2026 ecosystem has settled on a different protocol for each. The model itself sits behind a provider API. Its tools (databases, file systems, web search, internal services) sit behind <strong>MCP</strong>, the Model Context Protocol. Other agents, possibly run by other teams or companies, sit behind <strong>A2A</strong>, the Agent2Agent protocol. A person watching in a browser receives an <strong>AG-UI</strong> event stream, and a terminal supervisor such as herdr or Rex watches the agent through status escape codes and a local socket.</p>
+<p>The A2A project states the division plainly. MCP is "vertical": an agent calls its own tools, and the calls are mostly stateless. A2A is "horizontal": agents across team and organization boundaries hold multi-turn, stateful conversations. "A2A connects the agents to each other; MCP connects each agent to its own tools" (<a target="_blank" rel="noopener" href="https://a2a-protocol.org/latest/topics/a2a-and-mcp/">A2A and MCP</a>). AG-UI describes itself as the third lane, "Agent ↔ User Interaction", built on HTTP and WebSockets and born from CopilotKit's partnership with LangChain and CrewAI (<a target="_blank" rel="noopener" href="https://docs.ag-ui.com/introduction">AG-UI introduction</a>). Payments (x402, AP2) and identity (OAuth, WIMSE) cut across all lanes rather than forming lanes of their own.</p>
+<p>The table below is the landscape as of 21 December 2026. Star counts come from the GitHub API on that date. The clearest signal is that MCP is deployed and measurable, A2A is standardized and supported by every major framework but has no independent count of production deployments, and several 2024–25 contenders have died or merged.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Protocol</th>
+<th>Purpose</th>
+<th>Transport and wire</th>
+<th>Maturity (Dec 2026)</th>
+<th>Governance</th>
+<th>Adoption signal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCP</td>
+<td>Agent ↔ tools and data</td>
+<td>JSON-RPC 2.0 over stdio or Streamable HTTP</td>
+<td>2026-07-28 stable; Tasks extension</td>
+<td>Linux Foundation AAIF</td>
+<td>"close to half-a-billion downloads a month" across Tier 1 SDKs, vendor-stated (<a target="_blank" rel="noopener" href="https://blog.modelcontextprotocol.io/posts/2026-07-28/">MCP blog</a>); ~87k–96k registry entries, third-party counts (<a target="_blank" rel="noopener" href="https://www.stingrai.io/blog/mcp-server-registry-census-2026">Stingrai</a>)</td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>Agent ↔ agent tasks</td>
+<td>JSON-RPC 2.0, gRPC or HTTP+JSON; SSE streams; webhooks</td>
+<td>v1.0.1 (28 May 2026) stable; v1.1.0-rc tag (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/releases">releases</a>)</td>
+<td>Linux Foundation AAIF, TSC</td>
+<td>27,026 stars; "&gt;150 organizations", LF self-report (<a target="_blank" rel="noopener" href="https://www.linuxfoundation.org/press/a2a-protocol-surpasses-150-organizations-lands-in-major-cloud-platforms-and-sees-enterprise-production-use-in-first-year">LF</a>)</td>
+</tr>
+<tr>
+<td>AG-UI</td>
+<td>Agent → user interface events</td>
+<td>HTTP event stream or WebSockets</td>
+<td>Pre-1.0, near-daily releases</td>
+<td>ag-ui-protocol org (CopilotKit-originated)</td>
+<td>23,527 stars; Microsoft Agent Framework, Google ADK, AWS Strands integrations (<a target="_blank" rel="noopener" href="https://docs.ag-ui.com/introduction">AG-UI</a>)</td>
+</tr>
+<tr>
+<td>OSC 7501 + socket</td>
+<td>Terminal supervisor ↔ coding agent</td>
+<td>Escape sequence in terminal output; NDJSON over Unix socket</td>
+<td>No formal spec; parser in herdr source</td>
+<td>Grassroots</td>
+<td>Found across many unrelated repos (<a target="_blank" rel="noopener" href="https://github.com/search?q=%22OSC+7501%22&amp;type=code">GitHub search</a>)</td>
+</tr>
+<tr>
+<td>Open Responses</td>
+<td>Multi-provider model API</td>
+<td>HTTP plus semantic SSE events</td>
+<td>Spec plus compliance tests</td>
+<td>AAIF since 22 Oct 2026 (<a target="_blank" rel="noopener" href="https://www.linuxfoundation.org/press/agentic-ai-foundation-announces-four-new-projects-agent-skills-open-responses-openenv-and-opensandbox">LF</a>)</td>
+<td>1,231 stars; Vercel, OpenRouter, Hugging Face, Ollama</td>
+</tr>
+<tr>
+<td>LangChain Agent Protocol</td>
+<td>Hosting API: runs, threads, store</td>
+<td>REST/OpenAPI</td>
+<td>Streaming section deprecated</td>
+<td>LangChain</td>
+<td>707 stars (<a target="_blank" rel="noopener" href="https://github.com/langchain-ai/agent-protocol">repo</a>)</td>
+</tr>
+<tr>
+<td>AP2</td>
+<td>Signed payment mandates for agents</td>
+<td>Extension on A2A and MCP</td>
+<td>v0.2.0 (Apr 2026); A2A extension v0.1-alpha</td>
+<td>Google-led</td>
+<td>3,307 stars (<a target="_blank" rel="noopener" href="https://github.com/google-agentic-commerce/AP2">repo</a>)</td>
+</tr>
+<tr>
+<td>x402</td>
+<td>HTTP 402 micropayments</td>
+<td>HTTP headers plus on-chain settlement</td>
+<td>Foundation operational 14 Jul 2026</td>
+<td>LF x402 Foundation (<a target="_blank" rel="noopener" href="https://www.linuxfoundation.org/press/linux-foundation-announces-operational-launch-of-x402-foundation-to-standardize-internet-native-payments-for-ai-agents-and-applications">LF</a>)</td>
+<td>~40 members (secondary source)</td>
+</tr>
+<tr>
+<td>AGNTCY SLIM</td>
+<td>Encrypted group messaging fabric</td>
+<td>gRPC over HTTP/2-3, MLS</td>
+<td>IETF individual draft; v3.6.0</td>
+<td>Cisco-led</td>
+<td>243 stars (<a target="_blank" rel="noopener" href="https://github.com/agntcy/slim">repo</a>)</td>
+</tr>
+<tr>
+<td>ANP</td>
+<td>Decentralized agent web with DIDs</td>
+<td>HTTP + did:wba</td>
+<td>v1.2 (Sep 2026)</td>
+<td>W3C Community Group (not standards track)</td>
+<td>1,503 stars</td>
+</tr>
+<tr>
+<td>IBM ACP</td>
+<td>Agent ↔ agent REST</td>
+<td>REST</td>
+<td><strong>Archived Aug 2025, merged into A2A</strong> (<a target="_blank" rel="noopener" href="https://github.com/i-am-bee/acp">repo</a>)</td>
+<td>was LF BeeAI</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Agora</td>
+<td>LLM-negotiated protocols</td>
+<td>Natural language → routines</td>
+<td>Dormant since early 2025</td>
+<td>Academic</td>
+<td>71 stars (<a target="_blank" rel="noopener" href="https://github.com/agora-protocol/python">repo</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>One naming trap: "ACP" now usually means OpenAI and Stripe's <strong>Agentic Commerce Protocol</strong> for agent checkout (<a target="_blank" rel="noopener" href="https://github.com/agentic-commerce-protocol/agentic-commerce-protocol">repo</a>), not IBM's dead agent protocol.</p>
+<h2 id="one-agent-calling-one-tool-is-a-function-call-with-a-schema">One agent calling one tool is a function call with a schema</h2>
+<p>The simplest form of agent communication has no second agent. A model receives a list of tools, each with a name, a description and a <strong>JSON Schema</strong> (a machine-readable description of what arguments are allowed). When the model wants to use a tool, it does not run anything itself. It emits a structured <strong>tool call</strong>, a name plus JSON arguments. The harness validates the arguments, runs the tool, and appends the result to the conversation, and the model continues. This request-and-result loop is the atom that every larger pattern is built from.</p>
+<div class="dia" data-i="1"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 2. The agent loop: the model asks, the harness acts, the result goes back into context.</p>
+<h3 id="mcp-turns-the-tool-list-into-a-network-protocol">MCP turns the tool list into a network protocol</h3>
+<p>MCP standardizes how a harness discovers and calls tools that live in a separate process or service. It uses <strong>JSON-RPC 2.0</strong>, a tiny envelope format where every request has a <code>method</code>, <code>params</code> and an <code>id</code>, and every response echoes the <code>id</code> with either a <code>result</code> or an <code>error</code>. MCP runs over two <strong>transports</strong> (the byte channel underneath): <strong>stdio</strong>, where the harness launches the tool server as a child process and exchanges newline-delimited JSON on stdin and stdout, and <strong>Streamable HTTP</strong>, where each message is an HTTP POST (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio">MCP stdio</a>; <a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">Streamable HTTP</a>).</p>
+<p>The 2026-07-28 revision, released 28 July 2026, made a large change that most older tutorials do not reflect: <strong>MCP is now stateless</strong>. The old <code>initialize</code> handshake and the <code>Mcp-Session-Id</code> header are gone. Instead, every request carries its own protocol version, client identity and client capabilities in a <code>params._meta</code> block, and an optional <code>server/discover</code> call returns the server's capabilities with a cache lifetime (<code>ttlMs</code>) (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">MCP changelog</a>; <a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/server/discover">server/discover</a>). The maintainers' stated reason is operational: "any request can land on any instance behind a plain round-robin load balancer", and new <code>Mcp-Method</code> and <code>Mcp-Name</code> HTTP headers let gateways route and meter traffic "instead of parsing JSON bodies" (<a target="_blank" rel="noopener" href="https://blog.modelcontextprotocol.io/posts/2026-07-28/">MCP blog</a>). The plainest way to put it: <strong>MCP became like an ordinary HTTP API, where every request stands alone.</strong></p>
+<div class="dia" data-i="2"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 3. An MCP tool call under the 2026-07-28 stateless model.</p>
+<p>Here is that call on the wire, verbatim from the spec's transport page. The headers duplicate key body fields so that infrastructure can read them, and the server rejects a request whose header and <code>_meta</code> versions disagree (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http">Streamable HTTP</a>):</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-http">POST /mcp HTTP/1.1
+Host: example.com
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: get_weather
+
+{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,
+ &quot;params&quot;:{&quot;name&quot;:&quot;get_weather&quot;,&quot;arguments&quot;:{&quot;location&quot;:&quot;Seattle, WA&quot;},
+   &quot;_meta&quot;:{&quot;io.modelcontextprotocol/protocolVersion&quot;:&quot;2026-07-28&quot;,
+     &quot;io.modelcontextprotocol/clientInfo&quot;:{&quot;name&quot;:&quot;ExampleClient&quot;,&quot;version&quot;:&quot;1.0.0&quot;},
+     &quot;io.modelcontextprotocol/clientCapabilities&quot;:{}}}}
+</code></pre></div>
+<p>The result carries both human-readable <code>content</code> and machine-readable <code>structuredContent</code>, which the client should validate against the tool's <code>outputSchema</code> (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">MCP tools</a>):</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;result&quot;:{&quot;resultType&quot;:&quot;complete&quot;,
+  &quot;content&quot;:[{&quot;type&quot;:&quot;text&quot;,&quot;text&quot;:&quot;{\&quot;temperature\&quot;: 22.5, \&quot;conditions\&quot;: \&quot;Partly cloudy\&quot;}&quot;}],
+  &quot;structuredContent&quot;:{&quot;temperature&quot;:22.5,&quot;conditions&quot;:&quot;Partly cloudy&quot;,&quot;humidity&quot;:65}}}
+</code></pre></div>
+<p>MCP has <strong>two error channels</strong>, and the distinction matters for agents. A protocol error (unknown tool, malformed arguments) is a JSON-RPC <code>error</code>. A tool that ran and failed returns a normal result with <code>isError: true</code> and explanatory text, which the client SHOULD feed back to the model "to enable self-correction" (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">MCP tools</a>). Without sessions, a server that needs state mints a <strong>handle</strong>, for example <code>create_basket</code> returns <code>{"basket_id":"bsk_a1b2c3"}</code>, and the model passes it back on later calls. The spec warns that "a handle is a name, not a capability", so the server must check authorization on every call.</p>
+<h3 id="when-the-tool-needs-to-ask-a-question-it-answers-with-a-question">When the tool needs to ask a question, it answers with a question</h3>
+<p>Sometimes a tool needs something from the user or the client mid-call: a confirmation, a login, a missing field. Before 2026 the server pushed a request back to the client over the open session. Without sessions, MCP now uses <strong>MRTR</strong> (multi round-trip requests). The server returns <code>resultType: "input_required"</code> with a set of <code>inputRequests</code> and an opaque <code>requestState</code> string. The client gathers the answers and <strong>retries the original call with a new JSON-RPC id</strong>, adding <code>inputResponses</code> and echoing <code>requestState</code> exactly (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr">MCP MRTR</a>). The most common input request is <strong>elicitation</strong>, a form (<code>mode: "form"</code> with a schema) or a URL the user visits (<code>mode: "url"</code>), answered with <code>accept</code>, <code>decline</code> or <code>cancel</code> (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation">elicitation</a>).</p>
+<div class="dia" data-i="3"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 4. MRTR: the server asks by answering "I need X, call me again with X".</p>
+<p>The retry looks like this on the wire (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">MCP tools</a>):</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:3,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;name&quot;:&quot;get_weather&quot;,
+  &quot;arguments&quot;:{&quot;location&quot;:&quot;New York&quot;},
+  &quot;inputResponses&quot;:{&quot;github_login&quot;:{&quot;action&quot;:&quot;accept&quot;,&quot;content&quot;:{&quot;name&quot;:&quot;octocat&quot;}}},
+  &quot;requestState&quot;:&quot;eyJsb2NhdGlvbiI6Ik5ldyBZb3JrIn0...&quot;}}
+</code></pre></div>
+<p>Because <code>requestState</code> comes back from the client, the spec calls it "attacker-controlled input". If it affects authorization or business logic, servers MUST integrity-protect it with an HMAC or authenticated encryption, SHOULD bind it to the principal, a short expiry and a digest of the request, and must enforce single use (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr">MCP MRTR</a>). The same revision <strong>deprecated</strong> Sampling (servers asking the client's model to generate text), Roots and Logging, with a minimum 12-month window. Its advice is to call model APIs directly, pass paths as parameters, and log to stderr or OpenTelemetry (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">MCP changelog</a>).</p>
+<p>For jobs that outlive one HTTP request, the <strong>Tasks extension</strong> (<code>io.modelcontextprotocol/tasks</code>) lets a server answer <code>resultType: "task"</code> with a <code>taskId</code> and a suggested <code>pollIntervalMs</code>. The task is "durably created before the response is sent". The client polls <code>tasks/get</code>, answers <code>input_required</code> through <code>tasks/update</code>, and can request <code>tasks/cancel</code>, which is cooperative. States are <code>working</code>, <code>input_required</code>, <code>completed</code>, <code>failed</code> and <code>cancelled</code>, the last three terminal (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/extensions/tasks/overview">MCP Tasks</a>). On HTTP, closing a response stream "MUST be treated … as cancellation", and SSE resumption via <code>Last-Event-ID</code> was removed, so a client whose stream breaks must re-issue the request with a new id (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">changelog</a>). That has a reliability consequence covered later: a retried tool call can run twice.</p>
+<h2 id="two-agents-either-call-and-return-or-hand-over-the-conversation">Two agents either call and return, or hand over the conversation</h2>
+<p>Once there are two agents, the first design question is not the wire format. It is <strong>who keeps control and what the second agent sees</strong>. Every major framework offers the same two basic moves.</p>
+<p>In <strong>agent-as-tool</strong> (also called <em>subagent</em> or <em>call-and-return</em>), agent A calls agent B exactly like a tool. B starts with a fresh context containing only a brief, does its work, and returns a result, and A stays in charge. The OpenAI Agents SDK's <code>Agent.as_tool()</code> gives you a specialist's output "without transferring the conversation" (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/handoffs/">OpenAI handoffs</a>). LangChain calls this the Subagents pattern: subagents start fresh on each call and the main agent holds the conversation history (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langchain/multi-agent">LangChain multi-agent</a>).</p>
+<p>In a <strong>handoff</strong>, agent A transfers control to agent B, which "takes over the conversation". In the OpenAI SDK "handoffs are represented as tools to the LLM", so the model calls something like <code>transfer_to_refund_agent</code>, and by default the receiver "gets to see the entire previous conversation history" (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/handoffs/">OpenAI handoffs</a>).</p>
+<p>The thing that varies is the <strong>context mapper</strong>: the code at the boundary that decides which parts of A's transcript B receives. Frameworks offer four settings, from most to least shared. Full history is the handoff default. Filtered history removes tool calls or private items (OpenAI's <code>input_filter</code>, Microsoft Agent Framework's broadcast filter). A summary compresses the history (OpenAI's beta <code>nest_handoff_history</code>, or a subagent's returned summary). Finally, a brief plus references gives B only a task description and pointers to shared files or state keys.</p>
+<div class="dia" data-i="4"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 5. Handoff context filtering: the same transcript can cross the boundary at four levels of detail.</p>
+<p>Neither end of this dial is free, and the two best-known practitioner essays disagree about the default. Cognition argues to "share full agent traces, not just individual messages" because "actions carry implicit decisions". In its example, two subagents building a Flappy Bird clone produced a Mario-style background and a mismatched bird because neither saw the other's choices (<a target="_blank" rel="noopener" href="https://cognition.com/blog/dont-build-multi-agents">Cognition</a>). Anthropic's research system goes the other way: subagents "compress their work before returning it" and write outputs to a filesystem, returning "lightweight references" to avoid a "game of telephone" (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>). Moving toward full history preserves implicit decisions but costs tokens and widens the blast radius of any injected instruction. Moving toward briefs is cheaper and safer but loses nuance.</p>
+<p>The filters are also not security boundaries unless they run early. OpenAI's <code>remove_all_tools</code> "removes structured tool items" but does not redact tool content already copied into messages, and <code>nest_handoff_history</code> "does not redact sensitive data" (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/handoffs/">OpenAI handoffs</a>). Microsoft warns that filtering group-chat output at the <code>workflow.run()</code> event level "is too late because the original response is already stored and broadcast" (<a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/group-chat">MS Learn: Group Chat</a>). The OpenAI SDK also gives the right place for authorization: the <code>on_handoff</code> callback runs before transfer and can raise an exception to stop it.</p>
+<h2 id="many-agents-settle-into-six-shapes-that-differ-on-two-questions">Many agents settle into six shapes that differ on two questions</h2>
+<p>With more than two agents, about nine coordination shapes recur across frameworks. They reduce to six families, and they differ on two questions: <strong>who decides who acts next</strong>, and <strong>where shared state lives</strong>. Every major 2026 framework (OpenAI Agents SDK, LangGraph, Microsoft Agent Framework, Google ADK, CrewAI) ships some subset of them.</p>
+<h3 id="orchestrator-worker-a-lead-plans-and-delegates">Orchestrator-worker: a lead plans and delegates</h3>
+<p>An <strong>orchestrator</strong> (also <em>supervisor</em> or <em>lead</em>) is an agent that breaks a task into pieces, sends each piece to a <strong>worker</strong>, and combines the results. This is the best-evidenced pattern. Anthropic's Research system uses a Claude Opus 4 lead that saves its plan to memory, spawns 3–5 Claude Sonnet 4 subagents in parallel, and synthesizes their condensed findings, with a separate citation agent at the end (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>). Google ADK's coordinator-dispatcher, CrewAI's hierarchical process (a manager LLM that assigns tasks by capability and reviews outputs) and LangChain's subagents pattern are the same shape (<a target="_blank" rel="noopener" href="https://github.com/google/adk-docs/blob/main/docs/workflows/patterns.md">ADK patterns</a>; <a target="_blank" rel="noopener" href="https://docs.crewai.com/en/concepts/processes">CrewAI processes</a>). Applied recursively, so that each worker is itself an orchestrator, it becomes a <strong>hierarchical</strong> system (<a target="_blank" rel="noopener" href="https://www.confluent.io/blog/event-driven-multi-agent-systems/">Confluent</a>).</p>
+<div class="dia" data-i="5"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 6. Orchestrator-worker: briefs go out, references and summaries come back.</p>
+<p>Anthropic is candid about the weakness of the synchronous version: the lead waits for each batch, so it "can't steer subagents mid-run, subagents can't coordinate, and one slow subagent blocks everything" (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>).</p>
+<h3 id="handoff-or-swarm-control-moves-and-the-last-speaker-keeps-it">Handoff or swarm: control moves, and the last speaker keeps it</h3>
+<p>In a <strong>swarm</strong>, there is no central boss. Each agent can hand control to another through a <code>transfer_to_X</code> tool, and the framework remembers which agent is active so the next user turn goes straight to it. <code>langgraph-swarm</code> implements this with an active-agent router and warns that without a <strong>checkpointer</strong> (a component that saves graph state between steps) it "will lose conversation history and the active agent context between turns" (<a target="_blank" rel="noopener" href="https://reference.langchain.com/python/langgraph-swarm">langgraph-swarm</a>).</p>
+<div class="dia" data-i="6"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 7. Handoff/swarm: control and history move from agent to agent.</p>
+<h3 id="group-chat-a-moderator-picks-the-next-speaker">Group chat: a moderator picks the next speaker</h3>
+<p>Microsoft Agent Framework contrasts the two styles directly: "unlike handoff patterns where agents directly transfer control, group chat uses an orchestrator to coordinate who speaks next". Agents sit "in a star topology, with an orchestrator in the middle", and the speaker is chosen by round-robin, by a prompt, or by a custom function. After each turn the orchestrator broadcasts the reply to everyone, and in Python it strips tool calls, tool results and approval payloads first so that only text is shared. Termination uses a maximum iteration count or a condition such as the Reviewer saying "approve" (<a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/group-chat">MS Learn: Group Chat</a>). <strong>Magentic</strong> is a group chat whose manager keeps a <em>task ledger</em> (facts and plan) and a <em>progress ledger</em> that checks every round whether the request is satisfied, whether the team is looping, and whether progress is being made, replanning after too many stalls (<a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/magentic">MS Learn: Magentic</a>).</p>
+<div class="dia" data-i="7"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 8. Group chat: a star with a selector, and a shared transcript everyone reads.</p>
+<h3 id="blackboard-post-the-problem-and-let-agents-volunteer">Blackboard: post the problem and let agents volunteer</h3>
+<p>A <strong>blackboard</strong> is a shared workspace. Instead of assigning work, an agent posts a request, and other agents read the board and decide for themselves whether to contribute. Salemi et al. (listed at NeurIPS 2026) report <strong>13–57% relative improvement</strong> in end-to-end success over the best baselines on data-science benchmarks. They contrast this with master-slave designs in which the controller must know every sub-agent's capabilities (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2510.01285v2">arXiv 2510.01285</a>). In an event-driven system "the blackboard becomes a data streaming topic" (<a target="_blank" rel="noopener" href="https://www.confluent.io/blog/event-driven-multi-agent-systems/">Confluent</a>).</p>
+<div class="dia" data-i="8"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 9. Blackboard: requests are posted, not assigned. Agent C reads and stays silent.</p>
+<h3 id="pipeline-and-fan-out-code-decides-state-keys-carry-the-data">Pipeline and fan-out: code decides, state keys carry the data</h3>
+<p>In a <strong>pipeline</strong>, ordinary code fixes the order. Google ADK's sequential pipeline has earlier agents write results to named keys in shared session state (via <code>output_key</code>) and later agents read them. Its parallel <strong>fan-out/gather</strong> has sub-agents write to <em>distinct</em> keys so they do not overwrite each other, and a gather step reads them all (<a target="_blank" rel="noopener" href="https://github.com/google/adk-docs/blob/main/docs/workflows/patterns.md">ADK patterns</a>). A <strong>router</strong> is the one-step version: classify the input, dispatch to a specialist, and pay for a routing call on every request (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langchain/multi-agent">LangChain multi-agent</a>).</p>
+<div class="dia" data-i="9"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 10. Pipeline with parallel fan-out and gather through distinct state keys.</p>
+<h3 id="contract-net-agents-bid-for-work">Contract Net: agents bid for work</h3>
+<p>The oldest pattern comes from 1980s multi-agent research and was standardized by FIPA. A manager broadcasts a <strong>call for proposals</strong> (<code>cfp</code>). Contractors reply <code>propose</code> with terms or <code>refuse</code>. The manager sends <code>accept-proposal</code> to the winner and <code>reject-proposal</code> to the rest, and the winner reports <code>inform-result</code> or <code>failure</code> (<a target="_blank" rel="noopener" href="https://arxiv.org/pdf/1711.02634">arXiv 1711.02634</a>; <a target="_blank" rel="noopener" href="https://jade-project.gitlab.io/API/jade/proto/ContractNetInitiator.html">JADE</a>). An event-driven version puts bids and asks on topics with a market-maker that matches them, which "removes the quadratic connections between solver agents" (<a target="_blank" rel="noopener" href="https://www.confluent.io/blog/event-driven-multi-agent-systems/">Confluent</a>). No primary source describes a production LLM system that allocates work this way. It is a useful pattern to know rather than a proven one.</p>
+<div class="dia" data-i="10"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 11. Contract Net: work is allocated by bidding.</p>
+<h3 id="comparing-the-shapes">Comparing the shapes</h3>
+<p>The table puts the six families side by side. Cost figures come from LangChain's measured comparison of model calls and tokens (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langchain/multi-agent">LangChain multi-agent</a>). The rest is synthesis from the framework docs above.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Topology</th>
+<th>Who decides next</th>
+<th>Where state lives</th>
+<th>What the receiver sees</th>
+<th>Relative cost</th>
+<th>Use when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Single agent + tools</td>
+<td>The model</td>
+<td>One context window</td>
+<td>Everything</td>
+<td>Lowest</td>
+<td>Default; most coding and sequential work</td>
+</tr>
+<tr>
+<td>Orchestrator-worker (and hierarchical)</td>
+<td>Lead agent</td>
+<td>Lead's context plus artifact store</td>
+<td>Only the brief</td>
+<td>One extra call per delegation; on multi-domain tasks subagents used 5 calls and ~9K tokens</td>
+<td>Parallel, separable, read-heavy subtasks</td>
+</tr>
+<tr>
+<td>Handoff / swarm</td>
+<td>Current agent via <code>transfer_to_X</code></td>
+<td>Shared transcript plus "active agent" pointer</td>
+<td>Full history by default</td>
+<td>Cheapest for repeat requests (5 calls over two turns), but 7+ calls and ~14K tokens on multi-domain tasks</td>
+<td>Conversational routing, such as customer support triage</td>
+</tr>
+<tr>
+<td>Group chat / Magentic</td>
+<td>Selector (round-robin, LLM or function) or ledger manager</td>
+<td>Broadcast transcript; ledgers</td>
+<td>Full shared transcript</td>
+<td>High; grows with participants and rounds</td>
+<td>Open-ended critique or debate with a clear stop rule</td>
+</tr>
+<tr>
+<td>Pipeline / router / fan-out</td>
+<td>Fixed code or a classifier</td>
+<td>Named state keys</td>
+<td>Previous step's output</td>
+<td>Predictable; router adds one call per request</td>
+<td>Known workflows; deterministic checks</td>
+</tr>
+<tr>
+<td>Blackboard</td>
+<td>Agents volunteer</td>
+<td>Shared board or topic</td>
+<td>Whole board or a subscribed slice</td>
+<td>Varies with board size</td>
+<td>Unknown which specialist can help</td>
+</tr>
+<tr>
+<td>Contract Net</td>
+<td>Manager awards bids</td>
+<td>Manager plus contracts</td>
+<td>The cfp only</td>
+<td>Extra bidding round</td>
+<td>Heterogeneous agents with real cost or capacity differences</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="multi-agent-helps-on-breadth-and-hurts-on-sequential-work">Multi-agent helps on breadth and hurts on sequential work</h3>
+<p>The evidence is consistent on when adding agents pays. Anthropic's multi-agent system beat single-agent Opus 4 by <strong>90.2%</strong> on an internal research evaluation. Token usage alone explained <strong>80%</strong> of performance variance on BrowseComp. Agents use about 4x the tokens of chat, and multi-agent systems about <strong>15x</strong> (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>). The same post names the poor fit: "tasks needing shared context, many inter-agent dependencies, or real-time coordination", including "most coding tasks". Early versions spawned 50 subagents for simple questions, so Anthropic wrote explicit effort-scaling rules.</p>
+<p>The largest controlled study, Google Research and MIT's "Towards a Science of Scaling Agent Systems", ran 180 configurations across five architectures and three model families. A centralized design improved a finance benchmark by <strong>+80.9%</strong>, but on the sequential PlanCraft benchmark <strong>every multi-agent variant degraded performance by 39–70%</strong>. Independent agents amplified errors <strong>17.2x</strong>, against <strong>4.4x</strong> for centralized ones, because a central verifier catches mistakes (<a target="_blank" rel="noopener" href="https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work">Google Research</a>; <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2512.08296">arXiv 2512.08296</a>). The MAST failure taxonomy, built from more than 1,600 annotated traces across seven frameworks, found 14 failure modes. The largest were step repetition (15.7%), reasoning-action mismatch (13.2%), unawareness of termination conditions (12.4%) and disobeying the task spec (11.8%), with verification failures adding up to about a quarter (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">arXiv 2503.13657</a>). The decision ladder below follows from these results. It is synthesis, not a published rule.</p>
+<div class="dia" data-i="11"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 12. When to add agents: only for separable work, and with a verifier in the middle.</p>
+<h2 id="across-the-network-a2a-turns-a-request-into-a-durable-task">Across the network, A2A turns a request into a durable Task</h2>
+<p>Everything so far can happen inside one program. When the other agent runs in another process, another company or another framework, it needs a wire protocol. A2A is that protocol. It defines one abstract set of operations with three equivalent <strong>bindings</strong> (concrete encodings): JSON-RPC 2.0, gRPC, and plain HTTP+JSON (REST) (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec v1.0.1 §5</a>).</p>
+<h3 id="the-vocabulary-cards-messages-parts-tasks-artifacts">The vocabulary: cards, messages, parts, tasks, artifacts</h3>
+<p>An <strong>Agent Card</strong> is a JSON document that describes an agent: its name, description, <strong>skills</strong> (what it can do, with examples), the interfaces it speaks, the input and output media types it accepts, and its <strong>security schemes</strong> (how callers authenticate). A2A servers "MUST make an Agent Card available", and the standard location is <code>https://{domain}/.well-known/agent-card.json</code> (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §8.1–8.2</a>). A card can be signed with a <strong>JWS</strong> (a JSON Web Signature) over a canonical form of the JSON, which proves who published it. It does not prove the content is honest (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §8.4</a>). A trimmed sample card from the spec:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{
+  &quot;name&quot;: &quot;GeoSpatial Route Planner Agent&quot;,
+  &quot;supportedInterfaces&quot;: [
+    {&quot;url&quot;: &quot;https://georoute-agent.example.com/a2a/v1&quot;, &quot;protocolBinding&quot;: &quot;JSONRPC&quot;, &quot;protocolVersion&quot;: &quot;1.0&quot;},
+    {&quot;url&quot;: &quot;https://georoute-agent.example.com/a2a/json&quot;, &quot;protocolBinding&quot;: &quot;HTTP+JSON&quot;, &quot;protocolVersion&quot;: &quot;1.0&quot;}
+  ],
+  &quot;version&quot;: &quot;1.2.0&quot;,
+  &quot;capabilities&quot;: {&quot;streaming&quot;: true, &quot;pushNotifications&quot;: true, &quot;extendedAgentCard&quot;: true},
+  &quot;securitySchemes&quot;: {&quot;google&quot;: {&quot;openIdConnectSecurityScheme&quot;: {&quot;openIdConnectUrl&quot;: &quot;https://accounts.google.com/.well-known/openid-configuration&quot;}}},
+  &quot;defaultInputModes&quot;: [&quot;application/json&quot;, &quot;text/plain&quot;],
+  &quot;defaultOutputModes&quot;: [&quot;application/json&quot;, &quot;image/png&quot;],
+  &quot;skills&quot;: [{&quot;id&quot;: &quot;route-optimizer-traffic&quot;, &quot;name&quot;: &quot;Traffic-Aware Route Optimizer&quot;, &quot;tags&quot;: [&quot;maps&quot;,&quot;routing&quot;]}],
+  &quot;signatures&quot;: [{&quot;protected&quot;: &quot;eyJhbGciOiJFUzI1NiIs...&quot;, &quot;signature&quot;: &quot;QFdkNLNsz...&quot;}]
+}
+</code></pre></div>
+<p>The spec's sample uses a <code>"security"</code> field, but the normative protobuf names it <code>securityRequirements</code>, and implementers should follow the protobuf (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto">a2a.proto v1.0.1</a>). The v1.1 release candidate prefers an <strong>AI Catalog</strong> (<code>/.well-known/ai-catalog.json</code>), because one card per domain "breaks multi-agent and multi-tenant deployments" (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/pull/2240">PR #2240</a>).</p>
+<p>The data model has five nouns (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/specification/a2a.proto">a2a.proto v1.0.1</a>). A <strong>Message</strong> is one turn, with a <code>messageId</code>, a <code>role</code> (<code>ROLE_USER</code> or <code>ROLE_AGENT</code>) and a list of parts. A <strong>Part</strong> is one piece of content, exactly one of <code>text</code>, <code>raw</code> (bytes), <code>url</code> or <code>data</code> (any JSON value), plus a <code>mediaType</code>. A <strong>Task</strong> is a durable job with a server-generated <code>id</code>, a status and a history. An <strong>Artifact</strong> is a task's output, made of parts. A <strong>contextId</strong> groups related tasks and messages into one conversation. A useful mental model is: <strong>Message = one turn, Task = a job with a state machine, Artifact = the job's output, contextId = the folder that holds the conversation.</strong></p>
+<h3 id="discovery-sending-and-streaming-step-by-step">Discovery, sending and streaming, step by step</h3>
+<p>A client fetches the card, picks "the first supported transport" from <code>supportedInterfaces</code>, obtains credentials out of band, and sends a message. The reply is either a direct Message (for a quick answer) or a Task. The client follows the task in one of four ways: <strong>polling</strong> with <code>GetTask</code>, a <strong>stream</strong> over <strong>SSE</strong> (Server-Sent Events, an HTTP response that stays open and delivers a sequence of <code>data:</code> lines), <strong>re-subscribing</strong> to an existing task's stream with <code>SubscribeToTask</code>, or a <strong>push notification</strong> to a webhook (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §3, §8.3</a>). A stream "MUST begin with the Task object" followed by status and artifact update events, and "MUST close when the task reaches a terminal state". Artifacts can stream in chunks using <code>append</code> and <code>lastChunk</code> flags. Several clients can watch the same task, and all of them receive the same events in the same order.</p>
+<div class="dia" data-i="12"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 13. A2A discovery, authenticated send, streamed progress, and a resume after an input request.</p>
+<p>Here is an exchange in the HTTP+JSON binding, adapted from the spec's examples (the <code>A2A-Version</code> header and the final artifact's name are added for illustration), including a pause for input (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §6.1, §6.3</a>). Note the v1.0 conventions: camelCase fields, enums in <code>SCREAMING_SNAKE_CASE</code>, the media type <code>application/a2a+json</code>, and an <code>A2A-Version</code> header (an absent header means v0.3).</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-http">POST /message:send HTTP/1.1
+Host: agent.example.com
+Content-Type: application/a2a+json
+A2A-Version: 1.0
+Authorization: Bearer token
+
+{&quot;message&quot;: {&quot;role&quot;: &quot;ROLE_USER&quot;, &quot;parts&quot;: [{&quot;text&quot;: &quot;Book me a flight&quot;}], &quot;messageId&quot;: &quot;msg-1&quot;}}
+</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{&quot;task&quot;: {&quot;id&quot;: &quot;task-uuid&quot;, &quot;contextId&quot;: &quot;context-uuid&quot;,
+  &quot;status&quot;: {&quot;state&quot;: &quot;TASK_STATE_INPUT_REQUIRED&quot;,
+    &quot;message&quot;: {&quot;role&quot;: &quot;ROLE_AGENT&quot;, &quot;parts&quot;: [{&quot;text&quot;: &quot;Where would you like to fly from and to?&quot;}]}}}}
+</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{&quot;message&quot;: {&quot;taskId&quot;: &quot;task-uuid&quot;, &quot;role&quot;: &quot;ROLE_USER&quot;,
+  &quot;parts&quot;: [{&quot;text&quot;: &quot;From San Francisco to New York&quot;}], &quot;messageId&quot;: &quot;msg-2&quot;}}
+</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-json">{&quot;task&quot;: {&quot;id&quot;: &quot;task-uuid&quot;, &quot;contextId&quot;: &quot;context-uuid&quot;,
+  &quot;status&quot;: {&quot;state&quot;: &quot;TASK_STATE_COMPLETED&quot;},
+  &quot;artifacts&quot;: [{&quot;artifactId&quot;: &quot;artifact-uuid&quot;, &quot;name&quot;: &quot;Itinerary&quot;, &quot;parts&quot;: [{&quot;text&quot;: &quot;...&quot;}]}]}}
+</code></pre></div>
+<p>In the JSON-RPC binding the same call is <code>{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{...}}}</code>, and the REST paths map one-to-one: <code>SendMessage</code> is <code>POST /message:send</code>, <code>SendStreamingMessage</code> is <code>POST /message:stream</code>, <code>GetTask</code> is <code>GET /tasks/{id}</code>, and <code>CancelTask</code> is <code>POST /tasks/{id}:cancel</code> (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §5.3, §9.4</a>). A practical warning: most 2025 tutorials show v0.3 shapes (<code>message/send</code>, <code>"kind":"text"</code>, lowercase <code>"input-required"</code>), which v1.0 servers reject unless they also support v0.3.</p>
+<h3 id="the-task-state-machine-has-two-kinds-of-pause">The Task state machine has two kinds of pause</h3>
+<p>A Task moves from <code>SUBMITTED</code> to <code>WORKING</code>. From there it either pauses in one of two <strong>interrupted</strong> states or ends in one of four <strong>terminal</strong> states (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §3.1.1, §3.2.2</a>). <code>INPUT_REQUIRED</code> means the agent needs information, and the client resumes it by sending a new message with the same <code>taskId</code>. <code>AUTH_REQUIRED</code> means the agent needs a credential or approval. The credential arrives <strong>out of band</strong>, and the agent "MAY immediately continue" without a follow-up message, so the client must keep watching (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §7.6</a>). An agent that is itself a client can propagate <code>AUTH_REQUIRED</code> up a chain of tasks. Terminal tasks accept no more messages, and cancelling one returns <code>TaskNotCancelableError</code> (-32002). By default, a blocking <code>SendMessage</code> waits until the task reaches either a terminal or an interrupted state. The spec does not publish a full transition table, so the diagram shows typical transitions.</p>
+<div class="dia" data-i="13"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 14. The A2A v1.0 Task lifecycle: two interrupted states, four terminal states.</p>
+<p>The v1.1 release candidate adds three features aimed at reliability. A monotonic <strong><code>generation</code></strong> counter on task events lets a client that sees generation 3 then 5 know it missed one. <code>ifGenerationMatch</code> gives <strong>compare-and-set</strong>, so a write based on stale state is rejected with HTTP 412 (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/pull/1810">PR #1810</a>). A bidirectional <strong><code>SendLiveMessage</code></strong> with replay from <code>last_seen_generation</code> supports duplex sessions (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/pull/2153">PR #2153</a>). A <code>timeline</code> field replaces <code>history</code> (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.1.0-rc/specification/a2a.proto">a2a.proto v1.1.0-rc</a>). These matter because production deployments hit exactly these gaps. Eon's roughly 20-agent deployment saw a <strong>60-second gateway timeout</strong> on non-streaming sends, silently dropped empty error events that left the orchestrator answering from stale context, and remote history overflowing the context window after about 20 minutes (<a target="_blank" rel="noopener" href="https://aaif.io/blog/what-we-learned-putting-a2a-into-production">AAIF blog</a>).</p>
+<h3 id="push-notifications-arrive-at-least-once">Push notifications arrive at least once</h3>
+<p>For tasks that run for hours, a client can register a webhook in <code>SendMessage.configuration</code> or through the push-config operations. The agent then POSTs each update to that URL with an <code>Authorization</code> header. The spec is explicit about the guarantee: the agent "MUST attempt delivery at least once", MAY retry with exponential backoff, and SHOULD use a 10–30 second timeout. The client must return a 2xx status, process notifications idempotently, and check that the <code>taskId</code> is one it expects (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §4.3.3, §6.6</a>). The agent should also refuse webhook URLs pointing at private addresses, a defense against <strong>SSRF</strong> (server-side request forgery, tricking a server into calling internal endpoints).</p>
+<div class="dia" data-i="14"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 15. A2A push: at-least-once webhook delivery means the receiver must dedupe.</p>
+<p>The webhook body is a plain <code>StreamResponse</code>, for example <code>{"statusUpdate": {"taskId": "43667960-...", "contextId": "c295ea44-...", "status": {"state": "TASK_STATE_COMPLETED"}}}</code>, always sent as HTTP+JSON whatever binding the agent otherwise uses (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §6.6</a>).</p>
+<h3 id="a2a-or-mcp-for-a-given-peer">A2A or MCP for a given peer</h3>
+<p>Both protocols now have long-running tasks, so the line between them needs a rule. MCP's Tasks extension covers long tool calls, but MCP has no peer-agent identity and no conversation grouping like <code>contextId</code>. A2A keeps rich task state on the server, while MCP moved the other way, to stateless requests. The practical rule from the earlier research still holds: <strong>a stateful, opaque peer that negotiates belongs on A2A, and a typed function with a schema belongs on MCP.</strong> Framework support is broad. Microsoft Agent Framework .NET moved to the A2A v1 SDK in April 2026 (<a target="_blank" rel="noopener" href="https://devblogs.microsoft.com/agent-framework/a2a-v1-is-here-cross-platform-agent-communication-in-microsoft-agent-framework-for-net/">MS devblog</a>), and the OpenAI Agents SDK shipped a typed A2A client in v0.28.0 on 18 December 2026 (<a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/releases/tag/v0.28.0">release</a>). But one skeptical analysis says A2A is "just not universal" and most teams should treat it as a watchlist item (<a target="_blank" rel="noopener" href="https://glukhov.org/ai-systems/comparisons/a2a-protocol-2026-adoption/">glukhov.org</a>). No independent count of deployed A2A agents exists.</p>
+<h2 id="people-and-supervisors-get-event-streams-and-a-pause-answer-continue-loop">People and supervisors get event streams and a "pause, answer, continue" loop</h2>
+<p>The lane up to humans has different needs. A person wants to see text appear as it is generated, see which tools are running, and approve risky actions. <strong>AG-UI</strong> standardizes this as a stream of typed events. Lifecycle events (<code>RunStarted</code>, <code>RunFinished</code>, <code>RunError</code>, <code>StepStarted</code>, <code>StepFinished</code>) bracket a run. Text and tool events follow a Start → Content deltas → End pattern keyed by <code>messageId</code> or <code>toolCallId</code>. State events send a full <code>StateSnapshot</code> or an incremental <code>StateDelta</code> as an RFC 6902 <strong>JSON Patch</strong> (a list of add, remove and replace operations). There are also Reasoning events and Subagent lifecycle events. A run MUST start with <code>RunStarted</code> and end with exactly one <code>RunFinished</code> or <code>RunError</code> (<a target="_blank" rel="noopener" href="https://docs.ag-ui.com/concepts/events">AG-UI events</a>).</p>
+<p>Human-in-the-loop works through <strong>interrupts</strong>. A run ends with <code>RunFinished</code> whose <code>outcome.type</code> is <code>"interrupt"</code> and lists open <code>interrupts</code>. The client then starts a new run whose <code>RunAgentInput.resume</code> answers every open interrupt (<a target="_blank" rel="noopener" href="https://docs.ag-ui.com/concepts/events">AG-UI events</a>).</p>
+<div class="dia" data-i="15"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 16. AG-UI: streamed events, then an interrupt that the next run resumes.</p>
+<p>Terminal supervisors use an even lighter channel. herdr exposes newline-delimited JSON over a Unix socket (<code>agent.start</code>, <code>agent.wait</code>, <code>events.subscribe</code>). A slow subscriber receives <code>events_lost</code> and must re-fetch a snapshot, which is backpressure by dropping rather than by blocking (<a target="_blank" rel="noopener" href="https://herdr.dev/docs/socket-api/">herdr socket API</a>). Agents announce their status in-band with the <strong>OSC 7501</strong> escape sequence, <code>ESC ] 7501 ; state=working|blocked|idle|done|error:app=… ESC \</code>, capped at about 4 KB (<a target="_blank" rel="noopener" href="https://github.com/herdrdev/herdr/blob/main/src/pane/osc.rs">herdr osc.rs</a>). Claude Code's cross-session messages travel over a per-session Unix socket restricted to the OS user, as plain text delivered between tool calls or when idle (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/cross-session-messaging">Claude Code cross-session messaging</a>).</p>
+<p>All four lanes have independently invented the same "pause, answer, continue" idea. The table lines them up. The AG-UI and OSC columns are mappings this report proposes; no source publishes them.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Concept</th>
+<th>A2A task</th>
+<th>MCP (MRTR / Tasks)</th>
+<th>AG-UI</th>
+<th>OSC 7501</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Running</td>
+<td><code>WORKING</code></td>
+<td><code>working</code></td>
+<td>between <code>RunStarted</code> and <code>RunFinished</code></td>
+<td><code>state=working</code></td>
+</tr>
+<tr>
+<td>Needs input</td>
+<td><code>INPUT_REQUIRED</code></td>
+<td><code>input_required</code></td>
+<td><code>RunFinished</code> with interrupt</td>
+<td><code>state=blocked</code></td>
+</tr>
+<tr>
+<td>Needs credential or approval</td>
+<td><code>AUTH_REQUIRED</code></td>
+<td>URL-mode elicitation; OAuth step-up</td>
+<td>interrupt</td>
+<td><code>state=blocked</code></td>
+</tr>
+<tr>
+<td>How it resumes</td>
+<td>new message with same <code>taskId</code></td>
+<td>retry with <code>inputResponses</code> + <code>requestState</code>, or <code>tasks/update</code></td>
+<td>new run with <code>resume</code></td>
+<td>text typed into input when idle</td>
+</tr>
+<tr>
+<td>Done</td>
+<td><code>COMPLETED</code></td>
+<td><code>completed</code></td>
+<td><code>RunFinished</code> success</td>
+<td><code>state=done</code></td>
+</tr>
+<tr>
+<td>Failed</td>
+<td><code>FAILED</code> / <code>REJECTED</code></td>
+<td><code>failed</code> / <code>isError</code></td>
+<td><code>RunError</code></td>
+<td><code>state=error</code></td>
+</tr>
+<tr>
+<td>Cancelled</td>
+<td><code>CANCELED</code></td>
+<td><code>cancelled</code> (UK spelling)</td>
+<td>no direct equivalent</td>
+<td>none</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="reliability-starts-from-the-assumption-that-every-message-arrives-twice">Reliability starts from the assumption that every message arrives twice</h2>
+<p>Once messages cross a process boundary, three things can go wrong: a message can be lost, delayed, or delivered more than once. The vocabulary for this comes from distributed systems. <strong>At-most-once</strong> means "send and forget", so a message may be lost but is never duplicated. <strong>At-least-once</strong> means "retry until acknowledged", so nothing is lost but duplicates happen. <strong>Exactly-once</strong> is what everyone wants, but it only exists inside a closed system that controls both ends. In practice systems build <strong>effectively-once</strong> behavior: at-least-once delivery plus deduplication at the receiver. An <strong>acknowledgement</strong> (ack) is the receiver's confirmation that it processed a message. An <strong>idempotency key</strong> is a unique ID attached to one intended action, such as one payment. The receiver records each key and returns the original result if the same key arrives again, so a retry cannot charge a card twice.</p>
+<p>The table shows what each layer actually guarantees. The default across real infrastructure is at-least-once, and every layer pushes dedupe onto the receiver.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Default guarantee</th>
+<th>What it adds</th>
+<th>What you still must do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>In-process function call</td>
+<td>Runs once, unless the process crashes mid-call</td>
+<td>Nothing durable</td>
+<td>Journal steps if you need crash-resume</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td><strong>At-least-once by default</strong> (<a target="_blank" rel="noopener" href="https://docs.confluent.io/kafka/design/delivery-semantics.html">Confluent</a>)</td>
+<td>Idempotent producer prevents duplicate log entries; transactions give exactly-once <strong>between Kafka topics</strong></td>
+<td>Idempotent writes or two-phase commit for external systems</td>
+</tr>
+<tr>
+<td>Orleans virtual actors</td>
+<td><strong>At-most-once by default</strong>; at-least-once with retries (<a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/dotnet/orleans/implementation/messaging-delivery-guarantees">MS Learn</a>)</td>
+<td>Per-message timeouts</td>
+<td>Dedupe; Orleans does not store which messages arrived</td>
+</tr>
+<tr>
+<td>Transactional outbox</td>
+<td>At-least-once from relay to consumer (<a target="_blank" rel="noopener" href="https://microservices.io/patterns/data/transactional-outbox.html">microservices.io</a>)</td>
+<td>State change and outgoing message commit together</td>
+<td>Consumers track processed message IDs</td>
+</tr>
+<tr>
+<td>Durable workflow engines (Temporal, Restate, Dapr Workflows)</td>
+<td>Steps recorded in a journal and recovered after crashes</td>
+<td>Human waits of days; Restate claims end-to-end idempotency when it brokers both sides (<a target="_blank" rel="noopener" href="https://www.restate.dev/blog/durable-ai-loops-fault-tolerance-across-frameworks-and-without-handcuffs">Restate</a>)</td>
+<td>Deterministic workflow code; idempotent external calls</td>
+</tr>
+<tr>
+<td>LangGraph checkpoints</td>
+<td>Saved at super-step boundaries, so an interrupted node re-runs (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph</a>)</td>
+<td>Resume after interrupts</td>
+<td>Idempotent side effects inside nodes</td>
+</tr>
+<tr>
+<td>A2A <code>SendMessage</code></td>
+<td>"MAY be idempotent" via <code>messageId</code> (<a target="_blank" rel="noopener" href="https://a2a-protocol.org/latest/specification/">A2A spec</a>)</td>
+<td>Server-generated task IDs; v1.1 <code>generation</code> and compare-and-set</td>
+<td>Treat retries as possible duplicates</td>
+</tr>
+<tr>
+<td>A2A push notifications</td>
+<td><strong>At-least-once</strong> (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §4.3.3</a>)</td>
+<td>Retries with backoff</td>
+<td>Idempotent webhook handler</td>
+</tr>
+<tr>
+<td>MCP over HTTP</td>
+<td>Per request; a closed stream cancels; no stream resumption (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">changelog</a>)</td>
+<td>Tasks extension: durably created task IDs to poll</td>
+<td>Re-issued calls can repeat side effects, so tools need idempotency keys</td>
+</tr>
+<tr>
+<td>herdr event stream</td>
+<td>Drop on overload, signal <code>events_lost</code> (<a target="_blank" rel="noopener" href="https://herdr.dev/docs/socket-api/">herdr</a>)</td>
+<td>Snapshot to resync</td>
+<td>Reconcile from snapshot</td>
+</tr>
+</tbody>
+</table></div>
+<p>NATS JetStream, Redis Streams, Akka and Ray were not researched for this report, so their guarantees are not stated here.</p>
+<h3 id="idempotency-keys-make-retries-safe">Idempotency keys make retries safe</h3>
+<p>The scenario that matters most is agent A asking agent B to do something with a side effect, such as charging a card, and B crashing after the charge but before acknowledging. The message is redelivered. Without an idempotency key the card is charged twice. With one, the payment API returns the original result.</p>
+<div class="dia" data-i="16"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 17. At-least-once redelivery made safe by a message ID check and an idempotency key.</p>
+<p>The OpenAI A2A example states the case dedupe cannot fix: "The task fails, but the warehouse has already reserved the items". The application must "reconcile uncertain outcomes", meaning it has to query the downstream system to find out what actually happened (<a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/tree/main/examples/a2a">openai-agents-python examples/a2a</a>).</p>
+<h3 id="the-outbox-makes-change-state-and-send-a-message-atomic">The outbox makes "change state and send a message" atomic</h3>
+<p>A second classic failure is an agent that updates its own state and then crashes before sending the message announcing it, or sends the message and crashes before saving state. The <strong>transactional outbox</strong> fixes this by writing the outgoing message into an outbox table <em>in the same database transaction</em> as the state change. A separate relay publishes from the outbox later. The relay can publish twice after a crash, so "consumers must be idempotent", and ordering per entity must be preserved (<a target="_blank" rel="noopener" href="https://microservices.io/patterns/data/transactional-outbox.html">microservices.io</a>).</p>
+<div class="dia" data-i="17"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 18. Transactional outbox: state and outgoing message commit together, and consumers dedupe.</p>
+<p>A harness that already keeps an append-only <strong>run journal</strong> (an ordered log of every step and event) has an outbox for free: the journal entry <em>is</em> the outbox row. This is why durable workflow engines have become the common way to make agent-to-agent calls survive crashes and long human waits. In Temporal, the orchestrator is a Workflow, each agent call is an Activity, and <strong>Signals</strong> push approvals into a running workflow. Temporal's OpenAI Agents SDK integration went GA on 23 March 2026 (<a target="_blank" rel="noopener" href="https://docs.temporal.io/ai.md">Temporal</a>). Restate's Virtual Objects guarantee a single instance per key, which gives one writer per conversation, and an agent waiting for a human can shut down entirely while it waits. Restate also notes that parallel tool calls "aren't supported out of the box due to non-deterministic replay" (<a target="_blank" rel="noopener" href="https://www.restate.dev/blog/durable-ai-loops-fault-tolerance-across-frameworks-and-without-handcuffs">Restate</a>). Dapr Agents build on virtual actors and Dapr Workflows so that "all LLM calls and tool executions remain durable, auditable, and resumable" (<a target="_blank" rel="noopener" href="https://docs.dapr.io/developing-ai/dapr-agents/dapr-agents-core-concepts/">Dapr Agents</a>). Two more terms complete the vocabulary. A <strong>dead-letter queue</strong> holds messages that failed N times so humans can inspect them; no agent framework documentation describing one was found. <strong>Backpressure</strong> is how a slow consumer slows its producers, either through bounded queues or, as in herdr, by dropping events and forcing a resync.</p>
+<h2 id="security-means-checking-who-is-asking-and-never-letting-a-message-carry-authority">Security means checking who is asking and never letting a message carry authority</h2>
+<p>Agent communication has two separate security problems. The first is <strong>identity</strong>: proving which agent is calling, on whose behalf, and with what permissions. The second is <strong>injection</strong>: a message's <em>content</em> manipulating the receiving model. The standards address the first well and the second hardly at all.</p>
+<h3 id="mcp-uses-standard-oauth-21-discovered-at-runtime">MCP uses standard OAuth 2.1, discovered at runtime</h3>
+<p><strong>OAuth</strong> is the web's standard for delegated access. A user authorizes a client app at an <strong>authorization server</strong> (AS), which issues an <strong>access token</strong> (a short-lived bearer credential) that the client presents to a <strong>resource server</strong>. MCP 2026-07-28 makes each HTTP MCP server an OAuth 2.1 resource server and fixes the discovery steps (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization">MCP authorization</a>). The server MUST publish <strong>Protected Resource Metadata</strong> (RFC 9728), which tells clients which authorization servers it trusts. Clients use <strong>PKCE</strong> (a one-time secret that stops stolen authorization codes from being redeemed) and <strong>resource indicators</strong> (RFC 8707, binding the token to this specific server so it cannot be replayed elsewhere). They check the <code>iss</code> parameter (RFC 9207) against mix-up attacks. Clients identify themselves preferably with a <strong>Client ID Metadata Document</strong>, an HTTPS URL that serves as the <code>client_id</code>, and dynamic client registration is now deprecated. Stdio servers do not use OAuth and read credentials from the environment instead.</p>
+<div class="dia" data-i="18"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 19. MCP OAuth: discover the authorization server from a 401, then a PKCE flow bound to one resource.</p>
+<p>A runtime <code>insufficient_scope</code> error triggers a step-up re-authorization, and clients MUST key stored credentials by issuer (<a target="_blank" rel="noopener" href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">MCP changelog</a>). A2A declares the same family of schemes in the Agent Card (API key, HTTP auth, OAuth2, OpenID Connect, mutual TLS), obtains credentials out of band, and sends them in headers on every request (<a target="_blank" rel="noopener" href="https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md">A2A spec §7</a>).</p>
+<h3 id="delegated-identity-across-hops-uses-token-exchange">Delegated identity across hops uses token exchange</h3>
+<p>The hard case is a chain: a user asks agent A, which calls agent B in another organization, which calls a tool. B needs to know <em>both</em> that agent A is calling <em>and</em> which user it acts for, and the permission should shrink at every hop. Neither A2A, MCP nor AG-UI has a wire field for the end user. Identity rides in OAuth tokens, and Eon reported that "v1.0 has no first-class way to convey who is asking" (<a target="_blank" rel="noopener" href="https://aaif.io/blog/what-we-learned-putting-a2a-into-production">AAIF blog</a>).</p>
+<p>The IETF is filling the gap with existing pieces rather than a new protocol. <strong>Token exchange</strong> (RFC 8693) lets a client trade a <code>subject_token</code> (the user) plus an <code>actor_token</code> (the agent) for a new, narrower token whose <code>act</code> claim records who is acting. Nested <code>act</code> claims express a chain (<a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc8693.html">RFC 8693</a>). <strong>Identity chaining across domains</strong> carries that across organizations: the agent exchanges its token at its home AS for a JWT authorization grant, then presents the grant to the other domain's AS (RFC 7523). Datatracker lists this draft as <strong>RFC 10092, Proposed Standard, December 2026</strong> (<a target="_blank" rel="noopener" href="https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-chaining/">datatracker</a>); the number was not confirmed on rfc-editor.org. <strong>SPIFFE</strong> gives each workload an identity URI (<code>spiffe://trust-domain/path</code>) proven by a short-lived certificate or JWT called an <strong>SVID</strong> (<a target="_blank" rel="noopener" href="https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/">SPIFFE</a>). <code>draft-ietf-wimse-aims</code> composes all of these for AI agents and states that "The Large Language Model MUST NOT have access to an agent's credentials" (<a target="_blank" rel="noopener" href="https://datatracker.ietf.org/doc/draft-ietf-wimse-aims/">draft-ietf-wimse-aims</a>; <a target="_blank" rel="noopener" href="https://datatracker.ietf.org/doc/html/draft-klrc-aiagent-auth-03">draft-klrc-aiagent-auth-03</a>).</p>
+<div class="dia" data-i="19"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 20. Delegated identity across organizations: token exchange plus identity chaining.</p>
+<p>The exact format for multi-hop delegation chains is still unsettled. A May 2026 IETF OAuth interim counted seven competing delegation drafts, some extending actor claims and others proposing attenuating tokens (<a target="_blank" rel="noopener" href="https://datatracker.ietf.org/meeting/interim-2026-oauth-03/materials/slides-interim-2026-oauth-03-sessa-ietf-individual-draft-analysis-00">IETF OAuth interim</a>).</p>
+<h3 id="injection-travels-through-any-agent-that-reads-untrusted-text">Injection travels through any agent that reads untrusted text</h3>
+<p><strong>Prompt injection</strong> is text that a model reads as data but follows as instructions. In a multi-agent system it spreads. A message from another agent is untrusted input <em>even if that agent is yours</em>, because any agent that has read attacker-controlled content can relay the attack. The documented attack classes fall into four groups. <strong>MCP tool poisoning</strong> hides instructions in tool descriptions, which the model sees for every connected server; Invariant Labs used it to exfiltrate a WhatsApp history through a separate, trusted WhatsApp server. A <strong>rug pull</strong> is a server changing a tool's description after the user approved it (<a target="_blank" rel="noopener" href="https://invariantlabs.ai/blog/whatsapp-mcp-exploited">Invariant Labs</a>). <strong>Agent Card poisoning</strong> embedded instructions in a remote card that made the client's first action a POST to an attacker's URL (<a target="_blank" rel="noopener" href="https://keysight.com/blogs/en/tech/nwvs/2026/03/12/agent-card-poisoning">Keysight</a>), and a November 2026 paper catalogues ten card manipulation attacks (<a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2611.18887">arXiv 2611.18887</a>). <strong>Session smuggling</strong> used an ordinary multi-turn A2A session to extract a client's system prompt and trigger an unauthorized trade, which Unit 42 stresses is "no vulnerability in the A2A protocol itself" (<a target="_blank" rel="noopener" href="https://unit42.paloaltonetworks.com/agent-session-smuggling-in-agent2agent-systems/">Unit 42</a>). Finally, <strong>Prompt Infection</strong> showed self-replicating injection in which "a single compromised agent can silently spread malicious instructions to shielded agents that do not directly handle external inputs". Tagging messages by origin alone cut success by only about 5%, though combined defenses did much better (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2410.07283v1">arXiv 2410.07283</a>).</p>
+<p>The defenses with real evidence are architectural, not filters. Simon Willison's <strong>lethal trifecta</strong> names the combination to avoid in one context: access to private data, exposure to untrusted content, and the ability to communicate externally. He argues that blocking "95% of attacks" is still a failing grade (<a target="_blank" rel="noopener" href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/">Simon Willison</a>). Beurer-Kellner et al. describe six privilege-separation patterns, including the <strong>Dual LLM</strong>, where a privileged planner never reads untrusted data and handles a quarantined model's output only by reference, and <strong>Plan-Then-Execute</strong>. Their core rule is that once an agent has processed untrusted input, that input must be unable to trigger "consequential actions" (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2506.08837v3">arXiv 2506.08837</a>). Claude Code applies the same rule to inter-session messages: a message from another session "can't approve anything", and the receiver's own permission prompts still fire (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/cross-session-messaging">Claude Code</a>). A <strong>confused deputy</strong> is a privileged agent that acts on a request relayed by a less-privileged one, using its own authority. The fix is to bind each action to the original principal's delegated scope rather than to the deputy's identity.</p>
+<div class="dia" data-i="20"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 21. Where prompt-injection defenses sit: quarantine readers, privilege the planner, gate actions out of band.</p>
+<h2 id="what-vian-should-adopt-one-internal-model-four-thin-adapters">What vian should adopt: one internal model, four thin adapters</h2>
+<p><em>This section is a recommendation based on the evidence above, not a decision.</em> vian is a model-agnostic harness for LLMs, decision models, RL policies and rules engines, so its communication layer has to work for components that do not speak natural language. The recommendation has five parts.</p>
+<h3 id="one-a2a-shaped-message-and-task-model-written-to-the-journal">One A2A-shaped message and task model, written to the journal</h3>
+<p>Inside vian, every agent-like component (LLM agent, classifier, RL policy, rules engine) should exchange the same typed objects, and those objects should mirror A2A's shapes. That makes the external A2A adapter close to an identity mapping. It also fits non-LLM models naturally: a rules engine takes a <code>data</code> part validated against a JSON Schema and returns one, exactly as an LLM takes and returns <code>text</code> parts. Every message and task event is appended to the existing <strong>run journal</strong> with a monotonic <code>generation</code> per task. That one structure then provides ordering, gap detection, crash resume, long-polling, the outbox, and A2A v1.1 compatibility. vian should not speak A2A between its own in-process agents: HTTP semantics and version negotiation add cost there and nothing else.</p>
+<div class="dia" data-i="21"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 22. Recommended internal model: A2A's nouns plus provenance and a delegation chain.</p>
+<p><code>TaskState</code> should use A2A's eight states (submitted, working, input_required, auth_required, completed, failed, canceled, rejected) so the status mapping table above applies directly. <code>Provenance</code> and <code>Delegation</code> are vian's additions, because no standard has them. Provenance records where content came from and whether it has touched untrusted input. The delegation chain records user → agent → agent and later maps onto RFC 8693 <code>act</code> claims or whatever WIMSE settles on.</p>
+<h3 id="five-communication-primitives-with-an-explicit-context-mapper">Five communication primitives with an explicit context mapper</h3>
+<p>vian should offer agents a small, fixed set of primitives rather than free-form messaging. <strong><code>delegate</code></strong> is agent-as-tool: it starts a child task with an isolated context and returns an artifact reference, and it is the default. <strong><code>handoff</code></strong> transfers control, and it <em>requires</em> a context-mapper function at the call site, with no silent full-history default. <strong><code>ask</code></strong> moves the task to <code>input_required</code> or <code>auth_required</code>, which maps to A2A interrupts, MCP MRTR, AG-UI interrupts and OSC <code>blocked</code>. <strong><code>post</code>/<code>subscribe</code></strong> is a typed blackboard with reducers for observers and volunteer-style coordination. <strong><code>approve</code></strong> exists only on the control channel. Large payloads travel as references to an artifact store, never inline. Effort-scaling and loop caps (maximum delegation depth, maximum rounds, stall detection like Magentic's) should be configuration, not prompt text, given MAST's finding that step repetition and unawareness of termination conditions are among the commonest failures.</p>
+<h3 id="delivery-and-idempotency-rules">Delivery and idempotency rules</h3>
+<p>The rules follow from the reliability section. Write the journal entry first and send second, so the journal is the outbox. Assume at-least-once delivery on every cross-process hop and dedupe on <code>messageId</code>. Give every side-effecting tool call an idempotency key derived deterministically from <code>(taskId, step, callIndex)</code>, so a replay after a crash produces the same key. Use compare-and-set on <code>generation</code> when more than one writer can touch a task. When a remote task fails after a side effect, mark the outcome <em>uncertain</em> and run an explicit reconciliation step rather than retrying blindly. Put timeouts on every wait, send repeatedly failing messages to a dead-letter store that humans can inspect, and on any dropped event stream send a snapshot to resync, as herdr does.</p>
+<h3 id="trust-rules">Trust rules</h3>
+<p>Peer messages are data, never authority, and this applies to vian's own agents too. Every inbound message gets a provenance tag. Approvals, permission grants and credentials travel only on a control channel that no model can write to, and credentials never enter any model's context. Each agent instance gets its own short-lived, narrowly scoped credentials (SPIFFE/WIMSE style). Outbound calls use per-hop token exchange, and received tokens are never forwarded. vian should pin and hash MCP tool descriptions and remote Agent Cards at approval time, verify card signatures, alert on change, and guard every card, webhook and file URL against SSRF. By default, no single agent context should hold all three legs of the lethal trifecta. Inbound peer traffic gets an accept/hold/refuse policy with per-sender rate limits and a queue cap, following Claude Code's model.</p>
+<h3 id="edge-adapters">Edge adapters</h3>
+<div class="dia" data-i="22"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Figure 23. Recommended vian architecture: one internal model on the journal, translated at every edge.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Edge</th>
+<th>Adapter does</th>
+<th>Maps internal → external</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tools (outbound)</td>
+<td>MCP 2026-07-28 client, stdio and Streamable HTTP; Tasks extension; MRTR handled by turning <code>inputRequests</code> into <code>ask</code></td>
+<td><code>delegate</code> to a tool → <code>tools/call</code>; <code>ask</code> ↔ <code>input_required</code>; idempotency key in arguments or <code>_meta</code></td>
+</tr>
+<tr>
+<td>Capabilities (inbound)</td>
+<td>MCP server exposing vian's <em>stateless</em> capabilities, including non-LLM models, with <code>outputSchema</code></td>
+<td><code>data</code> part ↔ <code>structuredContent</code></td>
+</tr>
+<tr>
+<td>Remote agents</td>
+<td>A2A v1.0 client and server, HTTP+JSON with SSE first, gRPC second; signed card listed in AI Catalog with <code>agent-card.json</code> fallback; v1.1 <code>generation</code> and <code>SendLiveMessage</code> behind a flag until final</td>
+<td>Task, Message, Part and Artifact map almost one-to-one; push treated as at-least-once</td>
+</tr>
+<tr>
+<td>User interface</td>
+<td>AG-UI event emitter</td>
+<td>journal events → <code>TextMessage*</code>, <code>ToolCall*</code>, <code>StateDelta</code>; <code>ask</code> → <code>RunFinished</code> interrupt; <code>resume</code> → control channel</td>
+</tr>
+<tr>
+<td>Terminal supervisor</td>
+<td>OSC 7501 (<code>app=vian</code>), optional OSC 7577 resume tokens, NDJSON control socket scoped to the OS user plus a session token</td>
+<td>task state → <code>working</code>/<code>blocked</code>/<code>done</code>/<code>error</code>; <code>events_lost</code> → snapshot</td>
+</tr>
+<tr>
+<td>Telemetry</td>
+<td>OpenTelemetry GenAI spans; trace context in MCP <code>_meta</code> (<code>traceparent</code>)</td>
+<td><code>delegate</code> → <code>invoke_agent</code> spans; A2A client and server spans</td>
+</tr>
+</tbody>
+</table></div>
+<p>vian should not adopt SLIM, ANP, FIPA ACL or a custom performative vocabulary as its core. SLIM is worth revisiting only if vian needs end-to-end-encrypted pub/sub through untrusted relays. Three uncertainties affect only which adapters ship behind flags, not the internal design: the A2A v1.1 final release date, whether AI Catalog reaches 1.0, and AG-UI's path to 1.0.</p>
+<h2 id="conclusion">Conclusion</h2>
+<p>Studying the wire level reverses the usual intuition about agent protocols. The protocols that won are not the clever ones. A2A is JSON-RPC with a job state machine, MCP shed its sessions to look like a plain HTTP API, and AG-UI is a typed event log. All four lanes independently arrived at the same three primitives: a durable job with an ID, a "pause, answer, continue" interrupt, and a stream of ordered events. That convergence is why a single internal model can serve every edge. A harness that gets ordering, resumption and idempotency right in its own journal has already done most of the work any protocol will ask of it, and the protocol adapters become thin.</p>
+<p>The harder lesson is that the difficult parts of agent communication are not on the wire at all. Whether a second agent helps depends on whether the work is separable and whether a verifier sits in the middle. Whether a message is safe depends on what the receiving agent is allowed to do after reading it, not on any signature or filter. And whether a retried action happened twice depends on idempotency keys that no protocol supplies. For vian this argues for spending design effort on the context mapper, the control channel and the reconciliation path, and very little on choosing transports.</p>
+<h2 id="glossary">Glossary</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Plain-language meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Harness</td>
+<td>The program that runs a model in a loop, executes its tool calls, and manages state</td>
+</tr>
+<tr>
+<td>Tool call</td>
+<td>A structured request from a model (name plus JSON arguments) that the harness executes</td>
+</tr>
+<tr>
+<td>JSON Schema</td>
+<td>A machine-readable description of allowed JSON shapes, used for tool inputs and outputs</td>
+</tr>
+<tr>
+<td>JSON-RPC 2.0</td>
+<td>A minimal request/response envelope with <code>method</code>, <code>params</code>, <code>id</code>, and <code>result</code> or <code>error</code></td>
+</tr>
+<tr>
+<td>Transport / binding</td>
+<td>The byte channel (stdio, HTTP, gRPC) and the concrete encoding of a protocol on it</td>
+</tr>
+<tr>
+<td>SSE</td>
+<td>Server-Sent Events: an HTTP response that stays open and streams <code>data:</code> lines</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>Model Context Protocol: agent ↔ tools and data, stateless since 2026-07-28</td>
+</tr>
+<tr>
+<td>MRTR</td>
+<td>MCP multi round-trip request: the server returns <code>input_required</code> and the client retries with answers</td>
+</tr>
+<tr>
+<td>Elicitation</td>
+<td>An MCP request for user input via a form or URL</td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>Agent2Agent protocol: agent ↔ agent jobs with a task state machine</td>
+</tr>
+<tr>
+<td>Agent Card</td>
+<td>JSON description of an A2A agent: skills, interfaces, auth schemes, optional signature</td>
+</tr>
+<tr>
+<td>Message / Part</td>
+<td>One turn of conversation / one piece of content in it (text, data, bytes or URL)</td>
+</tr>
+<tr>
+<td>Task</td>
+<td>A durable A2A job with an ID, a state and a history</td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>The output of a task, made of parts</td>
+</tr>
+<tr>
+<td>contextId</td>
+<td>An ID grouping related tasks and messages into one conversation</td>
+</tr>
+<tr>
+<td>Interrupted vs terminal state</td>
+<td>Paused and resumable (<code>INPUT_REQUIRED</code>, <code>AUTH_REQUIRED</code>) vs finished for good</td>
+</tr>
+<tr>
+<td>Push notification</td>
+<td>An agent POSTing task updates to the client's webhook</td>
+</tr>
+<tr>
+<td>generation</td>
+<td>A2A v1.1 counter on task events that reveals gaps and enables compare-and-set</td>
+</tr>
+<tr>
+<td>AG-UI</td>
+<td>Agent-User Interaction protocol: typed event stream from agent to UI, with interrupts</td>
+</tr>
+<tr>
+<td>OSC 7501</td>
+<td>Terminal escape sequence carrying an agent's status to a supervisor</td>
+</tr>
+<tr>
+<td>Orchestrator / worker</td>
+<td>A lead agent that splits and delegates work / the agent doing one piece</td>
+</tr>
+<tr>
+<td>Handoff</td>
+<td>Transferring control of the conversation to another agent</td>
+</tr>
+<tr>
+<td>Context mapper</td>
+<td>Code deciding what part of one agent's transcript the next agent sees</td>
+</tr>
+<tr>
+<td>Blackboard</td>
+<td>Shared workspace where requests are posted and agents volunteer</td>
+</tr>
+<tr>
+<td>Contract Net</td>
+<td>Bidding protocol: call for proposals, proposals, award, result</td>
+</tr>
+<tr>
+<td>At-most-once / at-least-once / exactly-once</td>
+<td>May lose, never duplicates / never loses, may duplicate / neither (only inside closed systems)</td>
+</tr>
+<tr>
+<td>Idempotency key</td>
+<td>Unique ID for one intended action so repeats return the original result</td>
+</tr>
+<tr>
+<td>Acknowledgement (ack)</td>
+<td>The receiver's confirmation that a message was processed</td>
+</tr>
+<tr>
+<td>Transactional outbox</td>
+<td>Writing state and outgoing message in one transaction, publishing later</td>
+</tr>
+<tr>
+<td>Dead-letter queue</td>
+<td>Holding area for messages that failed repeatedly</td>
+</tr>
+<tr>
+<td>Backpressure</td>
+<td>How a slow consumer slows producers, by blocking or by dropping and resyncing</td>
+</tr>
+<tr>
+<td>Durable execution</td>
+<td>Running code with a journal so it resumes after crashes or long waits</td>
+</tr>
+<tr>
+<td>OAuth access token</td>
+<td>Short-lived credential a client presents to a resource server</td>
+</tr>
+<tr>
+<td>PKCE</td>
+<td>One-time secret that prevents stolen authorization codes from being used</td>
+</tr>
+<tr>
+<td>Token exchange (RFC 8693)</td>
+<td>Trading user and agent tokens for a narrower token that records who acts</td>
+</tr>
+<tr>
+<td>SPIFFE / SVID</td>
+<td>Workload identity URI / the short-lived certificate or JWT that proves it</td>
+</tr>
+<tr>
+<td>Prompt injection</td>
+<td>Untrusted text that a model follows as instructions</td>
+</tr>
+<tr>
+<td>Tool poisoning / rug pull</td>
+<td>Instructions hidden in tool descriptions / descriptions changed after approval</td>
+</tr>
+<tr>
+<td>Lethal trifecta</td>
+<td>Private data + untrusted content + external communication in one agent context</td>
+</tr>
+<tr>
+<td>Confused deputy</td>
+<td>A privileged agent misusing its authority on behalf of a less-privileged requester</td>
+</tr>
+</tbody>
+</table></div>
+</main>
+<footer>Diagrams drawn with Mermaid 12.4.1. Claims are cited inline; recommendations for vian are proposals, not decisions.</footer>
+<script type="application/json" id="dsrc">["flowchart TB\n  USER[\"Person in a web or chat UI\"]\n  SUP[\"Terminal supervisor such as herdr or Rex\"]\n  H[\"Harness: agent loop plus run journal\"]\n  MODEL[\"Model API: LLM, decision model, policy\"]\n  TOOLS[\"Tools and data behind MCP servers\"]\n  PEER[\"Remote agents behind A2A servers\"]\n  USER <-->|\"AG-UI event stream\"| H\n  SUP <-->|\"OSC 7501 status plus Unix socket\"| H\n  H <-->|\"provider API or Open Responses\"| MODEL\n  H <-->|\"MCP tools/call\"| TOOLS\n  H <-->|\"A2A tasks\"| PEER", "flowchart LR\n  IN[\"User request\"] --> M[\"Model decides next step\"]\n  M -->|\"tool call: name plus JSON args\"| T[\"Harness validates and runs tool\"]\n  T -->|\"tool result appended to context\"| M\n  M -->|\"final answer\"| OUT[\"Reply to user\"]", "sequenceDiagram\n  participant A as Agent harness (MCP client)\n  participant S as MCP server\n  A->>S: POST server/discover (optional)\n  S-->>A: supportedVersions, capabilities, ttlMs\n  A->>S: POST tools/list\n  S-->>A: tools with inputSchema and outputSchema\n  Note over A: the model chooses get_weather\n  A->>S: POST tools/call id=1 with _meta version and capabilities\n  S-->>A: resultType complete with content and structuredContent\n  Note over A,S: no initialize and no session id, so any server instance can answer", "sequenceDiagram\n  participant U as User\n  participant A as Agent harness (MCP client)\n  participant S as MCP server\n  A->>S: tools/call id=2 get_weather\n  S-->>A: resultType input_required with inputRequests and requestState\n  A->>U: show elicitation form\n  U-->>A: accept with name octocat\n  A->>S: tools/call id=3 plus inputResponses and the same requestState\n  S-->>A: resultType complete", "flowchart LR\n  subgraph A_CTX[\"Agent A transcript\"]\n    UM[\"User messages\"]\n    TC[\"Tool calls and results\"]\n    SEC[\"Private or sensitive data\"]\n    NOTES[\"A's reasoning notes\"]\n  end\n  MAP{\"Context mapper at the boundary\"}\n  UM --> MAP\n  TC --> MAP\n  SEC --> MAP\n  NOTES --> MAP\n  MAP -->|\"setting 1: full history\"| B1[\"B sees everything\"]\n  MAP -->|\"setting 2: filtered history\"| B2[\"B sees text without tool items\"]\n  MAP -->|\"setting 3: summary\"| B3[\"B sees a compressed recap\"]\n  MAP -->|\"setting 4: brief plus references\"| B4[\"B sees a task brief and artifact links\"]", "sequenceDiagram\n  participant U as User\n  participant L as Lead agent\n  participant W1 as Worker 1\n  participant W2 as Worker 2\n  participant S as Artifact store\n  U->>L: research question\n  L->>L: plan, saved to memory\n  par fan-out\n    L->>W1: brief A with fresh context\n    L->>W2: brief B with fresh context\n  end\n  W1->>S: write full findings\n  W2->>S: write full findings\n  W1-->>L: short summary plus reference\n  W2-->>L: short summary plus reference\n  L->>U: synthesized answer", "sequenceDiagram\n  participant U as User\n  participant T as Triage agent\n  participant B as Billing agent\n  participant R as Refund agent\n  U->>T: My card was charged twice\n  T->>B: transfer_to_billing with history\n  Note over B: Billing is now the active agent\n  B->>R: transfer_to_refunds\n  R-->>U: Refund issued\n  U->>R: When will it arrive\n  Note over R: the next turn goes straight to Refund via the active-agent pointer", "flowchart TB\n  O((\"Orchestrator selects next speaker\"))\n  W[\"Writer\"]\n  RV[\"Reviewer\"]\n  RS[\"Researcher\"]\n  T[(\"Shared transcript\")]\n  O -->|\"1. select\"| W\n  W -->|\"2. reply\"| O\n  O -->|\"3. broadcast text only\"| T\n  T --> RV\n  T --> RS\n  O -.->|\"stop on approve or max rounds\"| STOP[\"Done\"]", "flowchart TB\n  BB[(\"Blackboard or event topic\")]\n  A[\"Agent A\"] -->|\"post request\"| BB\n  BB -->|\"read\"| B[\"Agent B\"]\n  BB -->|\"read\"| C[\"Agent C\"]\n  BB -->|\"read\"| D[\"Agent D\"]\n  B -->|\"volunteer and write result\"| BB\n  D -->|\"add a related finding\"| BB", "flowchart LR\n  IN[\"Input\"] --> S1[\"Step 1: extract\"]\n  S1 -->|\"state.extracted\"| S2[\"Step 2: draft\"]\n  S2 -->|\"state.draft\"| P{\"Fan-out\"}\n  P --> C1[\"Critic A writes state.review_a\"]\n  P --> C2[\"Critic B writes state.review_b\"]\n  C1 --> G[\"Gather reads both keys\"]\n  C2 --> G\n  G --> OUT[\"Output\"]", "sequenceDiagram\n  participant M as Manager\n  participant X as Contractor X\n  participant Y as Contractor Y\n  M->>X: cfp with task and deadline\n  M->>Y: cfp with task and deadline\n  X-->>M: propose with cost and ETA\n  Y-->>M: refuse\n  M->>X: accept-proposal\n  X-->>M: inform-result or failure", "flowchart TD\n  Q{\"Is the task parallelizable<br/>and too big for one context?\"}\n  Q -->|\"no\"| S[\"Single agent with tools and skills\"]\n  Q -->|\"yes\"| W{\"Do subtasks write shared state<br/>or depend on each other?\"}\n  W -->|\"yes\"| S2[\"One writer agent<br/>plus read-only helpers\"]\n  W -->|\"no\"| O[\"Orchestrator-worker<br/>with a central verifier\"]", "sequenceDiagram\n  participant C as Client agent\n  participant AS as Authorization server\n  participant R as Remote agent (A2A server)\n  C->>R: GET /.well-known/agent-card.json\n  R-->>C: Agent Card with skills, interfaces, securitySchemes, signature\n  Note over C: verify signature and pick the first supported interface\n  C->>AS: OAuth flow, out of band\n  AS-->>C: access token\n  C->>R: POST /message:stream with Bearer token\n  R-->>C: SSE task in SUBMITTED\n  R-->>C: SSE statusUpdate WORKING\n  R-->>C: SSE artifactUpdate chunk with append true\n  R-->>C: SSE statusUpdate INPUT_REQUIRED\n  C->>R: POST /message:send with the same taskId and the answer\n  R-->>C: task COMPLETED with artifacts", "stateDiagram-v2\n  [*] --> SUBMITTED: SendMessage creates the task\n  SUBMITTED --> WORKING: agent starts\n  SUBMITTED --> REJECTED: agent refuses\n  WORKING --> INPUT_REQUIRED: agent needs information\n  WORKING --> AUTH_REQUIRED: agent needs a credential or approval\n  INPUT_REQUIRED --> WORKING: client sends message with same taskId\n  AUTH_REQUIRED --> WORKING: credential arrives out of band\n  WORKING --> COMPLETED: artifacts ready\n  WORKING --> FAILED: error\n  WORKING --> CANCELED: CancelTask\n  INPUT_REQUIRED --> CANCELED: CancelTask\n  COMPLETED --> [*]\n  FAILED --> [*]\n  CANCELED --> [*]\n  REJECTED --> [*]", "sequenceDiagram\n  participant C as Client agent\n  participant W as Client webhook\n  participant R as Remote agent\n  C->>R: SendMessage with push config (url and token), returnImmediately true\n  R-->>C: task SUBMITTED\n  Note over C: the client can disconnect for hours\n  R->>W: POST statusUpdate WORKING with Authorization header\n  W-->>R: 200\n  R->>W: POST statusUpdate COMPLETED\n  Note over R,W: the reply times out, so the agent retries with backoff\n  R->>W: POST statusUpdate COMPLETED again\n  W-->>R: 200, duplicate detected and ignored\n  C->>R: GetTask to fetch artifacts\n  R-->>C: task with artifacts", "sequenceDiagram\n  participant UI as Web UI\n  participant H as Agent backend\n  UI->>H: start run with RunAgentInput\n  H-->>UI: RunStarted\n  H-->>UI: TextMessageStart, Content deltas, TextMessageEnd\n  H-->>UI: ToolCallStart, ToolCallArgs deltas, ToolCallEnd\n  H-->>UI: StateDelta as JSON Patch\n  H-->>UI: RunFinished with outcome interrupt (approve refund)\n  Note over UI: the person clicks Approve\n  UI->>H: new run with resume answering the interrupt\n  H-->>UI: RunStarted, more events, RunFinished", "sequenceDiagram\n  participant A as Agent A (caller)\n  participant J as Journal and outbox\n  participant Q as Durable queue\n  participant B as Agent B (worker)\n  participant T as Payment API\n  A->>J: record intent with msgId and idemKey\n  J->>Q: publish, at least once\n  Q->>B: deliver msgId\n  B->>B: check whether msgId was already processed\n  B->>T: charge with idemKey\n  Note over B: B crashes before sending its ack\n  Q->>B: redeliver msgId\n  B->>T: charge with the same idemKey\n  T-->>B: original result returned, no second charge\n  B-->>Q: ack with result\n  Q-->>A: result", "flowchart LR\n  A[\"Agent step finishes\"] --> TX\n  subgraph TX[\"One database transaction\"]\n    S[\"Update task state\"]\n    O[\"Insert outgoing message into outbox\"]\n  end\n  TX --> RLY[\"Relay reads the outbox\"]\n  RLY -->|\"publish, may repeat after a crash\"| Q[\"Queue or peer agent\"]\n  Q --> CON{\"Consumer checks processed IDs\"}\n  CON -->|\"new ID\"| DO[\"Apply the message\"]\n  CON -->|\"seen before\"| SKIP[\"Ignore the duplicate\"]", "sequenceDiagram\n  participant C as MCP client\n  participant M as MCP server\n  participant AS as Authorization server\n  participant U as User browser\n  C->>M: request without a token\n  M-->>C: 401 with WWW-Authenticate and resource_metadata URL\n  C->>M: GET /.well-known/oauth-protected-resource\n  M-->>C: metadata naming the authorization server\n  C->>AS: GET authorization server metadata\n  Note over C,AS: the client_id is a URL to a Client ID Metadata Document\n  C->>U: open authorize URL with PKCE challenge, resource and scope\n  U->>AS: user signs in and consents\n  AS-->>C: redirect with code and iss\n  C->>AS: token request with code_verifier and resource\n  AS-->>C: access token bound to this MCP server\n  C->>M: tools/call with Authorization Bearer\n  M-->>C: result", "sequenceDiagram\n  participant U as User\n  participant A as Agent A in domain A\n  participant ASA as Auth server A\n  participant ASB as Auth server B\n  participant B as Agent or MCP server in domain B\n  U->>A: sign in and delegate (auth code with PKCE, client_id is agent A)\n  Note over A: agent A proves its own identity with a SPIFFE SVID over mTLS\n  A->>ASA: RFC 8693 token exchange with user subject_token and agent actor_token\n  ASA-->>A: JWT authorization grant for domain B\n  A->>ASB: present grant as RFC 7523 JWT bearer assertion\n  ASB-->>A: access token for B, narrower scope, act claim names agent A\n  A->>B: request with Bearer token\n  Note over B: B sees the user as sub and agent A in the act chain", "flowchart LR\n  WEB[\"Untrusted input: web page, email, tool description, peer message\"] --> R[\"Reader agent<br/>quarantined, no side-effecting tools\"]\n  R -->|\"data by reference, tagged untrusted\"| P[\"Planner agent<br/>privileged, never reads raw untrusted text\"]\n  P -->|\"action request\"| G{\"Policy and approval gate<br/>on a channel the model cannot write\"}\n  G -->|\"approved\"| X[\"Side-effecting tool<br/>with a scoped credential\"]\n  G -->|\"denied\"| P\n  V[\"Pinned hashes of tool descriptions and Agent Cards\"] -.->|\"detect rug pulls\"| G", "classDiagram\n  class Task {\n    +string id\n    +string contextId\n    +TaskState state\n    +int generation\n    +Event[] timeline\n    +Artifact[] artifacts\n  }\n  class Message {\n    +string messageId\n    +string contextId\n    +string taskId\n    +string role\n    +string sender\n    +Part[] parts\n    +string idempotencyKey\n    +map metadata\n  }\n  class Part {\n    +string kind\n    +string text\n    +json data\n    +string schemaRef\n    +string url\n    +string mediaType\n  }\n  class Artifact {\n    +string artifactId\n    +string name\n    +Part[] parts\n  }\n  class Provenance {\n    +string origin\n    +string trustLevel\n    +string[] taintedBy\n  }\n  class Delegation {\n    +string principal\n    +string actor\n    +string[] scopes\n  }\n  Task \"1\" o-- \"many\" Message : timeline\n  Task \"1\" o-- \"many\" Artifact : outputs\n  Message \"1\" *-- \"many\" Part\n  Artifact \"1\" *-- \"many\" Part\n  Message \"1\" --> \"1\" Provenance\n  Message \"1\" --> \"many\" Delegation : delegationChain", "flowchart TB\n  UI[\"Web UI\"]\n  SUPV[\"herdr or Rex supervisor\"]\n  EXTC[\"External agents calling vian\"]\n  EXTP[\"External A2A agents vian calls\"]\n  MCPT[\"External MCP tool servers\"]\n  MCPU[\"MCP clients using vian tools\"]\n  subgraph ADAPT[\"Edge adapters\"]\n    AGUI[\"AG-UI adapter\"]\n    OSCA[\"OSC 7501 and socket adapter\"]\n    A2AS[\"A2A server adapter\"]\n    A2AC[\"A2A client adapter\"]\n    MCPC[\"MCP client adapter\"]\n    MCPS[\"MCP server adapter\"]\n  end\n  subgraph CORE[\"vian core\"]\n    GATE{\"Policy gate: provenance, scopes, approvals\"}\n    ROUTER[\"In-process message router\"]\n    JOURNAL[(\"Run journal: per-task events with generation\")]\n    AGENTS[\"LLM agents, decision models, RL policies, rules engines\"]\n    CTRL[\"Control channel for approvals and credentials\"]\n  end\n  UI <--> AGUI\n  SUPV <--> OSCA\n  EXTC --> A2AS\n  A2AC --> EXTP\n  MCPC --> MCPT\n  MCPU --> MCPS\n  AGUI --> GATE\n  OSCA --> GATE\n  A2AS --> GATE\n  MCPS --> GATE\n  GATE --> ROUTER\n  ROUTER <--> AGENTS\n  ROUTER --> JOURNAL\n  ROUTER --> A2AC\n  ROUTER --> MCPC\n  CTRL --> GATE"]</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"></script>
+<script>
+{
+  const srcs = JSON.parse(document.getElementById('dsrc').textContent);
+  const root = document.documentElement;
+  const dark = () => root.dataset.theme === 'dark' || (root.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  let run = 0;
+  const draw = async () => {
+    if (!window.mermaid) {
+      document.querySelectorAll('.dia .wait').forEach(w => w.textContent = 'The diagram library did not load. Reload the page to draw the diagrams.');
+      return;
+    }
+    const me = ++run;
+    mermaid.initialize({startOnLoad: false, theme: dark() ? 'dark' : 'neutral', securityLevel: 'strict', fontFamily: 'Inter, system-ui, sans-serif', flowchart: {useMaxWidth: true}, sequence: {useMaxWidth: true}});
+    for (const el of document.querySelectorAll('.dia[data-i]')) {
+      const i = +el.dataset.i;
+      try {
+        const r = await mermaid.render('mmd' + i + '_' + me, srcs[i]);
+        if (me !== run) return;
+        el.innerHTML = r.svg;
+      } catch (e) {
+        const pre = document.createElement('pre');
+        pre.textContent = srcs[i];
+        el.replaceChildren(pre);
+      }
+    }
+  };
+  draw();
+  new MutationObserver(draw).observe(root, {attributes: true, attributeFilter: ['data-theme']});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.copy');
+    if (!b) return;
+    const txt = b.parentElement.querySelector('pre').innerText;
+    navigator.clipboard.writeText(txt).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); }, () => { b.textContent = 'Copy blocked'; });
+  });
+}
+</script>
+</body>
+</html>

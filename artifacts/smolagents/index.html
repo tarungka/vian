@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>smolagents dissected</title>
+<meta name="claude:search" content="An architecture teardown of Hugging Face smolagents, the small library for code-writing agents with local and remote Python sandboxes. It covers the ReAct loop, memory steps, executors, capability ratings, pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>smolagents</h1>
+   <p class="lede">A small Apache-2.0 Python library from Hugging Face for agents whose actions are Python code. One ReAct loop class, <code>MultiStepAgent</code>, has two action formats: <code>CodeAgent</code> writes Python snippets that call tools, and <code>ToolCallingAgent</code> emits JSON tool calls.</p>
+   <p class="verdict">Study smolagents as the reference design for code-as-action and pluggable code sandboxes, not as a production harness. It has no persistence or resumable runs, its local interpreter is "not a security sandbox" by its own docs, and it has shipped one bugfix release since May 2026.</p>
+   <div class="facts">
+    <div><b>30,918</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>~720K</b><span>PyPI downloads per month (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Python</b><span>Language</span></div>
+    <div><b>Hugging Face</b><span>Maker</span></div>
+    <div><b>v1.26.1</b><span>16 Dec 2026, bugfix only; 1.0 on 31 Dec 2024</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 366" role="img" aria-label="The smolagents loop: a task enters AgentMemory as a TaskStep, memory is rendered to chat messages for the model, the completion is parsed into a code action, the code runs in a local AST interpreter or a remote sandbox with tools injected, and the observation returns to memory as an ActionStep until final_answer is called.">
+    <defs>
+     <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="sb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="20" y="30" width="100" height="44" rx="6"/>
+     <rect x="180" y="20" width="200" height="120" rx="8"/>
+     <rect x="440" y="20" width="180" height="80" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="430" y="140" width="190" height="50" rx="6"/>
+     <rect x="180" y="230" width="440" height="120" rx="8"/>
+     <rect x="196" y="256" width="200" height="80" rx="6"/>
+     <rect x="410" y="256" width="196" height="80" rx="6" stroke-dasharray="4 3"/>
+     <rect x="20" y="150" width="130" height="60" rx="6"/>
+     <rect x="20" y="250" width="130" height="80" rx="6"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#sa)">
+     <path d="M120 52H178"/>
+     <path d="M150 290H178"/>
+     <path d="M200 230V180H152"/>
+    </g>
+    <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#sb)">
+     <path d="M380 60H438"/>
+     <path d="M525 100V138"/>
+     <path d="M525 190V228"/>
+     <path d="M330 230V142"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="70" y="57" text-anchor="middle" font-weight="600">run(task)</text>
+     <text x="149" y="45" text-anchor="middle" font-size="11">TaskStep</text>
+     <text x="192" y="40" font-weight="600">AgentMemory: list of steps</text>
+     <text x="192" y="60" font-size="11">SystemPromptStep · TaskStep</text>
+     <text x="192" y="78" font-size="11">PlanningStep (every N steps)</text>
+     <text x="192" y="96" font-size="11">ActionStep × n</text>
+     <text x="192" y="114" font-size="11">FinalAnswerStep</text>
+     <text x="192" y="131" font-size="11">step_callbacks after each step</text>
+     <text x="409" y="53" text-anchor="middle" font-size="11" style="fill:var(--acc)">messages</text>
+     <text x="530" y="42" text-anchor="middle" font-weight="600">Model</text>
+     <text x="530" y="60" text-anchor="middle" font-size="11">InferenceClient · LiteLLM</text>
+     <text x="530" y="76" text-anchor="middle" font-size="11">OpenAI · Bedrock · Azure</text>
+     <text x="530" y="92" text-anchor="middle" font-size="11">Transformers · llama.cpp</text>
+     <text x="531" y="124" font-size="11" style="fill:var(--acc)">completion</text>
+     <text x="525" y="162" text-anchor="middle" font-weight="600">Parse action</text>
+     <text x="525" y="179" text-anchor="middle" font-size="11">code block (CodeAgent)</text>
+     <text x="531" y="214" font-size="11" style="fill:var(--acc)">code</text>
+     <text x="336" y="214" font-size="11" style="fill:var(--acc)">observation → ActionStep</text>
+     <text x="206" y="214" font-size="11">final_answer()</text>
+     <text x="85" y="174" text-anchor="middle" font-weight="600">Result</text>
+     <text x="85" y="192" text-anchor="middle" font-size="11">final_answer_checks</text>
+     <text x="85" y="274" text-anchor="middle" font-weight="600">Tools</text>
+     <text x="85" y="292" text-anchor="middle" font-size="11">@tool functions</text>
+     <text x="85" y="308" text-anchor="middle" font-size="11">MCP · Hub · Spaces</text>
+     <text x="85" y="324" text-anchor="middle" font-size="11">managed agents</text>
+     <text x="164" y="284" text-anchor="middle" font-size="11">in</text>
+     <text x="192" y="249" font-weight="600">Python executor (executor_type)</text>
+     <text x="296" y="280" text-anchor="middle" font-weight="600">"local"</text>
+     <text x="296" y="298" text-anchor="middle" font-size="11">AST interpreter, import allow-list</text>
+     <text x="296" y="314" text-anchor="middle" font-size="11">op caps, timeout</text>
+     <text x="296" y="330" text-anchor="middle" font-size="11">not a security sandbox</text>
+     <text x="508" y="280" text-anchor="middle" font-weight="600">docker · e2b · modal · blaxel</text>
+     <text x="508" y="298" text-anchor="middle" font-size="11">snippet runs remotely</text>
+     <text x="508" y="314" text-anchor="middle" font-size="11">state sent as safe JSON</text>
+     <text x="508" y="330" text-anchor="middle" font-size="11">no managed agents</text>
+    </g>
+   </svg>
+   <figcaption>The whole framework is one loop. Memory is a typed step log that is rendered to chat messages on every turn, and the executor is the only swappable boundary that matters for safety.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a single in-process ReAct loop whose only real boundary is the code executor</h2>
+ <p>smolagents is a library, not a runtime. There is no server, store or scheduler. An agent is a Python object that holds its model, tools, memory and executor, and <code>agent.run(task)</code> drives the loop to completion in the calling thread. For async web apps, the docs recommend running the synchronous agent in a worker thread (<code>anyio.to_thread.run_sync</code>).</p>
+
+ <h3>Components</h3>
+ <ul>
+  <li><b>MultiStepAgent</b> (abstract): the ReAct loop. It holds <code>max_steps</code> (default 20), <code>planning_interval</code>, <code>managed_agents</code>, <code>step_callbacks</code>, <code>final_answer_checks</code> and <code>instructions</code>. <code>run()</code> takes <code>stream</code>, <code>reset</code> (default <code>True</code>; <code>False</code> continues from the previous run's memory), <code>images</code>, <code>additional_args</code> and <code>return_full_result</code>.</li>
+  <li><b>CodeAgent</b>: parses a code block from each completion (<code>&lt;code&gt;</code> tags by default, or markdown fences) and runs it. It adds <code>additional_authorized_imports</code>, <code>executor_type</code> (<code>"local"</code>, <code>"blaxel"</code>, <code>"e2b"</code>, <code>"modal"</code> or <code>"docker"</code>), <code>executor_kwargs</code> and <code>use_structured_outputs_internally</code>.</li>
+  <li><b>ToolCallingAgent</b>: the same loop with JSON tool calls. The docs suggest it for cases like web browsing, where each action must wait.</li>
+  <li><b>Model</b> classes: <code>InferenceClientModel</code> (Hugging Face inference providers), <code>LiteLLMModel</code>, <code>OpenAIModel</code>, <code>AzureOpenAIModel</code>, <code>AmazonBedrockModel</code>, <code>TransformersModel</code>, <code>LlamaCppModel</code> and <code>NvidiaModel</code>, among others. Each takes chat messages and returns a <code>ChatMessage</code>.</li>
+  <li><b>AgentMemory</b>: a list of typed steps (<code>SystemPromptStep</code>, <code>TaskStep</code>, <code>PlanningStep</code>, <code>ActionStep</code>, <code>FinalAnswerStep</code>). Each step renders itself with <code>to_messages()</code>, and <code>write_memory_to_messages()</code> builds the prompt every turn. Steps also serialize to dicts, which is what <code>RunResult.steps</code> returns.</li>
+  <li><b>Tools</b>: <code>Tool</code> subclasses or <code>@tool</code> functions with typed docstrings. They can be loaded from MCP servers (<code>MCPClient</code>), LangChain, Hub Spaces (<code>Tool.from_space</code>) or the Hub (<code>Tool.from_hub</code>). Managed agents need a <code>name</code> and <code>description</code> and are exposed to the manager like tools.</li>
+  <li><b>Executors</b>: <code>LocalPythonExecutor</code>, an interpreter written from scratch that walks the code's AST. It blocks imports not on the allow-list (including submodules), forbids dunder calls (1.21.0), caps the number of operations and loop iterations, and has had a timeout since 1.24.0. Remote executors (<code>DockerExecutor</code>, <code>E2BExecutor</code>, <code>ModalExecutor</code>, <code>BlaxelExecutor</code>) send tools and variables to a sandbox and run only the snippet there.</li>
+  <li><b>Monitoring</b>: a <code>Monitor</code> for token usage and timing, a Rich logger, <code>agent.replay()</code> to print the step log, and OpenTelemetry through the OpenInference <code>SmolagentsInstrumentor</code>.</li>
+ </ul>
+
+ <h3>How one run flows</h3>
+ <p><code>run(task)</code> resets memory (unless <code>reset=False</code>), stores the system prompt and a <code>TaskStep</code>, and pushes tools and managed agents into the executor's namespace. Each iteration first checks the interrupt flag, then may run a planning step if <code>planning_interval</code> is due. It renders memory to messages, calls the model, parses the code, executes it, and records an <code>ActionStep</code> holding the model output, code, logs, observation, errors, timing and token usage. Then it fires the step callbacks. If the code calls <code>final_answer()</code>, each <code>final_answer_checks</code> function must pass, otherwise the error is fed back and the loop continues. The loop ends on a valid final answer or at <code>max_steps</code>. With <code>return_full_result=True</code> you get a <code>RunResult</code> with <code>output</code>, <code>state</code> (<code>"success"</code> or <code>"max_steps_error"</code>), <code>steps</code>, <code>token_usage</code> and <code>timing</code>.</p>
+
+ <h3>Two ways to sandbox</h3>
+ <figure>
+  <svg viewBox="0 0 640 230" role="img" aria-label="Approach one keeps the agent loop, memory and model keys in your process and sends only code and safe-serialized state to the sandbox; it does not support managed agents. Approach two runs the whole agent inside the sandbox, which supports multi-agent setups but requires passing API keys into the sandbox.">
+   <defs>
+    <marker id="sc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="sd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="32" width="150" height="150" rx="6" stroke-dasharray="4 3"/>
+    <rect x="220" y="62" width="90" height="90" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="330" y="62" width="100" height="90" rx="6" stroke-dasharray="4 3"/>
+    <rect x="480" y="32" width="150" height="150" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+   </g>
+   <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#sd)">
+    <path d="M160 92H218"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#sc)">
+    <path d="M220 122H162"/>
+    <path d="M430 92H478"/>
+    <path d="M430 122H478"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit">
+    <text x="10" y="20" font-weight="600">1 · Only the snippet is sandboxed</text>
+    <text x="330" y="20" font-weight="600">2 · The whole agent is sandboxed</text>
+    <text x="85" y="54" text-anchor="middle" font-weight="600">Your process</text>
+    <text x="85" y="80" text-anchor="middle" font-size="11">agent loop</text>
+    <text x="85" y="98" text-anchor="middle" font-size="11">AgentMemory</text>
+    <text x="85" y="116" text-anchor="middle" font-size="11">model client</text>
+    <text x="85" y="134" text-anchor="middle" font-size="11">API keys stay here</text>
+    <text x="190" y="85" text-anchor="middle" font-size="11" style="fill:var(--acc)">code, state</text>
+    <text x="190" y="137" text-anchor="middle" font-size="11">output</text>
+    <text x="265" y="94" text-anchor="middle" font-weight="600">Sandbox</text>
+    <text x="265" y="112" text-anchor="middle" font-size="11">runs snippet</text>
+    <text x="265" y="128" text-anchor="middle" font-size="11">with tools</text>
+    <text x="10" y="204" font-size="11">executor_type="docker" etc.</text>
+    <text x="10" y="220" font-size="11">Managed agents: not supported</text>
+    <text x="380" y="94" text-anchor="middle" font-weight="600">Your process</text>
+    <text x="380" y="112" text-anchor="middle" font-size="11">launcher</text>
+    <text x="454" y="85" text-anchor="middle" font-size="11">code</text>
+    <text x="454" y="116" text-anchor="middle" font-size="11">keys</text>
+    <text x="555" y="54" text-anchor="middle" font-weight="600">Sandbox</text>
+    <text x="555" y="80" text-anchor="middle" font-size="11">agent loop + memory</text>
+    <text x="555" y="98" text-anchor="middle" font-size="11">model client</text>
+    <text x="555" y="116" text-anchor="middle" font-size="11">managed agents</text>
+    <text x="555" y="134" text-anchor="middle" font-size="11">tools</text>
+    <text x="330" y="204" font-size="11">Manual setup (E2B or Docker recipes)</text>
+    <text x="330" y="220" font-size="11">Multi-agent works; secrets enter the sandbox</text>
+   </g>
+  </svg>
+  <figcaption>The executor boundary decides what a prompt injection can reach. Approach 1 keeps keys out of the sandbox but cannot run managed agents, because those need model credentials.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Where</th><th>Survives a crash?</th></tr></thead>
+  <tbody>
+   <tr><td>Run memory (steps)</td><td><code>agent.memory</code>, in process</td><td>No. You can dump steps yourself; there is no built-in reload-and-resume.</td></tr>
+   <tr><td>Executor variables</td><td>Interpreter state, local or in the sandbox</td><td>No. Remote sandboxes are cleaned up when the context manager exits.</td></tr>
+   <tr><td>Agent definition</td><td>A folder or Hub repo via <code>save()</code>, <code>push_to_hub()</code>, <code>from_hub()</code></td><td>Yes, but it holds code and config, not run state</td></tr>
+   <tr><td>Traces</td><td>Your OTel backend (Phoenix, Langfuse, MLflow)</td><td>Yes, for inspection only</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: minimal abstractions, actions as code, and safety pushed to a swappable executor</h2>
+ <div class="dec"><h3>Actions are Python code</h3><p><code>CodeAgent</code> is the primary agent. The model writes a snippet that can call several tools, loop, and keep intermediate objects in variables.</p><p class="why">The docs cite the CodeAct paper and claim code actions use about 30% fewer steps than JSON tool calls; we did not verify this independently. Composability and object handling are real gains. The cost is that every action is arbitrary code execution, so safety depends on the executor.</p></div>
+ <div class="dec"><h3>Keep the core tiny</h3><p>The README says the agent logic fits in about 1,000 lines. As of Dec 2026, <code>agents.py</code> is 1,818 lines and <code>local_python_executor.py</code> is 1,831.</p><p class="why">You can read the whole loop in an afternoon and fork it. But persistence, HITL, graphs and evals are all left to you, and the "tiny" claim has drifted.</p></div>
+ <div class="dec"><h3>Write a custom interpreter instead of using Python's</h3><p><code>LocalPythonExecutor</code> evaluates the AST operation by operation, with allow-listed imports and operation caps.</p><p class="why">It catches accidents and naive attacks without Docker. But the docs state "no local python sandbox can ever be completely secure", allowed packages such as <code>random</code> can expose <code>os</code> through submodules, and the interpreter has to keep up with Python semantics.</p></div>
+ <div class="dec"><h3>Sandbox only the snippet</h3><p>Remote executors keep the loop and model calls local and ship only code plus serialized variables.</p><p class="why">API keys never enter the sandbox. Managed agents cannot run there, though, and state crosses the boundary on every call. A "high impact vulnerability on remote executors" was fixed in 1.25.0, which also made JSON-only serialization (<code>allow_pickle=False</code>) the default.</p></div>
+ <div class="dec"><h3>Memory as a typed step log</h3><p>Memory stores structured steps, and each step decides how it renders to messages.</p><p class="why">Inspection, replay printing, step callbacks and plan editing (the HITL example) are easy, and summary mode can drop planning messages. There is no persistence layer, so the log disappears with the process.</p></div>
+ <div class="dec"><h3>Lean on the Hugging Face Hub for sharing</h3><p>Agents and tools push to and load from Hub repos and Spaces.</p><p class="why">Distribution is simple and open-model inference is first-class. But loading code from the Hub is a supply-chain risk; 1.25.0 replaced importlib with a registry for deserializing agents and models.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent model breadth and sandbox options, almost nothing for durability, approvals or multi-agent at scale</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Hugging Face inference providers, LiteLLM, OpenAI-compatible servers, Azure, Bedrock and local Transformers or llama.cpp, with multimodal inputs. Rate-limit retries use backoff and jitter (1.23.0). It is chat-shaped only.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>A classifier can be wrapped as a tool, but the LLM always decides when to call it. There is no graph or deterministic routing layer.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None built in. <code>run(reset=False)</code> continues in the same process only. <code>replay()</code> prints the log; it does not re-execute anything.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Step callbacks per step type, <code>agent.interrupt()</code>, and a documented pattern for reviewing and editing plans before continuing with <code>reset=False</code>. There are no approval objects or persisted pauses.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>A manager agent calls managed agents like tools. This is not supported with remote executors unless the whole system runs inside the sandbox.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>MCPClient</code> with optional structured output, LangChain tools, Hub Spaces as tools, and built-ins such as <code>WebSearchTool</code> (Exa added in 1.26.0).</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>An in-run step log only, which you can edit through callbacks. There is no long-term memory or built-in context compaction beyond planning summaries.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>OpenTelemetry via OpenInference (Phoenix, Langfuse), an MLflow guide (1.25.0), per-step token usage and timing.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No eval framework in the library. <code>final_answer_checks</code> gives runtime validation only.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>run(stream=True)</code> yields steps as they complete; <code>stream_outputs=True</code> streams model tokens when the model supports it.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>The AST interpreter plus four remote executors behind one parameter, with JSON-only state transfer by default. The WebAssembly executor was removed in 1.26.0.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one constructor, one run call; the executor, callbacks and planning are the knobs</h2>
+ <p>Core types: <code>MultiStepAgent</code>, <code>CodeAgent</code>, <code>ToolCallingAgent</code>, the <code>Model</code> classes, <code>Tool</code>/<code>@tool</code>, <code>MCPClient</code>, <code>AgentMemory</code> and its step classes, <code>PythonExecutor</code> implementations, and <code>RunResult</code>.</p>
+<pre><code>from smolagents import CodeAgent, LiteLLMModel, WebSearchTool, tool
+from smolagents.memory import PlanningStep
+
+@tool
+def get_fx_rate(base: str, quote: str) -&gt; float:
+    """Return the latest exchange rate.
+
+    Args:
+        base: ISO code of the base currency.
+        quote: ISO code of the quote currency.
+    """
+    return 1.08
+
+def review_plan(step, agent):
+    print(step.plan)          # a human can inspect, then call agent.interrupt()
+
+model = LiteLLMModel(model_id="anthropic/claude-4-sonnet-latest")
+
+with CodeAgent(
+    tools=[get_fx_rate, WebSearchTool()],
+    model=model,
+    executor_type="docker",                 # local | blaxel | e2b | modal | docker
+    additional_authorized_imports=["numpy"],
+    planning_interval=3,
+    step_callbacks={PlanningStep: review_plan},
+    max_steps=10,
+) as agent:
+    result = agent.run("Convert 1,250 EUR to USD and explain the rate.",
+                       return_full_result=True)
+    print(result.state, result.output, result.token_usage)</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The clearest open implementation of code-as-action, small enough to read and fork.</li>
+  <li>Sandboxes are swappable with one parameter: local AST interpreter, Docker, E2B, Modal or Blaxel.</li>
+  <li>Security has been hardened: dunder calls blocked, pickle off by default, tokens and loopback binding for remote executors.</li>
+  <li>Typed step memory with per-step-type callbacks makes runs easy to inspect and edit.</li>
+  <li>Strong support for open models, from Hugging Face inference providers to local Transformers.</li>
+  <li>OpenTelemetry instrumentation is available through OpenInference.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>No persistence, checkpointing or resume; a crash loses the run.</li>
+  <li>The default local executor runs LLM code in your process and is explicitly "not a security sandbox".</li>
+  <li>Managed agents do not work with the simple remote executors.</li>
+  <li>Control lives entirely in the LLM loop; there are no graphs, deterministic routing or typed state.</li>
+  <li>Development has slowed: v1.26.0 (29 May 2026) then only v1.26.1 (16 Dec 2026), with 631 open issues. Commits continue on main (1.27.0.dev0).</li>
+  <li>Synchronous core; async servers must push the agent onto threads.</li>
+  <li>Stars (31K) far exceed usage (about 720K downloads per month), the lowest among the major Python agent frameworks surveyed.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Research and data-analysis agents</h3><p>Code actions handle multi-step calculations and data wrangling in fewer turns than JSON tool calls.</p></div>
+  <div><h3>Open-model agent experiments</h3><p>Swap Hugging Face, local or API models behind the same loop to compare behaviour.</p></div>
+  <div><h3>Teaching and prototyping</h3><p>The loop is small enough to understand completely before adopting a heavier framework.</p></div>
+  <div><h3>Sandbox evaluation</h3><p>Compare Docker, E2B, Modal and Blaxel for code execution with one parameter change.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> short-lived, single-process agents that benefit from writing code, run with a remote sandbox. &nbsp; <span class="nofit">Poor fit:</span> long-running or approval-gated production workflows, multi-replica services, or anything where non-LLM components must control flow.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Memory as a typed step log, rendered to model input by a separate function. vian should persist steps, not chat messages, so the same run can feed an LLM, a classifier or a policy, and can be replayed. This addresses mononest's LLM-shaped interface.</li>
+  <li><span class="tag">Adopt</span> A single executor interface with local and remote implementations chosen by configuration, and safe JSON serialization across the boundary by default.</li>
+  <li><span class="tag">Adopt</span> Step callbacks keyed by step type as a light extension point, alongside a proper event stream.</li>
+  <li><span class="tag">Consider</span> Code-as-action as an optional action format for LLM nodes, always behind a real sandbox and never as the default control mechanism.</li>
+  <li><span class="tag">Avoid</span> Treating an in-process interpreter as a security boundary. vian should require an isolating sandbox for generated code.</li>
+  <li><span class="tag">Avoid</span> A sandbox design that cannot run sub-agents because credentials are not forwarded. Plan a credential broker or proxy so sandboxed nodes can call models without holding raw keys.</li>
+  <li><span class="tag">Avoid</span> Building on smolagents as a base: no durability, an LLM-only control loop and slowing maintenance repeat two of mononest's three flaws.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/huggingface/smolagents">huggingface/smolagents README and repository</a> (accessed 21 Dec 2026; stars and issues via GitHub API)</li>
+  <li><a href="https://github.com/huggingface/smolagents/releases">smolagents releases</a> (v1.21.0 to v1.26.1; latest 16 Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/smolagents">pypistats: smolagents</a> (Dec 2026, via research notes)</li>
+  <li><a href="https://huggingface.co/docs/smolagents/v1.26.1/tutorials/secure_code_execution">smolagents docs: Secure code execution</a> (v1.26.1)</li>
+  <li><a href="https://huggingface.co/docs/smolagents/v1.26.1/conceptual_guides/react">smolagents docs: How do multi-step agents work?</a> (v1.26.1)</li>
+  <li><a href="https://huggingface.co/docs/smolagents/v1.26.1/examples/plan_customization">smolagents docs: Human-in-the-loop plan customization</a> (v1.26.1)</li>
+  <li><a href="https://huggingface.co/docs/smolagents/v1.26.1/tutorials/inspect_runs">smolagents docs: Inspecting runs with OpenTelemetry</a> (v1.26.1)</li>
+  <li><a href="https://huggingface.co/docs/smolagents/v1.26.1/examples/async_agent">smolagents docs: Async applications with agents</a> (v1.26.1)</li>
+  <li><a href="https://github.com/huggingface/smolagents/blob/main/src/smolagents/agents.py">smolagents source: agents.py</a>, <a href="https://github.com/huggingface/smolagents/blob/main/src/smolagents/memory.py">memory.py</a>, <a href="https://github.com/huggingface/smolagents/blob/main/src/smolagents/remote_executors.py">remote_executors.py</a> (read 21 Dec 2026)</li>
+  <li><a href="https://huggingface.co/papers/2402.01030">Executable Code Actions Elicit Better LLM Agents (CodeAct)</a> (Feb 2024)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

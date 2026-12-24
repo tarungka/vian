@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTelemetry GenAI semantic conventions dissected</title>
+<meta name="claude:search" content="An architecture teardown of the OpenTelemetry GenAI semantic conventions, the standard span, metric and event names for LLM inference, agents, tools, MCP and A2A, as of the standalone v0.1.0 release. Covers design decisions, the gap for classical-model predict calls, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>OpenTelemetry GenAI semantic conventions</h1>
+   <p class="lede">The OpenTelemetry standard for naming the spans, metrics and events that describe model inference, agents, tools, retrieval, memory, MCP and A2A. Since May 2026 it lives in its own repository, <code>semantic-conventions-genai</code>, outside the core OpenTelemetry semantic conventions.</p>
+   <p class="verdict">Use it as vian's telemetry vocabulary for LLM, agent, tool and protocol calls. Two caveats: every item is still at Development stability (v0.1.0 shipped about twenty breaking changes), and it has no operation for a classical model's predict call. Decision models are only a proposal so far (PR #596, open).</p>
+   <div class="facts">
+    <div><b>v0.1.0</b><span>First standalone release (21 Nov 2026)</span></div>
+    <div><b>Development</b><span>Stability of every gen_ai.* item (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>622</b><span>GitHub stars, standalone repo (21 Dec 2026)</span></div>
+    <div><b>YAML + Weaver</b><span>Source format; docs and code generated</span></div>
+    <div><b>CNCF</b><span>Maker: the OpenTelemetry project</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 430" role="img" aria-label="One agent run as an OTel GenAI span tree: an invoke_agent span contains plan, inference, execute_tool, MCP and A2A client spans. Context crosses into the MCP server through params._meta and into the remote agent through A2A. A classical predict call has no convention.">
+    <rect x="16" y="16" width="400" height="330" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="38" font-size="12" fill="currentColor" font-weight="600">Agent process (one trace)</text>
+    <rect x="32" y="52" width="368" height="28" rx="4" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="42" y="70" font-size="12" fill="currentColor">invoke_agent triage · gen_ai.invoke_agent.internal</text>
+    <rect x="52" y="92" width="200" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="62" y="110" font-size="12" fill="currentColor">plan · gen_ai.plan.internal</text>
+    <rect x="52" y="132" width="300" height="28" rx="4" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="62" y="150" font-size="12" fill="currentColor">chat {model} · gen_ai.client.inference</text>
+    <rect x="52" y="172" width="300" height="28" rx="4" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="62" y="190" font-size="12" fill="currentColor">execute_tool lookup_order</text>
+    <rect x="72" y="212" width="280" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="82" y="230" font-size="12" fill="currentColor">tools/call lookup_order · mcp.client</text>
+    <rect x="52" y="252" width="300" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="62" y="270" font-size="12" fill="currentColor">SendMessage · a2a.client</text>
+    <rect x="52" y="292" width="300" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="62" y="310" font-size="12" fill="currentColor">predict fraud_v3 · no convention</text>
+    <rect x="456" y="206" width="168" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="466" y="230" font-size="12" fill="currentColor">MCP server · mcp.server</text>
+    <rect x="456" y="254" width="168" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="466" y="278" font-size="12" fill="currentColor">Remote agent · a2a.server</text>
+    <path d="M352 226 H452" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M446 221 L452 226 L446 231" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="360" y="200" font-size="11" fill="currentColor">traceparent in</text>
+    <text x="360" y="213" font-size="11" fill="currentColor">params._meta</text>
+    <path d="M352 274 H452" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M446 269 L452 274 L446 279" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="360" y="292" font-size="11" fill="currentColor">task, contextId</text>
+    <path d="M216 346 V380" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <path d="M211 374 L216 380 L221 374" fill="none" stroke="var(--acc)" stroke-width="2"/>
+    <text x="226" y="368" font-size="11" fill="currentColor">OTLP export (spans, metrics, events)</text>
+    <rect x="16" y="384" width="608" height="34" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="28" y="406" font-size="12" fill="currentColor">Any OTLP backend that maps gen_ai.*: Langfuse, Phoenix and others</text>
+   </svg>
+   <figcaption>The convention gives each step of an agent run a typed span and carries trace context across MCP and A2A boundaries. A classical model call (dashed) has no slot.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a generated registry of operation-typed spans layered on core OTel</h2>
+ <p>This project defines names, not running code. There is no server and no state. It fixes what instrumentation libraries put on OpenTelemetry spans, metrics and events, so that any OTLP backend can read an agent trace without knowing which framework produced it.</p>
+
+ <h3>Four layers</h3>
+ <ol>
+  <li><b>Model.</b> YAML definitions in <code>model/</code> are the source of truth. The <a href="https://github.com/open-telemetry/weaver">Weaver</a> tool generates the Markdown in <code>docs/</code> (the "AUTOGENERATED" tables) and checks policies. Shared attributes such as <code>error.type</code> and <code>server.address</code> come from the core semantic-conventions repository at a pinned version: v1.45.0 for the v0.1.0 release, while <code>main</code> already links v1.46.0.</li>
+  <li><b>Registries per namespace.</b> <code>gen_ai.*</code>, <code>mcp.*</code>, <code>a2a.*</code>, plus provider extensions for OpenAI, Anthropic, AWS Bedrock and Azure AI Inference.</li>
+  <li><b>Instrumentation.</b> Framework and SDK instrumentations emit the spans. The repo's <code>reference/</code> directory holds reference implementations and a Python compliance matrix.</li>
+  <li><b>Backends.</b> Langfuse, Phoenix and others map <code>gen_ai.*</code> into their own data models at ingest.</li>
+ </ol>
+ <p>Telemetry for release X.Y.Z declares the schema URL <code>semconv-genai-dev/X.Y.Z-dev</code>. Until opentelemetry.io serves that URL, users load <code>manifest-dev.yaml</code> from the GitHub release. The <code>-dev</code> suffix is accurate: nothing here is Stable yet.</p>
+
+ <h3>The operations</h3>
+ <p>Each step of a run is an operation, named by <code>gen_ai.operation.name</code>. Well-known values MUST be used when they apply, and custom values MAY be used otherwise. Each operation has its own span definition, duration metric and exception event.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Operation</th><th>Span type</th><th>Kind</th><th>Span name</th><th>Covers</th></tr></thead>
+  <tbody>
+   <tr><td><code>chat</code>, <code>generate_content</code>, <code>text_completion</code></td><td><code>gen_ai.client.inference</code></td><td>CLIENT</td><td><code>{operation} {request.model}</code></td><td>One model call. Messages, tokens, cache tokens, finish reasons, time to first chunk.</td></tr>
+   <tr><td><code>embeddings</code></td><td><code>gen_ai.client.embeddings</code></td><td>CLIENT</td><td><code>embeddings {model}</code></td><td>Embedding calls, with their own duration and input-token metrics.</td></tr>
+   <tr><td><code>invoke_agent</code>, <code>invoke_workflow</code>, <code>invoke_runner</code></td><td><code>gen_ai.invoke_agent.internal</code></td><td>INTERNAL</td><td><code>{operation} {agent.name}</code></td><td>An in-process agent, workflow or framework entrypoint. Counts inference and tool calls per invocation.</td></tr>
+   <tr><td><code>invoke_agent</code> (remote)</td><td><code>gen_ai.client.invoke_agent</code></td><td>CLIENT</td><td><code>invoke_agent {agent.name}</code></td><td>Hosted agents such as Bedrock Agents or Foundry Agents.</td></tr>
+   <tr><td><code>plan</code></td><td><code>gen_ai.plan.internal</code></td><td>INTERNAL</td><td><code>plan</code></td><td>A planning or task-decomposition phase (new in v0.1.0).</td></tr>
+   <tr><td><code>execute_tool</code></td><td><code>gen_ai.execute_tool</code></td><td>INTERNAL</td><td><code>execute_tool {tool.name}</code></td><td>Tool calls. Refinements cover agent-as-tool transfers, skill loading and command execution.</td></tr>
+   <tr><td><code>retrieval</code></td><td><code>gen_ai.retrieval</code></td><td>varies</td><td><code>retrieval</code></td><td>Retriever pipelines such as LangChain or LlamaIndex.</td></tr>
+   <tr><td><code>create_memory</code>, <code>search_memory</code>, …</td><td><code>gen_ai.memory.client</code></td><td>CLIENT</td><td><code>{operation}</code></td><td>Memory-store lifecycle and record operations.</td></tr>
+   <tr><td>MCP methods</td><td><code>mcp.client</code> / <code>mcp.server</code></td><td>CLIENT / SERVER</td><td><code>{method} {target}</code></td><td>JSON-RPC calls, plus session and operation duration metrics.</td></tr>
+   <tr><td>A2A methods</td><td><code>a2a.client</code> / <code>a2a.server</code></td><td>CLIENT / SERVER</td><td>per binding</td><td>Task, message, contextId, tenant and Agent Card, over JSON-RPC, HTTP+JSON or gRPC.</td></tr>
+   <tr><td>(event)</td><td><code>gen_ai.evaluation.result</code></td><td>event</td><td>n/a</td><td>An eval score attached to the span it judges.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How a run is recorded end to end</h3>
+ <p>An application calls an agent. Instrumentation opens <code>gen_ai.invoke_agent.internal</code> and puts <code>gen_ai.agent.name</code> into OpenTelemetry Context. Nested instrumentations then copy it onto their own signals. The spec allows exactly two attributes to propagate this way: <code>gen_ai.agent.name</code> and <code>gen_ai.conversation.id</code>. Each model call becomes a <code>gen_ai.client.inference</code> child, and each tool call an <code>execute_tool</code> child. When the tool is reached over MCP, the client injects <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code> unprefixed into the request's <code>params._meta</code> (MCP SEP-414). The server extracts them and uses them as the remote parent, so one trace spans both processes even when several MCP messages share one HTTP stream. A2A calls work the same way through <code>a2a.client</code> and <code>a2a.server</code>. Metrics go out per operation, for example <code>gen_ai.client.inference.duration</code> and <code>gen_ai.execute_tool.duration</code>.</p>
+ <p>Prompts and completions are a separate, opt-in path. By default (<code>NO_CONTENT</code>) none are recorded. When enabled, they go on spans or events as structured <code>AnyValue</code> that follows published JSON schemas (<code>gen_ai.input.messages</code>, <code>gen_ai.output.messages</code>, <code>gen_ai.system_instructions</code>), or they are uploaded to external storage and only a reference is recorded.</p>
+ <h3>Where state lives</h3>
+ <p>Nowhere in this project. State lives in the backend that stores the spans. The conventions only make identifiers portable: trace and span ids, <code>gen_ai.conversation.id</code>, <code>gen_ai.response.id</code>, and the A2A task and context ids.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: move fast in a separate repo, type every operation, keep content out by default</h2>
+ <div class="dec"><h3>Split GenAI out of core semconv</h3><p>The GenAI, OpenAI and MCP conventions were deprecated in core semantic-conventions v1.42.0 (June 2026) and moved to a new repo, created 5 May 2026. That repo has its own versioning, starting at v0.1.0 (21 Nov 2026).</p><p class="why">Why: GenAI changes far faster than HTTP or database conventions, and a separate release train lets it break things without blocking core. Cost: users track two versions, one pinned on the other. The schema URL is still <code>-dev</code>, and the v0.1.0 changelog lists about twenty breaking changes since v1.41.0.</p></div>
+ <div class="dec"><h3>One span type per operation, each with its own metric</h3><p>v0.1.0 removed the shared <code>gen_ai.client.operation.duration</code> and <code>gen_ai.client.token.usage</code> instruments. Each operation now has its own: <code>gen_ai.client.inference.duration</code>, <code>…inference.operation.input_tokens</code> and <code>…output_tokens</code>, <code>gen_ai.execute_tool.duration</code>, <code>gen_ai.invoke_agent.duration</code>.</p><p class="why">Why: a single histogram mixed agents, tools and model calls whose latencies have nothing in common. Cost: every dashboard built on the old names broke. It also means that adding a new model type, such as decision or classical predict, needs a new span type and new metrics, not just a new attribute value.</p></div>
+ <div class="dec"><h3>Classify agents by who owns control flow</h3><p>A single internal span covers agents, workflows and runners. <code>invoke_agent</code> means an LLM drives control flow through tool calls (OpenAI Agents <code>Agent</code>, ADK <code>LlmAgent</code>). <code>invoke_workflow</code> means the application defines control flow (LangGraph <code>StateGraph</code>, CrewAI <code>Crew</code>). <code>invoke_runner</code> covers entrypoints such as <code>Runner.run</code>.</p><p class="why">Why: the old separate workflow span duplicated almost every attribute. Cost: the choice between them is a judgement made by each instrumentation. The spec also warns against spans for internal runners, so traces from different frameworks can still differ in shape.</p></div>
+ <div class="dec"><h3>Content is opt-in, structured and can live elsewhere</h3><p>Instrumentations SHOULD NOT capture prompts or outputs by default. If they support capture, the control is <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code> = <code>NO_CONTENT</code> | <code>SPAN_ONLY</code> | <code>EVENT_ONLY</code> | <code>SPAN_AND_EVENT</code>. Content follows JSON schemas as structured <code>AnyValue</code>; the JSON-string fallback was removed in #634. In-process upload hooks can store content externally and record only a reference.</p><p class="why">Why: prompts are large and sensitive, and they need different access control from operational data. Cost: default traces cannot be used to debug a prompt, and backends must handle nested attribute values that many of them still flatten.</p></div>
+ <div class="dec"><h3>Protocol conventions beat generic RPC and HTTP</h3><p>MCP calls SHOULD use <code>mcp.client</code> and <code>mcp.server</code> rather than the RPC conventions, with context carried in <code>params._meta</code>. A2A has its own client and server spans for each binding.</p><p class="why">Why: one Streamable HTTP request can carry many MCP messages, so HTTP spans give the wrong granularity. Cost: a framework that wraps MCP has to instrument at the JSON-RPC message level, not the transport level.</p></div>
+ <div class="dec"><h3>Provider extensions and an escape hatch for unknown types</h3><p>Provider-specific parts are typed with the provider's prefix (for example <code>anthropic.search_result</code>). Undocumented parts use <code>type: _OTHER</code> plus <code>type_original</code>.</p><p class="why">Why: providers add part types faster than the spec can track. Cost: <code>_OTHER</code> fields carry no stability guarantee, so a consumer cannot render them generically.</p></div>
+ <div class="dec"><h3>No classical-model operation, and decision models left to a PR</h3><p>The well-known operations are all generative, retrieval or agentic. Issue #580 (Oct 2026) asks for decision-model conventions. PR #596 would add typed per-question results (<code>gen_ai.decision.results</code>) on the inference span and keep provider probability separate from calibrated confidence. It was still open on 21 Dec 2026.</p><p class="why">Why: the scope is "generative AI", and the maintainers have followed what providers ship. Cost: a classifier, rules engine or RL policy call needs a custom operation name and custom attributes, and backends will show it as a generic span.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong for agents, tools and protocols; silent on non-LLM models and durability</h2>
+ <p class="meta">Ratings describe what the convention lets a harness express, not what a runtime does.</p>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Spans are provider-neutral, and <code>gen_ai.provider.name</code> has well-known values (OpenAI, Anthropic, Mistral, Moonshot and others). It loses a point because the message schema assumes chat-shaped models.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Embeddings is the only operation that is not chat. No predict, classify, decide or act operation exists. Custom operation names are allowed but are not standard. Decision models are proposed (PR #596) and not merged.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Out of scope. There is no convention for checkpoints, resumes or replays. A resumed run can only be correlated by reusing <code>gen_ai.conversation.id</code> or by adding span links yourself.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No approval or interrupt span. A2A task attributes can show a task waiting for input, and open issues (#766, #861) propose attributes for authorization decisions on tool calls.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Covers internal and remote agents, a transfer refinement for handoffs through a tool, and A2A client and server spans that propagate context across vendors.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The most complete area. It has <code>execute_tool</code>, refinements for skills and command execution, tool definitions and arguments as content attributes, MCP client and server spans with session metrics, and a context-propagation rule.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Memory-store spans and operations (create, search, update, upsert, delete), retrieval spans, and <code>gen_ai.conversation.compacted</code> with a <code>CompactionPart</code> for summarised context.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>This is the standard itself. It covers spans, metrics, events, cache-token usage and per-operation latency. It loses a point because nothing is Stable and renames keep coming.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>One event, <code>gen_ai.evaluation.result</code>, with name, score value or label, and explanation, parented to the span it judges. It does not cover datasets, experiments or judges.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Time-to-first-chunk and time-per-output-chunk metrics, plus a <code>realtime_inference</code> span for bidirectional sessions. Spans still end when the stream ends, so partial output is not visible.</p></div>
+ <div class="cap"><b>Stability</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Every <code>gen_ai.*</code> item is Development. v0.1.0 renamed span types, metrics and cache attributes. Plan for an adapter layer.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a span type, a few required attributes, everything else optional</h2>
+ <div class="two">
+  <div>
+   <h3>Core abstractions</h3>
+   <ul>
+    <li><b>Operation</b>: <code>gen_ai.operation.name</code>. It drives the span name and which metrics apply.</li>
+    <li><b>Identity</b>: <code>gen_ai.provider.name</code>, <code>gen_ai.request.model</code> and <code>gen_ai.response.model</code>, <code>gen_ai.agent.name</code>, <code>gen_ai.tool.name</code>.</li>
+    <li><b>Correlation</b>: <code>gen_ai.conversation.id</code>, <code>gen_ai.response.id</code>. Only these two and agent name propagate through Context.</li>
+    <li><b>Usage</b>: <code>gen_ai.usage.input_tokens</code> and <code>output_tokens</code>, <code>…cache_read.input_tokens</code>, <code>…cache_write.input_tokens</code>.</li>
+    <li><b>Content (opt-in)</b>: input and output messages, system instructions, tool definitions, tool call arguments and results, retrieval documents, memory records.</li>
+    <li><b>Error</b>: core <code>error.type</code> plus one exception event per operation.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>What a vian non-LLM call would need</h3>
+   <p>The registry has nothing for a classifier or rules engine, so vian would emit an <code>INTERNAL</code> or <code>CLIENT</code> span with a custom operation name and a <code>vian.*</code> namespace for model version, determinism and output distribution. OpenInference's <code>DECISION</code> span kind (November 2026) is a working precedent for typed-question decision models.</p>
+  </div>
+ </div>
+ <p>The sample uses only the core OpenTelemetry Python API and attribute names from the registry. The <code>predict</code> span is a custom extension and is marked as such.</p>
+<pre><code>from opentelemetry import trace
+from opentelemetry.trace import SpanKind
+
+tracer = trace.get_tracer("vian")
+
+with tracer.start_as_current_span("invoke_agent triage", kind=SpanKind.INTERNAL) as agent:
+    agent.set_attribute("gen_ai.operation.name", "invoke_agent")
+    agent.set_attribute("gen_ai.agent.name", "triage")
+    agent.set_attribute("gen_ai.conversation.id", run_id)
+
+    with tracer.start_as_current_span("chat claude-x", kind=SpanKind.CLIENT) as llm:
+        llm.set_attribute("gen_ai.operation.name", "chat")
+        llm.set_attribute("gen_ai.provider.name", "anthropic")
+        llm.set_attribute("gen_ai.request.model", "claude-x")
+        reply = call_llm(messages)
+        llm.set_attribute("gen_ai.usage.input_tokens", reply.usage.input_tokens)
+        llm.set_attribute("gen_ai.usage.output_tokens", reply.usage.output_tokens)
+
+    with tracer.start_as_current_span("execute_tool score_fraud") as tool:
+        tool.set_attribute("gen_ai.operation.name", "execute_tool")
+        tool.set_attribute("gen_ai.tool.name", "score_fraud")
+
+        # Custom: GenAI semconv defines no operation for classical models.
+        with tracer.start_as_current_span("predict fraud_v3", kind=SpanKind.CLIENT) as p:
+            p.set_attribute("gen_ai.operation.name", "predict")   # custom value
+            p.set_attribute("vian.model.version", "fraud_v3@2026-12-01")
+            p.set_attribute("vian.model.deterministic", True)
+            p.set_attribute("vian.prediction.label", label)
+            p.set_attribute("vian.prediction.score", score)</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The only vendor-neutral standard for agent telemetry. Langfuse and Phoenix (since 15 May 2026) map <code>gen_ai.*</code> at ingest, and any OTLP backend can store it.</li>
+  <li>Covers the whole agent run: inference, plan, tools, retrieval, memory, internal and remote agents.</li>
+  <li>MCP and A2A conventions carry one trace across process and vendor boundaries, including MCP's multiplexed streams.</li>
+  <li>Content capture is off by default, has a standard switch, and can be offloaded to external storage with references.</li>
+  <li>Per-operation metrics give usable latency and token histograms for agents, tools and inference separately.</li>
+  <li>A machine-readable YAML model and Weaver generation let a harness generate typed attribute constants rather than hard-code strings.</li>
+  <li>The Apache-2.0 license and open governance survive vendor acquisitions such as ClickHouse buying Langfuse and ServiceNow buying Traceloop.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Everything is Development, and v0.1.0 renamed span types, metrics and attributes.</li>
+  <li>There is no convention for classical ML predict, rules engines, planners-as-solvers or RL policies.</li>
+  <li>The decision-model proposal (PR #596) has been open since 13 Oct 2026.</li>
+  <li>There is nothing on durability, checkpoints, resumes or human approvals.</li>
+  <li>Eval support is one event. Datasets, experiments and judge metadata are left to each vendor.</li>
+  <li>Tracking two versions (genai v0.x pinned to core v1.4x) and a schema URL that is not served yet makes pinning awkward.</li>
+  <li>Choosing <code>invoke_agent</code> or <code>invoke_workflow</code>, and which runners to hide, is left to each instrumentation, so cross-framework traces still differ in shape.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Harness-level tracing</h3><p>A framework emits one span vocabulary so users can choose any backend without new instrumentation.</p></div>
+  <div><h3>Cross-process agent traces</h3><p>Agent → MCP server → A2A remote agent appears as one trace via <code>params._meta</code> and A2A propagation.</p></div>
+  <div><h3>Cost and latency SLOs</h3><p>Per-operation duration and token histograms back alerts on inference latency, tool latency and token spend.</p></div>
+  <div><h3>Privacy-tiered capture</h3><p>Production runs with <code>NO_CONTENT</code> or external storage references. Pre-prod runs with <code>SPAN_AND_EVENT</code>.</p></div>
+  <div><h3>Eval result transport</h3><p>Judges emit <code>gen_ai.evaluation.result</code> parented to the judged span, so any backend can show scores inline.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> LLM, agent, tool, retrieval and MCP/A2A telemetry that has to work across vendors. &nbsp; <span class="nofit">Poor fit:</span> classical ML or decision-model calls, run durability, and anything that needs a frozen schema today.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Make GenAI semconv vian's native trace vocabulary for LLM calls (<code>gen_ai.client.inference</code>), runs (<code>invoke_agent</code> or <code>invoke_workflow</code>), tools (<code>execute_tool</code>), planners (<code>plan</code>) and MCP and A2A edges. mononest was locked to one vendor; traces in this format are readable by every backend.</li>
+  <li><span class="tag">Adopt</span> Use the content-capture model as is: off by default, the standard env var, and external storage references. vian's durable state store can be that external storage, so a span points at the checkpointed message rather than copying it.</li>
+  <li><span class="tag">Adopt</span> Define a small <code>vian.*</code> extension for non-LLM invocations: a <code>predict</code> or <code>decide</code> operation with model version, determinism flag, typed output and score distribution. This fills the gap mononest's LLM-only model interface hid. Keep the names close to PR #596 and OpenInference <code>DECISION</code> so migration is a rename.</li>
+  <li><span class="tag">Adopt</span> Use one <code>gen_ai.conversation.id</code> per durable run and add span links from the resumed run to the pre-crash spans. The spec has no resume concept, so vian has to define how a run that resumed after a restart or an approval wait appears in traces.</li>
+  <li><span class="tag">Avoid</span> Hard-coding attribute strings throughout the codebase. Generate constants from the Weaver registry, or keep a single mapping module, because renames will continue until Stable.</li>
+  <li><span class="tag">Consider</span> Contributing vian's predict and decide span design upstream through issue #580. The issue thread has no cross-paradigm harness among its participants, and vian is one.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai">open-telemetry/semantic-conventions-genai repository</a> (accessed 21 Dec 2026; stars and layout)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/releases">v0.1.0 release notes</a> (21 Nov 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/CHANGELOG.md">CHANGELOG.md</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/README.md">GenAI conventions index: shared attributes and content capture</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/spans/gen_ai.invoke_agent.internal.md">gen_ai.invoke_agent.internal span</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md">Execute tool conventions</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md">GenAI attribute registry: operation names</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/mcp/README.md">MCP conventions</a> and <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/a2a/README.md">A2A conventions</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/evaluation.md">Evaluation result event</a> (main, Dec 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/issues/580">Issue #580: semantic conventions for decision models</a> (opened 7 Oct 2026)</li>
+  <li><a href="https://github.com/open-telemetry/semantic-conventions-genai/pull/596">PR #596: decision-model inference and results</a> (opened 13 Oct 2026, open on 21 Dec 2026)</li>
+  <li><a href="https://john-hodge.com/blog/opentelemetry-genai-semantic-conventions/">John Hodge: GenAI conventions moved out of core</a> (Jul 2026)</li>
+  <li><a href="https://arize.com/docs/phoenix/release-notes/05-2026/05-15-2026-otel-semconv-conversion">Phoenix: OTel GenAI auto-conversion</a> (15 May 2026)</li>
+  <li><a href="https://github.com/Arize-ai/openinference/blob/main/spec/spans/decision.md">OpenInference decision spans</a> (Nov 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

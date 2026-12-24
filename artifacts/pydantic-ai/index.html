@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pydantic AI dissected</title>
+<meta name="claude:search" content="An architecture teardown of Pydantic AI v2, Pydantic's typed, provider-neutral Python agent framework. It covers the agent graph, the Model/Provider/Profile split, decision models, capabilities, and durability delegated to ten engines such as Temporal and DBOS. It closes with pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Pydantic AI</h1>
+   <p class="lede">A typed Python agent framework from the Pydantic team. It runs one small, fixed agent loop over a provider-neutral model interface. Everything else is added as "capabilities", including durability, which it hands to external engines such as Temporal and DBOS.</p>
+   <p class="verdict">The cleanest multi-vendor model layer surveyed, and the only one with a first-class decision-model (classifier) backend behind the same Agent API. It does not store checkpoints itself: a run is durable only when it runs inside one of ten external engines.</p>
+   <div class="facts">
+    <div><b>21,828</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>6.66M</b><span>PyPI downloads, last 30 days (21 Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python</b><span>Language (Python 3.11+)</span></div>
+    <div><b>Pydantic Inc.</b><span>Maker; sells Logfire and AI Gateway</span></div>
+    <div><b>v2.83.0</b><span>19 Dec 2026; v2.0 shipped 23 Jun 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 414" role="img" aria-label="Pydantic AI architecture. An Agent builds a four-node graph once per agent name. The ModelRequestNode and CallToolsNode loop; the model request goes through a provider-neutral Model interface implemented by LLM vendors and decision models; tool calls go to toolsets. A durability capability journals every model request and tool call as a durable unit in an external engine, which replays completed units after a crash.">
+    <defs>
+     <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="pb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="16" width="200" height="48" rx="6"/>
+     <rect x="20" y="88" width="410" height="160" rx="8" stroke-dasharray="4 4"/>
+     <rect x="34" y="126" width="112" height="38" rx="5"/>
+     <rect x="166" y="126" width="124" height="38" rx="5" style="stroke:var(--acc)"/>
+     <rect x="310" y="126" width="108" height="38" rx="5" style="stroke:var(--acc)"/>
+     <rect x="310" y="196" width="108" height="34" rx="5"/>
+     <rect x="448" y="16" width="176" height="96" rx="6"/>
+     <rect x="448" y="128" width="176" height="112" rx="6"/>
+     <line x1="460" y1="186" x2="612" y2="186" stroke-dasharray="3 3"/>
+     <rect x="448" y="262" width="176" height="48" rx="6"/>
+     <rect x="20" y="284" width="410" height="50" rx="6" style="stroke:var(--acc)"/>
+     <rect x="20" y="354" width="410" height="48" rx="6"/>
+     <line x1="120" y1="64" x2="120" y2="86" marker-end="url(#pa)"/>
+     <line x1="146" y1="145" x2="164" y2="145" marker-end="url(#pa)"/>
+     <line x1="290" y1="138" x2="308" y2="138" style="stroke:var(--acc)" marker-end="url(#pb)"/>
+     <path d="M330 164V182H228V166" style="stroke:var(--acc)" marker-end="url(#pb)"/>
+     <line x1="390" y1="164" x2="390" y2="194" marker-end="url(#pa)"/>
+     <line x1="290" y1="132" x2="446" y2="66" marker-end="url(#pa)"/>
+     <line x1="536" y1="112" x2="536" y2="126" marker-end="url(#pa)"/>
+     <path d="M418 150H436V286H446" marker-end="url(#pa)"/>
+     <line x1="225" y1="248" x2="225" y2="282" style="stroke:var(--acc)" marker-end="url(#pb)"/>
+     <line x1="225" y1="334" x2="225" y2="352" marker-end="url(#pa)"/>
+    </g>
+    <g fill="currentColor" font-size="12">
+     <text x="32" y="36" font-weight="600">Agent[Deps, Output]</text>
+     <text x="32" y="54" font-size="11">capabilities: hooks, tools, settings</text>
+     <text x="128" y="80" font-size="11">builds graph once per name</text>
+     <text x="32" y="106" font-size="11" opacity=".75">agent graph (pydantic-graph)</text>
+     <text x="90" y="149" text-anchor="middle">UserPromptNode</text>
+     <text x="228" y="149" text-anchor="middle">ModelRequestNode</text>
+     <text x="364" y="149" text-anchor="middle">CallToolsNode</text>
+     <text x="364" y="217" text-anchor="middle" font-size="11">End(FinalResult)</text>
+     <text x="172" y="204" font-size="11">tool results, retries</text>
+     <text x="300" y="120" font-size="11">model request</text>
+     <text x="32" y="238" font-size="11" opacity=".75">every node, request and tool call emits an OTel span</text>
+     <text x="460" y="36" font-weight="600">Model interface</text>
+     <text x="460" y="56" font-size="11">Model: wire format</text>
+     <text x="460" y="74" font-size="11">Provider: endpoint, auth</text>
+     <text x="460" y="92" font-size="11">Profile: feature flags</text>
+     <text x="544" y="124" font-size="11">implemented by</text>
+     <text x="460" y="146" font-weight="600">LLMs</text>
+     <text x="460" y="162" font-size="11">OpenAI, Anthropic, Google</text>
+     <text x="460" y="178" font-size="11">Bedrock, Ollama, vLLM, …</text>
+     <text x="460" y="204" font-weight="600">DecisionModel</text>
+     <text x="460" y="220" font-size="11">Jev, gpt-6-luna,</text>
+     <text x="460" y="234" font-size="11">gemini-decision-2, …</text>
+     <text x="440" y="256" font-size="11">tool calls</text>
+     <text x="460" y="282" font-weight="600">Toolsets</text>
+     <text x="460" y="298" font-size="11">function · MCP · native</text>
+     <text x="232" y="270" font-size="11">journaled as durable units</text>
+     <text x="32" y="304" font-weight="600">Durability capability (one per agent)</text>
+     <text x="32" y="322" font-size="11">TemporalDurability · DBOSDurability · PrefectDurability · … 10 engines</text>
+     <text x="232" y="348" font-size="11">records</text>
+     <text x="32" y="374" font-weight="600">Engine journal (Temporal server, Postgres, …)</text>
+     <text x="32" y="392" font-size="11">replays completed units, retries the one in flight</text>
+    </g>
+   </svg>
+   <figcaption>The agent loop is a fixed four-node graph. Model calls go through one vendor-neutral interface; durability is a capability that turns each model request and tool call into a unit an external engine journals.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a fixed typed loop, a pluggable model layer, and capabilities around both</h2>
+ <p>Pydantic AI is a library. It runs inside your process and has no server or control plane of its own. The monorepo ships five packages that move in lockstep (all at 2.83.0 on 19 Dec 2026, except Harness at 0.83.0): <code>pydantic-ai-slim</code> (the core), <code>pydantic-graph</code>, <code>pydantic-evals</code>, the <code>pydantic-ai</code> meta-package, and <code>pydantic-ai-harness</code>.</p>
+
+ <h3>The layers</h3>
+ <ul>
+  <li><b>pydantic-graph.</b> A standalone async graph and state-machine library with "no dependency on pydantic-ai". Nodes are dataclasses subclassing <code>BaseNode</code>; a node's outgoing edges are read from the return annotation of its <code>run</code> method (<code>AnotherNode | End[int]</code>). Graphs are assembled with <code>GraphBuilder</code>, which also offers steps, forks, joins with reducers and <code>Decision</code> nodes.</li>
+  <li><b>The agent graph.</b> Every <code>Agent</code> run executes the same graph: <code>UserPromptNode</code> → <code>ModelRequestNode</code> ⇄ <code>CallToolsNode</code> → <code>End(FinalResult)</code> (plus an internal <code>SetFinalResult</code> node). The source builds this graph with <code>GraphBuilder</code> once per agent name and caches it (<code>lru_cache(maxsize=128)</code> in <code>_agent_graph.py</code>). Run state lives in <code>GraphAgentState</code>: message history, usage, retries.</li>
+  <li><b>Model layer.</b> <em>Model</em> is the class that speaks one wire format (<code>OpenAIChatModel</code>, <code>AnthropicModel</code>). <em>Provider</em> handles endpoint and auth, so one model class can target Azure, a gateway or any compatible API. <em>Profile</em> describes what a model family accepts, such as JSON-schema output or tools. If a request needs something the profile rules out, the call fails with <code>ModelFeatureUnsupportedError</code> before anything is sent. A <code>DecisionModel</code> is also a <code>Model</code>.</li>
+  <li><b>Toolsets and output.</b> Function tools, <code>MCPToolset</code> (built on the FastMCP client; stdio, Streamable HTTP, SSE) and provider-native tools. Tool arguments and final outputs are validated by Pydantic. A validation failure, or a <code>ModelRetry</code> raised by a tool, goes back to the model as retry feedback.</li>
+  <li><b>Capabilities.</b> The v2 extension primitive. One capability bundles instructions, tools, lifecycle hooks, model settings and model selection. Hooks can rewrite the tools, instructions and history the model sees on each step. Capabilities serialize, so agents can be loaded from spec files. Core ships the capabilities that need deep provider support. <b>Pydantic AI Harness</b> (0.x) ships the rest: memory, compaction, sandboxes, sub-agents, step persistence, and complete "Coder" and "Researcher" agents. Its docs list over 100 capability pages.</li>
+  <li><b>Durable execution.</b> A durability capability, one per agent, sends each model request and wrapped tool call to an engine as an activity, step or task. Supported engines: Temporal, DBOS, Prefect, Restate, Hatchet, AWS Lambda, Absurd, pgtask, Azure Durable Task and Apache Airflow.</li>
+  <li><b>Edges.</b> OpenTelemetry instrumentation on every run, request and tool call (Logfire or any OTel backend). UI adapters for Vercel AI and AG-UI. A2A serving through the separate <code>fasta2a</code> package. <code>pydantic-evals</code> for datasets and evaluators.</li>
+ </ul>
+
+ <h3>How one run flows</h3>
+ <ol>
+  <li><code>agent.run(prompt, deps=..., conversation=...)</code> starts the graph. <code>UserPromptNode</code> builds the first <code>ModelRequest</code> from instructions, the stored conversation and the prompt.</li>
+  <li><code>ModelRequestNode</code> runs capability hooks, which may compact history, hide tools until they are loaded, or switch the model. It then calls <code>Model.request()</code>, after the profile check.</li>
+  <li><code>CallToolsNode</code> reads the <code>ModelResponse</code>. It validates tool arguments, runs the tools, and loops back with the results. Calls that need approval or outside work become <em>deferred</em>. When an output tool or text passes validation, the run reaches <code>End</code>. Otherwise the validation errors go back to the model as a retry.</li>
+  <li>The run returns an <code>AgentRunResult</code>. It carries the typed <code>output</code>, usage, and a <code>Conversation</code> (messages, usage, <code>conversation_id</code>, and any pending deferred calls) for the caller to store. <code>agent.iter()</code> exposes the same graph node by node.</li>
+ </ol>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Where</th><th>Owner</th></tr></thead>
+  <tbody>
+   <tr><td>In-run state (history, usage, retries)</td><td><code>GraphAgentState</code> in process memory</td><td>Core</td></tr>
+   <tr><td>A conversation between runs</td><td>A <code>Conversation</code> you serialize to your own DB, or a <code>ConversationStore</code> (SQLite, PostgreSQL, MongoDB)</td><td>Core contract; stores in Harness</td></tr>
+   <tr><td>Snapshots at settled tool-call boundaries (continue or fork)</td><td><code>StepPersistence</code></td><td>Harness (0.x)</td></tr>
+   <tr><td>Crash recovery mid-run</td><td>The durable engine's journal (Temporal history, DBOS Postgres tables, …)</td><td>External engine</td></tr>
+   <tr><td>Cross-conversation memory</td><td><code>Memory</code> capability</td><td>Harness</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Lifecycle of a durable run</h3>
+ <figure>
+  <svg viewBox="0 0 640 252" role="img" aria-label="Durable run lifecycle. The first attempt records model request 1 and a tool call in the engine journal, then crashes during model request 2. After restart, the engine replays the journal without new I/O for the completed units, re-sends model request 2, records an approval wait with a resume token, and ends with a typed output.">
+   <defs>
+    <marker id="pc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="pd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="40" width="130" height="46" rx="5"/>
+    <rect x="175" y="40" width="130" height="46" rx="5"/>
+    <rect x="330" y="40" width="130" height="46" rx="5"/>
+    <rect x="485" y="40" width="135" height="46" rx="5" stroke-dasharray="4 3"/>
+    <rect x="20" y="150" width="130" height="46" rx="5" style="stroke:var(--acc)"/>
+    <rect x="175" y="150" width="130" height="46" rx="5" style="stroke:var(--acc)"/>
+    <rect x="330" y="150" width="130" height="46" rx="5"/>
+    <rect x="485" y="150" width="135" height="46" rx="5"/>
+    <line x1="150" y1="63" x2="173" y2="63" marker-end="url(#pc)"/>
+    <line x1="305" y1="63" x2="328" y2="63" marker-end="url(#pc)"/>
+    <line x1="460" y1="63" x2="483" y2="63" marker-end="url(#pc)"/>
+    <path d="M552 86V116H85V148" style="stroke:var(--acc)" marker-end="url(#pd)"/>
+    <line x1="150" y1="173" x2="173" y2="173" style="stroke:var(--acc)" marker-end="url(#pd)"/>
+    <line x1="305" y1="173" x2="328" y2="173" marker-end="url(#pc)"/>
+    <line x1="460" y1="173" x2="483" y2="173" marker-end="url(#pc)"/>
+   </g>
+   <g fill="currentColor" font-size="12">
+    <text x="20" y="26" font-size="11" opacity=".75">first attempt</text>
+    <text x="85" y="60" text-anchor="middle" font-weight="600">agent.run() starts</text>
+    <text x="85" y="76" text-anchor="middle" font-size="11">inside a workflow</text>
+    <text x="240" y="60" text-anchor="middle" font-weight="600">Model request #1</text>
+    <text x="240" y="76" text-anchor="middle" font-size="11">recorded in journal</text>
+    <text x="395" y="60" text-anchor="middle" font-weight="600">Tool call</text>
+    <text x="395" y="76" text-anchor="middle" font-size="11">recorded in journal</text>
+    <text x="552" y="60" text-anchor="middle" font-weight="600">Model request #2</text>
+    <text x="552" y="76" text-anchor="middle" font-size="11">in flight: crash</text>
+    <text x="300" y="110" font-size="11">process dies; the engine reschedules the workflow</text>
+    <text x="20" y="140" font-size="11" opacity=".75">after restart</text>
+    <text x="85" y="170" text-anchor="middle" font-weight="600">Replay journal</text>
+    <text x="85" y="186" text-anchor="middle" font-size="11">#1 and tool reused</text>
+    <text x="240" y="170" text-anchor="middle" font-weight="600">Retry in-flight</text>
+    <text x="240" y="186" text-anchor="middle" font-size="11">request #2 re-sent</text>
+    <text x="395" y="170" text-anchor="middle" font-weight="600">Wait for approval</text>
+    <text x="395" y="186" text-anchor="middle" font-size="11">resume token issued</text>
+    <text x="552" y="170" text-anchor="middle" font-weight="600">End(output)</text>
+    <text x="552" y="186" text-anchor="middle" font-size="11">validated, typed</text>
+    <text x="20" y="228" font-size="11">Rule: code outside durable units re-runs on every replay, so it must be deterministic.</text>
+    <text x="20" y="244" font-size="11">Waits are recorded on Temporal, DBOS, Prefect and Azure Durable Task; Render Workflows refuses them.</text>
+   </g>
+  </svg>
+  <figcaption>Recovery comes from the engine's journal, not from a Pydantic AI checkpoint. Completed model requests and tool calls are replayed from history; only the unit that was in flight runs again.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: own the typed loop, rent the durability</h2>
+ <div class="dec"><h3>Delegate durability to external engines instead of building a checkpointer</h3><p>Each model request and wrapped tool call becomes an engine unit (an activity, step or task). One capability per engine: <code>TemporalDurability</code>, <code>DBOSDurability</code> and others, across ten engines. Outside a workflow, the same agent runs as a normal, non-durable agent.</p><p class="why">Why: mature engines already give exactly-once journaling, retries, timers and multi-region storage. Cost: you run an engine. Code outside units must be deterministic. Only one engine per agent (a second raises <code>UserError</code>). Changing which tools run in a unit can break in-flight runs. Some capabilities are refused under durability (<code>PlaywrightBrowser</code>, <code>CDPBrowser</code>, <code>IPythonCodeMode</code>, <code>Peers</code>).</p></div>
+ <div class="dec"><h3>Split the model layer into Model, Provider and Profile</h3><p>Wire format, endpoint/auth and per-model feature flags are three separate objects. A <code>&lt;provider&gt;:&lt;model&gt;</code> string picks all three; you can also pass them explicitly.</p><p class="why">Why: one wire format such as OpenAI-compatible reaches many vendors and gateways, and unsupported features fail before a request is sent. Cost: the docs warn that custom <code>Model</code> subclasses call private methods "that can change without a deprecation period".</p></div>
+ <div class="dec"><h3>Make "capabilities" the single extension primitive (v2)</h3><p>Instructions, tools, hooks, model settings, model choice, deferred loading, instrumentation and durability all attach through <code>capabilities=[...]</code>. Capabilities serialize into agent spec files.</p><p class="why">Why: one composable unit replaces scattered constructor arguments, and built-in features use the same public hooks as user code. Cost: many behaviours depend on capability ordering and hooks, which makes debugging indirect. At the v2 launch, durability was still "moving onto the same capability layer".</p></div>
+ <div class="dec"><h3>Type hints are the contract</h3><p><code>Agent</code> is generic in deps and output. Graph edges come from return annotations, and tool schemas come from function signatures. Output validation failures go back to the model as retries.</p><p class="why">Why: static checking catches wiring errors, and validated outputs make agents usable as functions. Cost: heavy generics and a steeper learning curve. The docs openly say people who dislike type hints have "probably already bounced off Pydantic AI".</p></div>
+ <div class="dec"><h3>Keep the core lean; ship batteries in a faster-moving Harness</h3><p>Core holds the loop, providers and the capability and hook APIs. Memory, guardrails, sandboxes, sub-agents, step persistence and most durability adapters live in <code>pydantic-ai-harness</code>, which "may change between minor releases" while on 0.x.</p><p class="why">Why: the core stays stable while add-ons iterate. Cost: the durability adapters (Temporal, DBOS, Prefect and others) now live in a 0.x package. Import paths are migrating from <code>pydantic_ai.durable_exec</code> to the harness before v3.</p></div>
+ <div class="dec"><h3>Human-in-the-loop as deferred tool calls</h3><p>A tool marked <code>requires_approval=True</code>, or one that raises <code>CallDeferred</code>, pauses. Resolve it inline with <code>HandleDeferredToolCalls</code> (optionally holding a resume token), or end the run with a <code>DeferredToolRequests</code> output and start a new run with <code>DeferredToolResults</code>.</p><p class="why">Why: the end-the-run path "works on every engine" and needs no long-lived process. Cost: pause points are tool calls, not arbitrary lines of code. The docs warn that "whoever holds the resume token can decide pending calls", so you must authorize approvers yourself.</p></div>
+ <div class="dec"><h3>Run decision models behind the same Agent API</h3><p>Since v2.50.0 (25 Sep 2026), <code>DecisionModel</code> maps each field of the <code>output_type</code> to a question: <code>bool</code> is yes or no, <code>Literal</code> or <code>Enum</code> is one label, a bounded <code>float</code> is a probability, and a rubric is a score. It answers with probabilities and can choose a route (output type or tool). Six backends ship, including TypeSafe Jev, OpenAI <code>gpt-6-luna</code>, Google <code>gemini-decision-2</code> and Cloudflare Clef.</p><p class="why">Why: classification is cheaper and faster without generation, and <code>ModelFallback</code> hands the step to an LLM when the decision model can't fill a field or isn't confident. Cost: it covers only classification-shaped questions about text and images. It does not cover regressors, rankers, RL policies or rule engines.</p></div>
+ <div class="dec"><h3>Shorten the stability promise</h3><p>Within a major version there are no breaking changes, and deprecations come before removals. The no-breaking-changes window between majors was cut from six months to three at v2.</p><p class="why">Why: committing further ahead locks in decisions that may not age well. Cost: upgrades come quickly. v2 switched <code>openai:</code> to the Responses API, and the <code>TemporalAgent</code>, <code>DBOSAgent</code> and <code>PrefectAgent</code> wrappers were deprecated about a year after they appeared.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent model layer and tooling, durability on loan</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Model/Provider/Profile split; dozens of providers (OpenAI, Anthropic, Google, Bedrock, Vertex, Groq, Mistral, OpenRouter, Ollama, vLLM, LiteLLM over HTTP and others). <code>ModelFallback</code> capability; Pydantic AI Gateway for one key across vendors. Since v2, long-tail providers are opt-in extras.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>DecisionModel</code> is a real non-generative model type with typed questions, probabilities, route thresholds and LLM fallback. You add a backend by implementing <code>decide(DecisionRequest) -&gt; DecisionResponse</code>. Other ML (regressors, policies, rules) is only plain Python inside tools or pydantic-graph steps.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Ten engines with replay of completed units and secrets-handling guidance. Nothing is durable without an engine. <code>StepPersistence</code> (Harness, 0.x) adds snapshots for continuing or forking a run, but does not resume a run that crashed mid-step.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Approvals, external calls and questions (<code>AskUser</code>). Both inline and end-the-run flows; durable waits on Temporal, DBOS, Lambda and Absurd. The approver is recorded in <code>ToolReturnPart.answered_by</code>, and <code>ToolApproved(override_args=...)</code> lets an approver edit arguments.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Delegation by calling an agent inside a tool, programmatic hand-off in your own code, shared typed state, graphs, and Harness <code>SubAgents</code> (durable since v2.67.0). No declarative handoff lists or supervisor patterns. A2A only through <code>fasta2a</code>.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Typed function tools, toolsets, <code>MCPToolset</code> (FastMCP 3 and 4), agents usable inside your own MCP servers, native <code>WebSearch</code>/<code>WebFetch</code> with local fallback, <code>ToolSearch</code>, <code>CodeMode</code>, and capabilities that stay hidden until loaded.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>Conversation</code> round-trips with full fidelity; <code>ConversationStore</code> backends; compaction (including server-side on OpenAI and Anthropic); Harness <code>Memory</code> for knowledge across conversations. No vector store of its own.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Plain OpenTelemetry spans for runs, requests and tool calls (instrumentation version 5 by default in v2), including approval-decision events. Logfire is the first-party backend, but "any OpenTelemetry backend" works.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>pydantic-evals</code>: <code>Dataset</code> and <code>Case</code> objects (in Python or YAML/JSON), built-in and LLM-judge evaluators, and experiments. The docs advise calibrating decision-model thresholds on your own labelled data with it. No prompt optimizer.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>run_stream()</code>, <code>run_stream_events()</code> and node-by-node <code>iter()</code>; partial structured-output validation; explicit cancellation; UI adapters for Vercel AI and AG-UI.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Workspace capabilities for Docker, microVMs (smolvm, BoxLite), Kubernetes agent-sandbox, E2B, Modal, Daytona, Bedrock AgentCore and others. <code>LocalWorkspace</code> has "no isolation", and bubblewrap is labelled "not a security boundary".</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one Agent type, typed in and out, extended by capabilities</h2>
+ <p>Core types: <code>Agent[DepsT, OutputT]</code>, <code>RunContext[DepsT]</code> (passed to tools and hooks), <code>Model</code> / <code>Provider</code> / <code>ModelProfile</code>, <code>DecisionModel</code>, <code>Toolset</code>, <code>AbstractCapability</code>, <code>DeferredToolRequests</code> / <code>DeferredToolResults</code>, <code>Conversation</code>, <code>AgentRunResult</code>. In pydantic-graph: <code>BaseNode</code>, <code>End</code>, <code>GraphBuilder</code>, <code>Graph</code>, <code>GraphRunContext</code>.</p>
+ <p>The sample below uses a decision model to triage a ticket cheaply. An LLM agent then acts, with an approval-gated tool, inside Temporal. Model names are the ones the docs use.</p>
+<pre><code>from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel
+from pydantic_ai import Agent, RunContext, DeferredToolRequests, DeferredToolResults
+from pydantic_ai.capabilities import HandleDeferredToolCalls
+from pydantic_ai_harness.temporal import TemporalDurability
+
+# A decision model: no text generation, answers with a probability.
+triage = Agent(
+    'typesafe:jev-latest',
+    output_type=Literal['refund', 'bug', 'other'],
+    instructions='Which queue does this ticket belong to?',
+)
+
+@dataclass
+class Deps:
+    tenant: str  # a lookup key, never a secret: durable history is plaintext
+
+class Resolution(BaseModel):
+    order_id: str
+    refunded: bool
+    note: str
+
+async def gate(ctx: RunContext[Deps], requests: DeferredToolRequests) -&gt; DeferredToolResults:
+    approvals = {c.tool_call_id: await ask_reviewer(c) for c in requests.approvals}  # your code
+    return requests.build_results(approvals=approvals)
+
+support = Agent(
+    'openai:gpt-6.1-sol',
+    name='support',                      # names the Temporal activities
+    deps_type=Deps,
+    output_type=Resolution,
+    capabilities=[HandleDeferredToolCalls(handler=gate), TemporalDurability()],
+)
+
+@support.tool(requires_approval=True)
+async def issue_refund(ctx: RunContext[Deps], order_id: str, amount: float) -&gt; str:
+    return await billing(ctx.deps.tenant).refund(order_id, amount)  # your client
+
+# Inside a Temporal workflow (PydanticAIWorkflow) this run is durable;
+# called from plain code it is an ordinary in-process run.
+async def handle(ticket: str) -&gt; Resolution | None:
+    if (await triage.run(ticket)).output != 'refund':
+        return None
+    return (await support.run(ticket, deps=Deps(tenant='acme'))).output</code></pre>
+ <p class="meta">APIs checked against the Pydantic AI docs in the repository on 21 Dec 2026: decision models, deferred tools, Temporal durability. <code>ask_reviewer</code> and <code>billing</code> stand in for your own code.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The Model/Provider/Profile split is the cleanest multi-vendor LLM abstraction surveyed. Profile checks reject unsupported features before a request is sent.</li>
+  <li>Decision models are a first-class model type with probabilities, route thresholds and escalation to an LLM. No other agent framework surveyed has this outside "labs".</li>
+  <li>One capability makes an agent durable on any of ten engines. The same agent code still runs undurably in tests and scripts.</li>
+  <li>End-to-end typing: deps, tool arguments and outputs are validated, and validation errors become model retries instead of crashes.</li>
+  <li>HITL is portable: the end-the-run <code>DeferredToolRequests</code> pattern needs no long-lived process, and the approver identity is recorded in history.</li>
+  <li>Plain OpenTelemetry instrumentation, so you can trace with or without Logfire.</li>
+  <li>Unusually explicit docs on security edges: plaintext secrets in durable history, untrusted client-supplied history, resume tokens as bearer credentials, and a <code>THREAT_MODEL.md</code> in the repo.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>No durability without an external engine. Each engine adds its own determinism rules, deployment and failure modes, and an agent can use only one.</li>
+  <li>Durable history stores <code>deps</code> and model settings in plaintext, so secrets must be routed around it through <code>resolve_model_settings()</code>.</li>
+  <li>Very fast churn: 83 minor releases between 23 Jun and 19 Dec 2026, a three-month window between majors, and key features in a 0.x Harness.</li>
+  <li>Pause points exist only at tool calls; there is no general "interrupt here" in arbitrary code.</li>
+  <li>Multi-agent support is thin: delegation through tools, no handoff lists, and no built-in auth or RBAC (Speakeasy, Nov 2026).</li>
+  <li>Custom model backends rely on private base-class methods that can change in minor releases.</li>
+  <li>The non-LLM story stops at classification. There is no contract for regressors, rankers, RL policies or rule engines.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Typed extraction and classification APIs</h3><p>Validated <code>output_type</code> with automatic retries turns an LLM call into a typed function behind a FastAPI endpoint.</p></div>
+  <div><h3>Cheap triage with LLM escalation</h3><p>A decision model answers routing and yes-or-no questions with a confidence; <code>ModelFallback</code> sends unsure or free-text steps to an LLM.</p></div>
+  <div><h3>Long-running approval workflows</h3><p>Refunds, account changes or ops actions that wait hours for a human, made durable on Temporal or DBOS with recorded waits.</p></div>
+  <div><h3>Multi-vendor products</h3><p>One codebase across OpenAI, Anthropic, Google and self-hosted models, with fallback and per-model feature checks.</p></div>
+  <div><h3>Coding and research agents</h3><p>Harness "Coder" and "Researcher" stacks provide files, shell, sandboxes, planning and sub-agents as composable capabilities.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Python teams who want typed, testable agents, many model vendors, and durability on an engine they already run. &nbsp; <span class="nofit">Poor fit:</span> teams who need a built-in checkpoint store, time travel, or rich multi-agent orchestration without operating a durable engine.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The Model / Provider / Profile split for vian's LLM adapters, with profile checks before sending. This addresses mononest's single-vendor runtime: the vendor becomes a Provider, not a code path.</li>
+  <li><span class="tag">Adopt</span> The <code>DecisionModel</code> contract as the template for vian's first non-LLM model kind: typed questions taken from the output schema, probabilities returned, a route threshold, and fallback to an LLM below it. Then generalize it to regressors, rankers, policies and rules. This addresses the LLM-only model interface.</li>
+  <li><span class="tag">Adopt</span> "Every model call and tool call is a durable unit" as the journaling boundary, with the explicit contract that code outside units is deterministic. This addresses mononest's missing durability.</li>
+  <li><span class="tag">Adopt</span> Both HITL modes: an in-process wait with a resume token, and ending the run with a typed pending-requests output that a fresh process can answer. Record who approved each call.</li>
+  <li><span class="tag">Adopt</span> A settings hook resolved at request time and never journaled, so credentials stay out of durable history.</li>
+  <li><span class="tag">Avoid</span> Making durability depend only on an external engine. Mononest's approvals failed after restart because nothing was stored. vian needs a built-in store (SQLite/Postgres) as the default and engine adapters as an option.</li>
+  <li><span class="tag">Avoid</span> Putting core runtime pieces (durability adapters, persistence) in a 0.x add-on package with a faster break cadence than the core.</li>
+  <li><span class="tag">Consider</span> Running Pydantic AI agents as one node type inside vian's graph, and taking pydantic-graph's idea of deriving edges from return-type annotations.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/pydantic/pydantic-ai">pydantic/pydantic-ai on GitHub</a> (stars, license, created 21 Jun 2024; read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/releases/tag/v2.83.0">Release v2.83.0</a> (19 Dec 2026)</li>
+  <li><a href="https://pydantic.dev/articles/pydantic-ai-v2">Pydantic AI v2 announcement, Douwe Maan</a> (23 Jun 2026)</li>
+  <li><a href="https://pydantic.dev/docs/ai/integrations/durable_execution/overview/">Durable execution overview</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/harness/temporal.md">Temporal durability docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://pydantic.dev/docs/ai/models/overview/">Models overview: Model, Provider, Profile</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/models/decision.md">Decision models docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/releases/tag/v2.50.0">Release v2.50.0: adds DecisionModel</a> (25 Sep 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/deferred-tools.md">Deferred tools docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/persistence.md">Persistence docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/capabilities/overview.md">Capabilities overview</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/graph.md">pydantic-graph docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/_agent_graph.py">Agent graph source, _agent_graph.py</a> (main, 20 Dec 2026)</li>
+  <li><a href="https://github.com/pydantic/pydantic-ai/blob/main/docs/logfire.md">Logfire and OpenTelemetry docs</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/pydantic-ai">pypistats: pydantic-ai</a> (30-day downloads, 21 Dec 2026)</li>
+  <li><a href="https://www.speakeasy.com/blog/ai-agent-framework-comparison">Speakeasy, AI agent framework comparison</a> (9 Nov 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

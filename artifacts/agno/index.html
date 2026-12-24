@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agno dissected</title>
+<meta name="claude:search" content="An architecture teardown of Agno 3, the Python agent SDK and AgentOS runtime with a durable job queue, teams, workflows and a browser control plane. It covers components, run lifecycle, design decisions, capability ratings, pros and cons, use cases, and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Agno</h1>
+   <p class="lede">A Python SDK and runtime from Agno Inc. You build Agents, Teams and Workflows in code and serve them with AgentOS, a FastAPI app that runs in your cloud on your database. A browser control plane connects directly to that runtime.</p>
+   <p class="verdict">Agno's distinctive bet is the runtime, not the agent loop. Since 3.0 every run is a database row, and a durable queue lets any replica pick it up. The unit of recovery is the whole run, though, so side effects still need your own idempotency.</p>
+   <div class="facts">
+    <div><b>43,562</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>2.91M</b><span>PyPI downloads per month (Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Python</b><span>Language</span></div>
+    <div><b>Agno Inc.</b><span>Maker</span></div>
+    <div><b>v3.3.5</b><span>18 Dec 2026; 3.0 shipped 24 Aug 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 440" role="img" aria-label="Clients call the AgentOS FastAPI runtime. A run is committed as a job row in the database, claimed by a worker on any replica, which executes an Agent, Team or Workflow and calls model providers; Redis carries live events and cancellation.">
+    <defs>
+     <marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="gb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="16" y="30" width="120" height="40" rx="6"/>
+     <rect x="16" y="86" width="120" height="40" rx="6"/>
+     <rect x="16" y="142" width="120" height="40" rx="6"/>
+     <rect x="16" y="198" width="120" height="48" rx="6" stroke-dasharray="4 3"/>
+     <rect x="216" y="16" width="260" height="246" rx="8"/>
+     <rect x="232" y="46" width="228" height="44" rx="5"/>
+     <rect x="232" y="124" width="228" height="40" rx="5" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="232" y="184" width="228" height="64" rx="5"/>
+     <rect x="530" y="20" width="96" height="130" rx="6"/>
+     <rect x="530" y="166" width="96" height="56" rx="6" stroke-dasharray="4 3"/>
+     <rect x="530" y="238" width="96" height="48" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="20" y="300" width="190" height="74" rx="6"/>
+     <rect x="225" y="300" width="190" height="74" rx="6"/>
+     <rect x="430" y="300" width="196" height="74" rx="6"/>
+     <rect x="20" y="392" width="606" height="36" rx="5" stroke-dasharray="4 3"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ga)">
+     <path d="M136 106H230"/>
+     <path d="M136 162H214"/>
+     <path d="M136 222H214"/>
+     <path d="M460 194H528"/>
+    </g>
+    <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#gb)">
+     <path d="M136 50H230"/>
+     <path d="M440 90V122"/>
+     <path d="M346 164V182"/>
+     <path d="M460 140H528"/>
+     <path d="M460 240H528"/>
+     <path d="M346 248V298"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="inherit">
+     <text x="76" y="54" text-anchor="middle">Your app</text>
+     <text x="76" y="110" text-anchor="middle">Slack · Telegram</text>
+     <text x="76" y="166" text-anchor="middle">MCP clients</text>
+     <text x="76" y="218" text-anchor="middle">Control Plane</text>
+     <text x="76" y="236" text-anchor="middle" font-size="11">browser</text>
+     <text x="176" y="44" text-anchor="middle" font-size="11" style="fill:var(--acc)">POST run</text>
+     <text x="176" y="100" text-anchor="middle" font-size="11">events</text>
+     <text x="176" y="156" text-anchor="middle" font-size="11">tool calls</text>
+     <text x="176" y="216" text-anchor="middle" font-size="11">same API</text>
+     <text x="228" y="36" font-weight="600">AgentOS: FastAPI app in your cloud</text>
+     <text x="346" y="64" text-anchor="middle" font-size="11">/agents/{id}/runs · /sessions</text>
+     <text x="346" y="80" text-anchor="middle" font-size="11">/approvals · /queue/stats · /docs</text>
+     <text x="240" y="110" font-size="11">JWT · roles · user_isolation</text>
+     <text x="346" y="141" text-anchor="middle" font-weight="600">Durable queue</text>
+     <text x="346" y="157" text-anchor="middle" font-size="11">Idempotency-Key · 429 when full</text>
+     <text x="352" y="176" font-size="11" style="fill:var(--acc)">claims</text>
+     <text x="346" y="203" text-anchor="middle" font-weight="600">Worker on any replica</text>
+     <text x="346" y="220" text-anchor="middle" font-size="11">runs the component</text>
+     <text x="346" y="236" text-anchor="middle" font-size="11">writes agno_runs, checks cancel</text>
+     <text x="503" y="133" text-anchor="middle" font-size="11" style="fill:var(--acc)">job row</text>
+     <text x="503" y="187" text-anchor="middle" font-size="11">events</text>
+     <text x="503" y="233" text-anchor="middle" font-size="11" style="fill:var(--acc)">calls</text>
+     <text x="578" y="40" text-anchor="middle" font-weight="600">Your DB</text>
+     <text x="578" y="56" text-anchor="middle" font-size="11">Postgres/SQLite</text>
+     <text x="578" y="78" text-anchor="middle" font-size="11">agno_runs</text>
+     <text x="578" y="94" text-anchor="middle" font-size="11">agno_jobs</text>
+     <text x="578" y="110" text-anchor="middle" font-size="11">sessions</text>
+     <text x="578" y="126" text-anchor="middle" font-size="11">memory, traces</text>
+     <text x="578" y="142" text-anchor="middle" font-size="11">knowledge</text>
+     <text x="578" y="188" text-anchor="middle" font-weight="600">Redis</text>
+     <text x="578" y="206" text-anchor="middle" font-size="11">stream, cancel</text>
+     <text x="578" y="258" text-anchor="middle" font-weight="600">Models</text>
+     <text x="578" y="275" text-anchor="middle" font-size="11">"openai:…"</text>
+     <text x="352" y="278" font-size="11" style="fill:var(--acc)">executes</text>
+     <text x="115" y="322" text-anchor="middle" font-weight="600">Agent</text>
+     <text x="115" y="340" text-anchor="middle" font-size="11">model · tools · knowledge</text>
+     <text x="115" y="356" text-anchor="middle" font-size="11">db · memory · HITL</text>
+     <text x="320" y="322" text-anchor="middle" font-weight="600">Team (TeamMode)</text>
+     <text x="320" y="340" text-anchor="middle" font-size="11">coordinate · route</text>
+     <text x="320" y="356" text-anchor="middle" font-size="11">broadcast · tasks</text>
+     <text x="528" y="322" text-anchor="middle" font-weight="600">Workflow</text>
+     <text x="528" y="340" text-anchor="middle" font-size="11">Step(Agent | Team | Function)</text>
+     <text x="528" y="356" text-anchor="middle" font-size="11">Parallel · Condition · Loop · Router</text>
+     <text x="323" y="414" text-anchor="middle" font-size="11">Pause points: confirmation · user input · external execution · @approval, then resolve and continue_run</text>
+    </g>
+   </svg>
+   <figcaption>AgentOS turns a request into a committed job row that any replica can execute. Your database is the system of record; Redis only coordinates live events and cancellation.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: an SDK for agent logic, a stateless FastAPI runtime over your database, and a browser control plane</h2>
+ <p>Agno's 3.0 announcement (27 Aug 2026) describes three layers. The <b>Agent SDK</b> builds agents, teams and workflows. <b>AgentOS</b> serves them "over REST, Slack, MCP, email, and iMessage" from the customer's cloud and database. The <b>Control Plane</b> manages "sessions, traces, evals, and usage metrics". Agno now calls itself "an SDK for building agent platforms".</p>
+
+ <h3>SDK components</h3>
+ <ul>
+  <li><b>Agent</b>: a model, instructions, tools, optional <code>knowledge</code> (a vector DB plus a contents DB), a <code>db</code> for sessions and runs, memory settings, and history options such as <code>add_history_to_context</code> and <code>num_history_runs</code>. You can pass the model as a string (<code>"openai:gpt-5.4"</code>) or as a class (<code>OpenAIResponses(id=..., retries=2)</code>). Fallback models switch on rate limits, outages or context-window errors.</li>
+  <li><b>Team</b>: a leader model with member agents or nested teams. <code>TeamMode</code> picks the delegation path: <i>coordinate</i> (default: decompose, delegate, synthesize), <i>route</i> (one specialist answers directly), <i>broadcast</i> (all members, then synthesize) or <i>tasks</i> (loop over a task list until done).</li>
+  <li><b>Workflow</b>: a fixed control flow. Each <code>Step</code> wraps exactly one executor: an Agent, a Team, a Python function or a nested Workflow. The containers are <code>Steps</code>, <code>Parallel</code>, <code>Loop</code>, <code>Condition</code> and <code>Router</code>. Function steps get <code>StepInput</code> (all prior outputs) and return <code>StepOutput</code>. HITL on workflows is configured with <code>human_review=HumanReview(...)</code> since 3.0.</li>
+  <li><b>Tools</b>: toolkits with stable ids, an MCP client, <code>CodeMode(tools=[...])</code> (3.0), which lets the model write Python against tools in one persistent IPython kernel, and tool-result offloading. Results over 16,000 characters go to a result store and the model gets a preview plus <code>read_result</code> and <code>search_result</code>.</li>
+ </ul>
+
+ <h3>Runtime components</h3>
+ <ul>
+  <li><b>AgentOS</b>: <code>AgentOS(agents=[...], db=db).get_app()</code> returns a FastAPI app. It generates endpoints for runs, sessions, knowledge, approvals, traces and config. The <code>db</code> you pass becomes the default for every registered component, and <code>auto_provision_dbs=True</code> creates tables at startup.</li>
+  <li><b>Durable queue</b>: <code>QueueConfig(durable=True)</code> stores accepted runs as committed rows in <code>agno_jobs</code> that "survive crashes/restarts/deploys, executed by any replica". Concurrency defaults to 32 and is set with <code>AGNO_BACKGROUND_MAX_CONCURRENCY</code>. <code>Idempotency-Key</code> deduplicates requests, a full queue returns 429, and queued runs can be cancelled.</li>
+  <li><b>Coordination</b>: <code>QueueConfig(redis=...)</code> installs a <code>RedisEventStream</code> so any replica can replay a run's events, and a <code>RedisRunCancellationManager</code> so a cancel request reaches the executing worker at its next checkpoint. Without Redis, both are in-process. The docs say Redis "is not a replacement for Postgres run/session and queue storage".</li>
+  <li><b>Security</b>: JWT verification keys, roles and service accounts, and <code>user_isolation=True</code>. Per-user isolation in 3.0 covers metrics, schedules, evals, knowledge, entity memory and 17 vector databases.</li>
+  <li><b>Control Plane</b>: the UI at os.agno.com. The browser sends requests directly to your runtime's URL, and the runtime authenticates them and stores results in your databases. It shows sessions, traces, metrics, approvals, the scheduler, Studio (database-backed component drafts) and CompanyOS (goals, tasks, routines).</li>
+  <li><b>Harness hosting</b>: AgentOS can also serve the Claude Agent SDK and Codex behind the same run API. It handles auth, streaming, sessions and background runs while the harness keeps its own loop. LangGraph, DSPy and others are listed as integrations.</li>
+ </ul>
+
+ <h3>Run lifecycle</h3>
+ <figure>
+  <svg viewBox="0 0 640 252" role="img" aria-label="Run states: PENDING as a job row, RUNNING once a replica claims it, PAUSED when a tool needs a human, back to RUNNING via continue_run, then COMPLETED, CANCELLED or ERROR. With max_attempts above one, an error re-queues the whole run.">
+   <defs>
+    <marker id="gc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="gd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="20" y="40" width="110" height="44" rx="22"/>
+    <rect x="210" y="40" width="110" height="44" rx="22" style="stroke:var(--acc)" stroke-width="2"/>
+    <rect x="420" y="40" width="130" height="44" rx="22"/>
+    <rect x="210" y="160" width="110" height="44" rx="22"/>
+    <rect x="420" y="108" width="130" height="40" rx="20"/>
+    <rect x="420" y="166" width="130" height="40" rx="20"/>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#gc)">
+    <path d="M250 84V158"/>
+    <path d="M282 160V86"/>
+    <path d="M320 70L418 124"/>
+    <path d="M320 78L418 182"/>
+    <path d="M485 206V232H75V86" stroke-dasharray="5 3"/>
+   </g>
+   <g fill="none" stroke-width="2" style="stroke:var(--acc)" marker-end="url(#gd)">
+    <path d="M130 62H208"/>
+    <path d="M320 62H418"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="inherit">
+    <text x="75" y="60" text-anchor="middle" font-weight="600">PENDING</text>
+    <text x="75" y="76" text-anchor="middle" font-size="11">agno_jobs row</text>
+    <text x="265" y="60" text-anchor="middle" font-weight="600">RUNNING</text>
+    <text x="265" y="76" text-anchor="middle" font-size="11">worker claimed</text>
+    <text x="485" y="60" text-anchor="middle" font-weight="600">COMPLETED</text>
+    <text x="485" y="76" text-anchor="middle" font-size="11">result in agno_runs</text>
+    <text x="265" y="180" text-anchor="middle" font-weight="600">PAUSED</text>
+    <text x="265" y="196" text-anchor="middle" font-size="11">requirement open</text>
+    <text x="485" y="133" text-anchor="middle" font-weight="600">CANCELLED</text>
+    <text x="485" y="191" text-anchor="middle" font-weight="600">ERROR</text>
+    <text x="169" y="54" text-anchor="middle" font-size="11" style="fill:var(--acc)">any replica</text>
+    <text x="369" y="54" text-anchor="middle" font-size="11" style="fill:var(--acc)">finishes</text>
+    <text x="244" y="124" text-anchor="end" font-size="11">tool needs a human</text>
+    <text x="288" y="124" font-size="11">continue_run</text>
+    <text x="380" y="98" font-size="11">cancel</text>
+    <text x="90" y="226" font-size="11">only if max_attempts &gt; 1: the whole run restarts from the top</text>
+   </g>
+  </svg>
+  <figcaption>The RunStatus enum has PENDING, RUNNING, PAUSED, COMPLETED, CANCELLED and ERROR. Retry re-executes the run, not the failed step.</figcaption>
+ </figure>
+ <p>End to end: a client <code>POST</code>s to <code>/agents/{id}/runs</code> with a <code>session_id</code> and <code>user_id</code>. The runtime checks the JWT and, with the durable queue on, commits a job row and returns a run id. A worker on any replica claims the job, loads session history from the database, and runs the agent loop of model call, tool calls and repeat. It writes events to the stream and checks for cancellation at checkpoints. If a tool is marked <code>requires_confirmation</code>, <code>requires_user_input</code>, <code>external_execution</code> or <code>@approval</code>, the run pauses with its requirements persisted. A reviewer resolves them through <code>/approvals/{id}/resolve</code> or the Control Plane, and the run continues. A client that disconnects can call <code>/runs/{run_id}/resume</code> with <code>last_event_index</code> on any replica to pick up the stream.</p>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Store</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Sessions and runs</td><td>Your SQL or document DB (<code>agno_runs</code>, one row per run since 3.0)</td><td>Before 3.0, runs were a JSON blob inside the sessions table; a migration moves them</td></tr>
+   <tr><td>Durable jobs</td><td><code>agno_jobs</code></td><td>Survives restarts; claimed by any replica</td></tr>
+   <tr><td>Live events and cancel flags</td><td>Redis (optional) or process memory</td><td>Not durable; replay from the DB where events are retained</td></tr>
+   <tr><td>Memory, learnings, knowledge</td><td>DB tables plus a vector DB (pgvector, Chroma and others)</td><td>Per-user isolation available</td></tr>
+   <tr><td>Large tool results and media</td><td><code>agno_tool_results</code> index plus local disk, S3 or GCS</td><td>The row keeps a reference instead of base64</td></tr>
+   <tr><td>Harness workspaces</td><td>Sandbox checkpoints, separate from the DB</td><td>"Database-backed conversation history does not restore arbitrary files"</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: own the runtime and the data plane, keep the agent loop simple, break APIs when needed</h2>
+ <div class="dec"><h3>Ship a runtime, not just a library</h3><p>AgentOS turns any registered agent, team or workflow into a REST, MCP and chat-interface service with sessions, auth and tracing.</p><p class="why">Users skip building the serving layer, and Agno controls the operational contract. The cost is a larger surface to learn and upgrade, and the framework's opinions about storage and API shape come with it.</p></div>
+ <div class="dec"><h3>Data stays in your cloud; the control plane is only a browser client</h3><p>The UI calls your runtime's API directly, and records live only in your databases.</p><p class="why">Privacy and compliance reviews are simpler, and no traces are sent to a vendor. The trade-off is that you operate Postgres, Redis and the runtime, and the control plane only works for runtimes your browser can reach.</p></div>
+ <div class="dec"><h3>Run as a database row, queue as a table (3.0)</h3><p>Accepted runs are committed to <code>agno_jobs</code> and results to <code>agno_runs</code>, with an idempotency key and backpressure.</p><p class="why">It gives at-least-once execution across crashes and deploys without adding Temporal or another workflow engine. The cost is that recovery means re-running the whole run. The docs advise keeping <code>max_attempts=1</code> "until side effects are safe to repeat" and warn that "a resumed session does not guarantee exactly-once effects".</p></div>
+ <div class="dec"><h3>Split durable storage from live coordination</h3><p>The DB is the system of record; Redis carries only the event stream and cancellation flags.</p><p class="why">Losing Redis costs live streaming, not data, and Redis stays optional for a single replica. It does add a second moving part with its own failure modes, and the tested setup excludes Redis Cluster.</p></div>
+ <div class="dec"><h3>Teams for model-driven delegation, Workflows for fixed control</h3><p>Two distinct multi-agent primitives instead of one general graph.</p><p class="why">Each is simple to reason about, and <code>TeamMode</code> names the delegation pattern explicitly. But arbitrary cyclic graphs with typed state are not the model. Loops and routers are containers, not edges, and every team member call adds latency and tokens.</p></div>
+ <div class="dec"><h3>Human-in-the-loop at the tool boundary</h3><p>Pauses are declared on tools (confirmation, user input, external execution, approval) and persisted as requirements.</p><p class="why">Approvals are auditable and resumable across processes if the same DB and session identity are used. Pausing in the middle of arbitrary reasoning, outside a tool call, is not the model.</p></div>
+ <div class="dec"><h3>Willingness to break</h3><p>Three major versions in 19 months: 1.0 (Jan 2025), 2.0 (Sep 2025), 3.0 (Aug 2026). 3.0 needed a DB migration and removed <code>reasoning=True</code>, culture, <code>MultiMCPTools</code> and <code>Knowledge.add_content</code>.</p><p class="why">The architecture can change fast, as with runs moving out of a JSON blob. Upgrades, though, mean schema migrations and renamed parameters, and schedule-name duplicates can abort a migration.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strongest on serving, HITL and multi-tenant operation; weakest on step-level recovery and non-LLM modelling</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The provider index lists 51 guides (Dec 2026): 16 native provider APIs, 5 local runtimes (Ollama, vLLM, llama.cpp, LM Studio, Llmman), 7 cloud platforms (Bedrock, Azure, Vertex, WatsonX) and 23 gateways and hosts, including LiteLLM and OpenRouter. <code>provider:model</code> strings, per-model retries with backoff, and fallback models. Capability differences are tracked on a compatibility page.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>A workflow function step can host a classifier, rules engine or policy, and <code>Condition</code>/<code>Router</code> can branch on its output. There is no typed model interface for them; the <code>Model</code> class is chat-shaped.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Durable job queue, persisted runs and sessions, resumable SSE streams across replicas, and cancellation. Retry re-executes the whole run. Workflow resume after a crash in the middle of a step is not documented.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Four pause types, blocking and audit approvals with persisted records, REST resolution, a Control Plane Approvals page, Team support that identifies the triggering member, and workflow <code>HumanReview</code>. Continuation needs the same DB and session identity.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Teams with four named modes and nesting, workflows mixing agents, teams and functions, and hosting of Claude and Codex harnesses behind one API.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Large toolkit library, MCP client, AgentOS as an MCP server (<code>mcp_server=</code>), CodeMode, and offloading of large results and media out of the transcript.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>DB-backed sessions and history, user memories and learnings, knowledge bases with hybrid search across many vector DBs, and per-user isolation.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>AgentOS(tracing=True)</code> stores traces in your DB; the Control Plane shows sessions, traces of model and tool calls, and metrics. Telemetry sends one event per agent (no prompts or outputs); disable it with <code>AGNO_TELEMETRY=false</code>.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>AccuracyEval</code> and other eval classes run in code or CI with an LLM judge; results appear in the Control Plane. Since 3.0, evals are keyed per run (<code>run_id</code>).</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>SSE from the API; typed workflow events (<code>step_started</code>, <code>condition_execution_completed</code> and others) and forwarded agent events; resumable by event index across replicas with Redis.</p></div>
+ <div class="cap"><b>Scaling &amp; multi-tenancy</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Stateless replicas over shared Postgres and Redis, JWT, roles, service accounts and <code>user_isolation</code>. The docs ask you to serialize turns within a session yourself.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: plain Python constructors, with the database passed in and the runtime wrapped around them</h2>
+ <p>Core types: <code>Agent</code>, <code>Team</code>/<code>TeamMode</code>, <code>Workflow</code>, <code>Step</code>, <code>StepInput</code>/<code>StepOutput</code>, <code>Knowledge</code>, <code>PostgresDb</code>/<code>SqliteDb</code>, <code>@tool</code>, <code>@approval</code>, <code>AgentOS</code>, <code>QueueConfig</code>, and <code>RunStatus</code>. There are no decorators for control flow; composition is by constructor lists.</p>
+<pre><code>import os
+from agno.agent import Agent
+from agno.approval import approval
+from agno.db.postgres import PostgresDb
+from agno.os import AgentOS, QueueConfig
+from agno.tools import tool
+from agno.workflow import StepInput, StepOutput, Workflow
+
+db = PostgresDb(db_url=os.environ["DATABASE_URL"])
+
+@approval
+@tool(requires_confirmation=True)
+def issue_refund(order_id: str, amount: float) -&gt; str:
+    """Refund an order."""
+    return f"Refunded {amount} on {order_id}"
+
+support = Agent(id="support", model="openai:gpt-5.4",
+                tools=[issue_refund], db=db, add_history_to_context=True)
+
+def risk_check(step_input: StepInput) -&gt; StepOutput:
+    # a non-LLM scorer or rules engine can live in a function step
+    draft = step_input.previous_step_content or ""
+    return StepOutput(content=f"risk=low\n{draft}")
+
+triage = Workflow(name="Triage", steps=[support, risk_check])
+
+agent_os = AgentOS(
+    agents=[support], workflows=[triage], db=db,
+    queue=QueueConfig(durable=True, redis=os.environ["REDIS_URL"],
+                      max_attempts=1),   # raise only if side effects are idempotent
+)
+app = agent_os.get_app()   # uvicorn app:app
+
+# In-process HITL, without the server:
+run = support.run("Refund order 42 for 30 USD")
+for req in run.active_requirements:
+    if req.needs_confirmation:
+        req.confirm()
+run = support.continue_run(run_response=run)</code></pre>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The most complete open-source serving story among Python agent SDKs: REST, MCP server, chat interfaces, scheduler, auth and tracing in one app.</li>
+  <li>A durable queue with idempotency keys, backpressure and multi-replica claim, without an external workflow engine.</li>
+  <li>Clear separation of durable state (DB) from live coordination (Redis), with documented failure modes.</li>
+  <li>Strong, auditable HITL at the tool boundary, resolvable over REST.</li>
+  <li>All data in your own database; the control plane holds none of it.</li>
+  <li>Unusually candid operations docs: retry multiplication, exactly-once caveats, and an explicit two-replica test plan.</li>
+  <li>Downloads (2.91M per month) are in line with stars, unlike several peers.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Recovery is whole-run. There are no step-level checkpoints or replay, so a crash after a side effect forces a choice between no retry and a repeated effect.</li>
+  <li>Frequent breaking majors with required DB migrations and renamed parameters.</li>
+  <li>Scope keeps widening (CompanyOS, Super Agent, Studio, coding-agent hosting), which dilutes the core and raises upgrade risk.</li>
+  <li>No general graph model: loops and routers are containers, and there are no typed state channels or time travel.</li>
+  <li>The model abstraction is chat-only; non-LLM models are just functions.</li>
+  <li>Queue durability depends on the request path; the docs warn not to assume it for factory-backed, remote, version-pinned or media requests.</li>
+  <li>Vendor marketing claims such as "thousands of companies" name no users.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Agents as a product backend</h3><p>One API serves web, mobile and Slack clients, with sessions, history and streaming built in.</p></div>
+  <div><h3>Approval-gated operations agents</h3><p>Refunds, account changes or deploys pause for a reviewer in the Approvals view, with an audit record.</p></div>
+  <div><h3>Multi-tenant internal assistants</h3><p>JWT and user isolation keep each user's memory, knowledge and sessions apart in a shared deployment.</p></div>
+  <div><h3>Hosting Claude or Codex behind your API</h3><p>Reuse AgentOS auth, background runs and session storage for an external coding harness.</p></div>
+  <div><h3>Scheduled agent jobs</h3><p>Scheduler plus durable queue for recurring reports or triage that must survive deploys.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams that want to serve LLM agents as a multi-user service on their own infrastructure, with approvals and tracing. &nbsp; <span class="nofit">Poor fit:</span> workloads that need step-level replay and exactly-once effects, complex cyclic graphs, or a model interface beyond chat.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Run-as-row plus a job table: commit the run before acknowledging, dedupe with an idempotency key, return 429 when full, and let any replica claim. This directly fixes mononest's in-memory state.</li>
+  <li><span class="tag">Adopt</span> Separate the durable store from live coordination (event stream, cancellation). Make the stream resumable by event index so clients can reconnect to any replica.</li>
+  <li><span class="tag">Adopt</span> A typed pause taxonomy (confirmation, user input, external execution, blocking and audit approval) stored as requirements on the run and resolved over an API. This is mononest's missing restart-safe approvals.</li>
+  <li><span class="tag">Avoid</span> Whole-run retry as the recovery unit. vian should journal each step's result, especially tool and model effects, so a retry resumes after the last committed step. Agno's own docs show the gap: keep <code>max_attempts=1</code> unless effects are idempotent.</li>
+  <li><span class="tag">Avoid</span> Storage schemas that need breaking migrations at each major. Version vian's run and event schema from day one and support forward migration plus read-compat.</li>
+  <li><span class="tag">Consider</span> Workflow steps whose executor can be an agent, a team, a function or a sub-workflow. Generalize "function" into a typed model node so classifiers and decision models are first-class, not hidden in functions.</li>
+  <li><span class="tag">Consider</span> Hosting other harnesses (Claude Agent SDK, Codex) behind vian's run API as just another executor type. That extends vendor neutrality from models to whole agent loops.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/agno-agi/agno">agno-agi/agno repository and README</a> (accessed 21 Dec 2026; stars and releases via GitHub API)</li>
+  <li><a href="https://github.com/agno-agi/agno/releases/tag/v3.0.0">Agno v3.0.0 release notes</a> (24 Aug 2026)</li>
+  <li><a href="https://www.agno.com/articles/agno-3-0">Agno 3.0 announcement</a> (27 Aug 2026, updated 19 Oct 2026)</li>
+  <li><a href="https://pypistats.org/packages/agno">pypistats: agno</a> (Dec 2026, via research notes)</li>
+  <li><a href="https://docs.agno.com/guide/runtime">Agno docs: Run an agent as a service</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/tutorials/agents-as-api">Agno docs: Agents as API</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/agent-os/background-execution/multi-replica">Agno docs: Multi-replica deployments</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/agent-os/multi-framework/deployment">Agno docs: Deploy and operate harness services</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/agent-os/multi-framework/overview">Agno docs: Agent harnesses</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/features/storage">Agno docs: Agent storage</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/features/control-plane">Agno docs: Control Plane</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/features/human-in-the-loop">Agno docs: Human in the loop (AgentOS)</a> and <a href="https://docs.agno.com/hitl/overview">HITL in the SDK</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/workflows/building-workflows">Agno docs: Building workflows</a> and <a href="https://docs.agno.com/workflows/running-workflows">Running workflows</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/teams/overview">Agno docs: Teams</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/models/overview">Agno docs: Models</a> and <a href="https://docs.agno.com/models/providers/model-index">Model providers</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.agno.com/evals/overview">Agno docs: Evals</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/agno-agi/agno/blob/main/libs/agno/agno/run/base.py">Agno source: run/base.py (RunStatus)</a> (read 21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Agent SDK dissected</title>
+<meta name="claude:search" content="An architecture teardown of Anthropic's Claude Agent SDK: one Claude Code subprocess per session, its control protocol, permission modes, hooks, subagents, context compaction and MCP tools. Covers pros, cons, use cases and lessons for a model-agnostic AI harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Claude Agent SDK</h1>
+   <p class="lede">Anthropic's Python and TypeScript SDK for embedding the Claude Code agent loop in your own application. Each session spawns a bundled <code>claude</code> binary as a subprocess. Your code drives it over stdio and gets back built-in tools, permissions, hooks, subagents, compaction and MCP.</p>
+   <p class="verdict">You are not adopting a library, you are hosting an agent runtime. You get the most complete coding-agent loop on the market, but only for Claude: Anthropic's policy rules out non-Claude models. State sits on the local disk of a subprocess that needs about 1 GiB of RAM per session.</p>
+   <div class="facts">
+    <div><b>42.1M + 90.5M</b><span>PyPI + npm downloads / month (to 19 Dec 2026)</span></div>
+    <div><b>8.8k</b><span>GitHub stars, Python repo (21 Dec 2026)</span></div>
+    <div><b>MIT + proprietary</b><span>Python wrapper MIT; TS package and bundled binary under Anthropic Commercial Terms</span></div>
+    <div><b>Python · TypeScript</b><span>Runtime: native Claude Code binary</span></div>
+    <div><b>Anthropic</b><span>Maker; Python repo created Jun 2025</span></div>
+    <div><b>0.x</b><span>Py v0.2.200, TS v0.3.353 (18 Dec 2026); patches may break</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 450" role="img" aria-label="Your process talks to one claude CLI subprocess per session over stdio; the subprocess owns the agent loop, permissions, tools and local disk state, calls the Claude Messages API, and calls back into your process for hooks, approvals and in-process tools.">
+    <defs>
+     <marker id="ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="cb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.4">
+     <rect x="10" y="10" width="200" height="400" rx="10" stroke-dasharray="6 5"/>
+     <rect x="240" y="10" width="220" height="330" rx="10" stroke-dasharray="6 5"/>
+     <rect x="25" y="30" width="170" height="56" rx="6"/>
+     <rect x="25" y="116" width="170" height="40" rx="6"/>
+     <rect x="25" y="170" width="170" height="40" rx="6"/>
+     <rect x="25" y="236" width="170" height="44" rx="6"/>
+     <rect x="25" y="330" width="170" height="50" rx="6"/>
+     <rect x="255" y="30" width="190" height="62" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="255" y="112" width="190" height="50" rx="6"/>
+     <rect x="255" y="180" width="190" height="50" rx="6"/>
+     <rect x="255" y="250" width="190" height="50" rx="6"/>
+     <rect x="255" y="370" width="190" height="62" rx="6"/>
+     <rect x="495" y="30" width="135" height="62" rx="6" style="stroke:var(--acc)" stroke-width="2"/>
+     <rect x="495" y="250" width="135" height="50" rx="6"/>
+     <line x1="255" y1="74" x2="197" y2="74" marker-end="url(#ca)"/>
+     <line x1="255" y1="130" x2="197" y2="136" marker-end="url(#ca)"/>
+     <line x1="255" y1="150" x2="197" y2="188" marker-end="url(#ca)"/>
+     <line x1="255" y1="275" x2="197" y2="260" marker-end="url(#ca)"/>
+     <line x1="445" y1="275" x2="493" y2="275" marker-end="url(#ca)"/>
+     <line x1="350" y1="300" x2="350" y2="368" marker-end="url(#ca)"/>
+     <line x1="255" y1="395" x2="197" y2="360" marker-end="url(#ca)" stroke-dasharray="5 4"/>
+     <line x1="350" y1="92" x2="350" y2="110" marker-end="url(#ca)"/>
+     <line x1="350" y1="162" x2="350" y2="178" marker-end="url(#ca)"/>
+    </g>
+    <g fill="none" style="stroke:var(--acc)" stroke-width="2">
+     <line x1="195" y1="48" x2="253" y2="48" marker-end="url(#cb)"/>
+     <line x1="445" y1="61" x2="493" y2="61" marker-end="url(#cb)"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+     <text x="110" y="52" font-weight="600">Your app</text>
+     <text x="110" y="70" font-size="11">query() · ClaudeSDKClient</text>
+     <text x="110" y="141" font-weight="600">Hook callbacks</text>
+     <text x="110" y="195" font-weight="600">canUseTool</text>
+     <text x="110" y="255" font-weight="600">SDK MCP tools</text>
+     <text x="110" y="271" font-size="11">in-process @tool</text>
+     <text x="110" y="351" font-weight="600">SessionStore</text>
+     <text x="110" y="368" font-size="11">your DB / object store</text>
+     <text x="350" y="52" font-weight="600">Agent loop</text>
+     <text x="350" y="69" font-size="11">turns · compaction · budget</text>
+     <text x="350" y="85" font-size="11">subagents (Agent tool)</text>
+     <text x="350" y="133" font-weight="600">Permission engine</text>
+     <text x="350" y="150" font-size="11">rules · modes · classifier</text>
+     <text x="350" y="201" font-weight="600">Built-in tools</text>
+     <text x="350" y="218" font-size="11">Read Edit Bash Grep WebFetch</text>
+     <text x="350" y="271" font-weight="600">MCP client</text>
+     <text x="350" y="288" font-size="11">stdio · HTTP · SDK servers</text>
+     <text x="350" y="391" font-weight="600">Local disk</text>
+     <text x="350" y="408" font-size="11">~/.claude/projects/*.jsonl</text>
+     <text x="350" y="424" font-size="11">CLAUDE.md · memory · cwd files</text>
+     <text x="562" y="52" font-weight="600">Claude API</text>
+     <text x="562" y="69" font-size="11">Anthropic · Bedrock</text>
+     <text x="562" y="85" font-size="11">Vertex · Foundry</text>
+     <text x="562" y="271" font-weight="600">MCP servers</text>
+     <text x="562" y="288" font-size="11">external</text>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+     <text x="225" y="42" text-anchor="middle" style="fill:var(--acc)">stdin</text>
+     <text x="225" y="88" text-anchor="middle">stdout</text>
+     <text x="478" y="55" text-anchor="middle" style="fill:var(--acc)">HTTPS</text>
+     <text x="226" y="124" text-anchor="middle">hooks</text>
+     <text x="226" y="248" text-anchor="middle">tool call</text>
+     <text x="222" y="198" text-anchor="middle">approve?</text>
+     <text x="356" y="358" text-anchor="start">appends</text>
+     <text x="212" y="402" text-anchor="middle">mirror</text>
+     <text x="110" y="402" text-anchor="middle">your process</text>
+     <text x="350" y="24" text-anchor="middle">claude subprocess (one per session)</text>
+    </g>
+   </svg>
+   <figcaption>One subprocess per session owns the loop, tools and disk state. Your process gets control requests back over the same stdio pipe.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a thin SDK wrapped around a supervised Claude Code subprocess</h2>
+ <p>The SDK packages are thin clients. In the Python source, <code>_internal/transport/subprocess_cli.py</code> launches the bundled binary and <code>_internal/query.py</code> speaks a JSON control protocol over stdin and stdout. The TypeScript GitHub repo holds no source, only a changelog, examples and a proprietary license; the code ships through npm. The binary is pinned to the SDK version, so upgrading the SDK is how you upgrade the agent. Anthropic's hosting guide says: "One agent session maps to one subprocess."</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Lives in</th><th>Role</th></tr></thead>
+  <tbody>
+   <tr><td><code>query()</code> / <code>ClaudeSDKClient</code></td><td>Your process</td><td>One-shot or multi-turn session handle. Yields typed messages.</td></tr>
+   <tr><td><code>ClaudeAgentOptions</code> / <code>Options</code></td><td>Your process</td><td>Tools, permissions, hooks, agents, MCP servers, <code>cwd</code>, <code>setting_sources</code>, limits, <code>session_store</code>.</td></tr>
+   <tr><td>Control protocol</td><td>stdio pipe</td><td>An <code>initialize</code> handshake sends hooks, agents and the skill allowlist. The CLI then sends requests to your process (<code>can_use_tool</code>, <code>hook_callback</code>, <code>mcp_message</code>), and your process sends requests to the CLI (<code>interrupt</code>, <code>set_permission_mode</code>, <code>set_model</code>, <code>rewind_files</code>, <code>stop_task</code>, <code>get_context_usage</code>).</td></tr>
+   <tr><td>Agent loop</td><td>Subprocess</td><td>Model calls, tool dispatch, automatic compaction, turn and budget caps, subagents, workflows.</td></tr>
+   <tr><td>Built-in tools</td><td>Subprocess</td><td>Read, Edit, Write, Glob, Grep, Bash, WebSearch, WebFetch, ToolSearch, Agent, Skill, AskUserQuestion, TaskCreate, TaskUpdate. Read-only tools run in parallel; mutating tools run in sequence.</td></tr>
+   <tr><td>Permission engine</td><td>Subprocess, plus your callbacks</td><td>Hooks, then deny rules, ask rules, mode, allow rules, and finally <code>canUseTool</code>.</td></tr>
+   <tr><td>MCP</td><td>Subprocess, plus in-process servers</td><td>External stdio and HTTP servers, and SDK servers whose handlers run in your process. Tool schemas are deferred through tool search by default.</td></tr>
+   <tr><td>Filesystem config</td><td>Disk</td><td><code>.claude/</code> settings, CLAUDE.md, skills, agents, plugins and auto memory, loaded according to <code>setting_sources</code>.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>One session, end to end</h3>
+ <p>Your code calls <code>query(prompt, options)</code>. The SDK spawns <code>claude</code>, performs the <code>initialize</code> handshake (registering hook callback IDs, agent definitions and SDK MCP servers), and streams the prompt in. The CLI emits a <code>SystemMessage</code> with subtype <code>init</code>, then loops. It calls Claude, emits one <code>AssistantMessage</code> per content block, and runs each requested tool through the permission engine. That engine may call back into your process for <code>PreToolUse</code> hooks or <code>canUseTool</code>. It then emits tool results as <code>UserMessage</code>s and repeats until a response has no tool calls. Near the auto-compact window it summarizes older history and emits <code>compact_boundary</code>. The run ends with a <code>ResultMessage</code> that carries a subtype (<code>success</code>, <code>error_max_turns</code>, <code>error_max_budget_usd</code>, <code>error_during_execution</code>, <code>error_max_structured_output_retries</code>), along with <code>total_cost_usd</code>, usage, <code>num_turns</code> and <code>session_id</code>. All along, the transcript is appended to a JSONL file on local disk and, if configured, mirrored to your <code>SessionStore</code>.</p>
+
+ <figure>
+  <svg viewBox="0 0 760 250" role="img" aria-label="Permission evaluation order: PreToolUse hooks, deny rules, ask rules, permission mode, allow rules, then the canUseTool callback; hooks can also defer the call so the turn ends and resumes later.">
+   <defs>
+    <marker id="cc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="cd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.4">
+    <rect x="10" y="70" width="105" height="50" rx="6"/>
+    <rect x="136" y="70" width="105" height="50" rx="6"/>
+    <rect x="262" y="70" width="105" height="50" rx="6"/>
+    <rect x="388" y="70" width="105" height="50" rx="6"/>
+    <rect x="514" y="70" width="105" height="50" rx="6"/>
+    <rect x="640" y="70" width="110" height="50" rx="6"/>
+    <rect x="10" y="180" width="230" height="50" rx="6" stroke-dasharray="5 4"/>
+    <rect x="262" y="180" width="231" height="50" rx="6"/>
+    <line x1="115" y1="95" x2="134" y2="95" marker-end="url(#cc)"/>
+    <line x1="241" y1="95" x2="260" y2="95" marker-end="url(#cc)"/>
+    <line x1="367" y1="95" x2="386" y2="95" marker-end="url(#cc)"/>
+    <line x1="493" y1="95" x2="512" y2="95" marker-end="url(#cc)"/>
+    <line x1="619" y1="95" x2="638" y2="95" marker-end="url(#cc)"/>
+    <line x1="62" y1="120" x2="62" y2="178" marker-end="url(#cc)"/>
+    <line x1="188" y1="120" x2="300" y2="178" marker-end="url(#cc)"/>
+    <path d="M314 70 V40 H695 V68" marker-end="url(#cc)"/>
+    <line x1="680" y1="120" x2="480" y2="178" marker-end="url(#cc)"/>
+   </g>
+   <rect x="514" y="180" width="236" height="50" rx="6" fill="none" style="stroke:var(--acc)" stroke-width="2"/>
+   <g fill="none" style="stroke:var(--acc)" stroke-width="2">
+    <line x1="440" y1="120" x2="560" y2="178" marker-end="url(#cd)"/>
+    <line x1="566" y1="120" x2="610" y2="178" marker-end="url(#cd)"/>
+    <line x1="710" y1="120" x2="710" y2="178" marker-end="url(#cd)"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+    <text x="62" y="92" font-weight="600">PreToolUse</text>
+    <text x="62" y="108" font-size="11">hooks</text>
+    <text x="188" y="92" font-weight="600">deny rules</text>
+    <text x="188" y="108" font-size="11">hold in bypass</text>
+    <text x="314" y="92" font-weight="600">ask rules</text>
+    <text x="314" y="108" font-size="11">force a prompt</text>
+    <text x="440" y="92" font-weight="600">mode</text>
+    <text x="440" y="108" font-size="11">6 modes</text>
+    <text x="566" y="92" font-weight="600">allow rules</text>
+    <text x="566" y="108" font-size="11">allowedTools</text>
+    <text x="695" y="92" font-weight="600">canUseTool</text>
+    <text x="695" y="108" font-size="11">your callback</text>
+    <text x="125" y="200" font-weight="600">defer</text>
+    <text x="125" y="217" font-size="11">ends turn; resume later</text>
+    <text x="377" y="200" font-weight="600">deny</text>
+    <text x="377" y="217" font-size="11">rejection returned to Claude</text>
+    <text x="632" y="200" font-weight="600">run tool</text>
+    <text x="632" y="217" font-size="11">result fed back to the loop</text>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+    <text x="10" y="20">tool_use requested by Claude</text>
+    <text x="505" y="34" text-anchor="middle">ask: go straight to canUseTool</text>
+    <text x="70" y="150">defer</text>
+    <text x="196" y="150">match</text>
+    <text x="494" y="152" text-anchor="end">auto-approved</text>
+    <text x="596" y="150">allowed</text>
+    <text x="700" y="150" text-anchor="end">decides</text>
+   </g>
+  </svg>
+  <figcaption>Every tool call passes this fixed order. Calls auto-approved by a mode or allow rule never reach <code>canUseTool</code>, so checks that must always run belong in <code>PreToolUse</code> hooks.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>State</th><th>Default location</th><th>Survives restart?</th></tr></thead>
+  <tbody>
+   <tr><td>Transcript</td><td><code>~/.claude/projects/&lt;encoded-cwd&gt;/&lt;session-id&gt;.jsonl</code></td><td>Only if the disk survives, or a <code>SessionStore</code> mirrors it (best-effort; failures emit <code>mirror_error</code>)</td></tr>
+   <tr><td>Subagent transcripts</td><td>Separate files beside the session</td><td>Same as the transcript; a cleanup sweep deletes them after 30 days by default</td></tr>
+   <tr><td>CLAUDE.md and auto memory</td><td>User config directory and the working directory</td><td>Not covered by <code>SessionStore</code>; needs a volume or sync</td></tr>
+   <tr><td>Files the agent edited</td><td>The session's <code>cwd</code></td><td>Real side effects. Forking a session does not fork the filesystem; file checkpointing is separate.</td></tr>
+   <tr><td>Deferred tool call</td><td>Pending in the transcript</td><td>Yes, until resumed or swept; there is no timeout</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: ship the product's engine, push policy out through callbacks</h2>
+ <div class="dec"><h3>Run the Claude Code binary instead of a library loop</h3><p><code>query()</code> spawns the same native binary that powers Claude Code.</p><p class="why">Why: SDK users get the exact loop, tools, compaction and safety work Anthropic ships in its own product, the day it ships. Cost: a long-lived process per session (Anthropic suggests 1 GiB RAM, 5 GiB disk and 1 CPU as a starting floor), memory that grows over long sessions, internals you cannot read, and "patch releases can include breaking changes".</p></div>
+ <div class="dec"><h3>A bidirectional stdio control protocol</h3><p>The subprocess calls back into your process for hooks, permission decisions and in-process MCP tools.</p><p class="why">Why: policy and business logic stay in your language and your process, while the loop stays in the binary. Cost: every callback is an IPC round trip. Feature parity drifts between languages: many hook events, such as <code>SessionStart</code>, <code>PostCompact</code> and <code>PermissionDenied</code>, are TypeScript-only.</p></div>
+ <div class="dec"><h3>Custom tools are in-process MCP servers</h3><p>The <code>@tool</code> / <code>tool()</code> helpers wrapped by <code>create_sdk_mcp_server</code> become tools named <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>.</p><p class="why">Why: one tool model for your functions and external servers, with MCP annotations such as <code>readOnlyHint</code> controlling parallelism. Cost: Python's decorator forwards only <code>content</code> and <code>is_error</code> (no <code>structuredContent</code>), and per-tool <code>permission_policy</code> is TypeScript-only.</p></div>
+ <div class="dec"><h3>A layered permission system with a model classifier</h3><p>Six modes (<code>default</code>, <code>acceptEdits</code>, <code>plan</code>, <code>dontAsk</code>, <code>auto</code>, <code>bypassPermissions</code>), scoped rules such as <code>Bash(npm test)</code>, hooks, and <code>canUseTool</code>.</p><p class="why">Why: it covers everything from interactive approval to unattended containers. Cost: it is complex, and calls that are auto-approved silently skip <code>canUseTool</code>. <code>auto</code> mode is model-gated and drops to <code>default</code> on unsupported models.</p></div>
+ <div class="dec"><h3>Context management inside the runtime</h3><p>Automatic compaction, deferred MCP schemas through tool search, and subagents that return only their final report.</p><p class="why">Why: long sessions work without application code. Cost: compaction is lossy and can drop early instructions. Anthropic's answer is to put durable rules in CLAUDE.md, which ties context policy to files.</p></div>
+ <div class="dec"><h3>The filesystem as configuration and memory</h3><p>Settings, CLAUDE.md, skills, agents and auto memory load from <code>~/.claude</code> and the project directory.</p><p class="why">Why: the same project conventions work in the terminal and in the SDK. Cost: in multi-tenant hosts one tenant's context can leak into another's session. You must set <code>setting_sources=[]</code>, <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>, a per-tenant <code>CLAUDE_CONFIG_DIR</code> and a per-tenant <code>cwd</code>.</p></div>
+ <div class="dec"><h3>Transcripts, not a durable engine</h3><p>Persistence means JSONL transcripts plus continue, resume and fork, a <code>SessionStore</code> mirror, and <code>defer</code> for pausing at a tool call.</p><p class="why">Why: it is simple and matches how Claude Code already works. Cost: there is no step-level journaling or exactly-once guarantee. The mirror is best-effort, there is no session timeout, and a crash mid-turn loses that turn.</p></div>
+ <div class="dec"><h3>Claude-only by policy</h3><p>Supported backends are the Anthropic API, Amazon Bedrock, Google Cloud's Agent Platform (Vertex) and Microsoft Foundry.</p><p class="why">Why: the loop, prompts and features such as auto mode are tuned for Claude. Cost: Anthropic "doesn't support routing Claude Code to non-Claude models through any gateway". Community shims through OpenRouter, LiteLLM or Ollama remain unsupported, and features drop.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: best-in-class tools, permissions and context; worst-in-class portability</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Claude only: Anthropic, Bedrock, Vertex or Foundry. Pointing <code>ANTHROPIC_BASE_URL</code> at a gateway works only for Anthropic-format endpoints and is unsupported for non-Claude models. Subagents can mix Claude tiers (<code>sonnet</code>, <code>opus</code>, <code>haiku</code>).</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Deterministic code enters through hooks and <code>canUseTool</code>, and any model can be called from a custom tool. The <code>auto</code> classifier is Anthropic's own and cannot be replaced. There is no slot for a classifier or decision model in the loop.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Resume by session ID, fork, <code>SessionStore</code> for cross-host resume, and <code>defer</code> to park a tool call with no timeout. There is no integration with a durable engine, the mirror is best-effort, and memory and working-directory files are not covered.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Six permission modes, <code>canUseTool</code>, ask rules, <code>AskUserQuestion</code>, <code>plan</code> mode, and the <code>defer</code> → <code>deferred_tool_use</code> → resume round trip. The pending state lives in the transcript, so durability depends on the disk or the store.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Subagents through <code>AgentDefinition</code> or <code>.claude/agents/</code>: background by default, forks, resumable, nested to depth 3, with concurrency (at least 20 at once) and spend caps. The TypeScript SDK adds a <code>Workflow</code> tool for scripted fan-out. Delegation is chosen by the model; there are no graphs.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>A full coding toolset, MCP over stdio and HTTP plus in-process servers, tool search, parallel read-only calls, image and resource results, and scoped rules per tool.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Automatic compaction with a <code>PreCompact</code> hook, CLAUDE.md re-injected on every request, auto memory, per-subagent <code>memory</code>, and prompt caching of the stable prefix. It is file-based, not a semantic store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>OTLP metrics and logs through <code>CLAUDE_CODE_ENABLE_TELEMETRY=1</code>; traces need a beta flag. Prompts and tool inputs are excluded by default. Cost and <code>modelUsage</code> come on every result. There is no trace UI.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>There is no evaluation framework in the SDK.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A typed message stream by default, raw <code>StreamEvent</code> deltas with <code>include_partial_messages</code>, and streaming input for adding turns to a live session.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>The agent runs a real shell in its <code>cwd</code>. Isolation is your job: Anthropic's guides point to containers (Docker, gVisor, Firecracker) and an egress proxy. Managed Agents is the hosted alternative.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Concurrency is bounded by RAM: agents per host = (RAM − overhead) / peak RSS per session. Long-lived sessions need consistent-hash pinning by <code>sessionId</code>.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: one options object, a message stream, and callbacks for policy</h2>
+ <p>Everything is configured through one options object. The output is an async stream of typed messages (<code>SystemMessage</code>, <code>AssistantMessage</code>, <code>UserMessage</code>, <code>StreamEvent</code>, <code>ResultMessage</code>). Behavior is shaped by four extension points: hooks (<code>HookMatcher</code> plus async callbacks), <code>can_use_tool</code>, in-process MCP tools, and <code>AgentDefinition</code> subagents. Python uses <code>ClaudeSDKClient</code> for multi-turn sessions; TypeScript uses streaming input or <code>continue: true</code>.</p>
+<pre><code>from claude_agent_sdk import (query, tool, create_sdk_mcp_server, ClaudeAgentOptions,
+                              AgentDefinition, HookMatcher, ResultMessage)
+
+@tool("lookup_order", "Fetch an order by id", {"order_id": str})
+async def lookup_order(args):
+    return {"content": [{"type": "text", "text": f"order {args['order_id']}: shipped"}]}
+
+async def block_rm(input_data, tool_use_id, context):
+    if "rm -rf" in input_data["tool_input"].get("command", ""):
+        return {"hookSpecificOutput": {
+            "hookEventName": input_data["hook_event_name"],
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "destructive command"}}
+    return {}
+
+options = ClaudeAgentOptions(
+    cwd="/work/tenant-42",
+    setting_sources=[],                       # no filesystem settings or CLAUDE.md
+    mcp_servers={"shop": create_sdk_mcp_server(name="shop", version="1.0.0",
+                                               tools=[lookup_order])},
+    allowed_tools=["Read", "Grep", "Bash", "mcp__shop__lookup_order"],
+    permission_mode="dontAsk",                # headless: deny anything not allowed
+    hooks={"PreToolUse": [HookMatcher(matcher="Bash", hooks=[block_rm])]},
+    agents={"reviewer": AgentDefinition(description="Reviews diffs for risk.",
+                                        prompt="You review code changes.",
+                                        tools=["Read", "Grep"], model="sonnet")},
+    max_turns=30, max_budget_usd=2.0,
+)
+
+async for msg in query(prompt="Check order 881 and review the last diff", options=options):
+    if isinstance(msg, ResultMessage):
+        print(msg.subtype, msg.total_cost_usd, msg.session_id)  # resume=msg.session_id later</code></pre>
+ <p class="meta">Built from the Agent SDK docs for the agent loop, custom tools, hooks, subagents and hosting (December 2026). A single-shot <code>query()</code> raises after yielding an error result, so production code wraps the loop in <code>try</code>.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The strongest built-in agent loop available: file, shell and web tools, compaction, tool search and subagents work with no extra code.</li>
+  <li>The richest permission model of any vendor SDK. Deny rules hold even in bypass mode, and hooks always run.</li>
+  <li>Policy stays in your process: hooks and <code>canUseTool</code> are plain async functions called over the control protocol.</li>
+  <li>Subagents come with real guardrails: depth, concurrency and spend caps, background runs, forks and resume.</li>
+  <li><code>defer</code> parks a tool call indefinitely and resumes it with no new prompt, a clean primitive for asynchronous approval.</li>
+  <li>Accounting is built in: <code>total_cost_usd</code>, <code>modelUsage</code> and <code>max_budget_usd</code>, with subagent spend included.</li>
+  <li>Thorough hosting guidance, including a <code>SessionStore</code> conformance suite and multi-tenant isolation settings.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Claude-only by policy. There is no supported way to run another vendor's model, let alone a non-LLM model, as the agent.</li>
+  <li>Heavy: one subprocess per session, about 1 GiB as a floor, memory growth over long sessions, and no session timeout.</li>
+  <li>State defaults to local disk. The store mirror is best-effort, covers transcripts only, and there is no durable-engine integration.</li>
+  <li>0.x releases nearly every day, and Anthropic warns that patches can break things. The runtime is a closed binary.</li>
+  <li>Python lags TypeScript on hooks, tool policy and subagent fields.</li>
+  <li>Filesystem-driven configuration and memory create a risk of leaks between tenants unless you explicitly turn them off.</li>
+  <li>Commercial Terms apply. Third parties may not offer claude.ai login or rate limits without approval.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Coding and repo automation</h3><p>Bug fixing, refactors and CI agents that need a shell, file editing and tests. This is the job the engine was built for.</p></div>
+  <div><h3>Ephemeral task containers</h3><p>One container per task (extraction, translation, investigation) with <code>max_turns</code>, a budget and <code>bypassPermissions</code> inside a sandbox.</p></div>
+  <div><h3>Research and analysis agents</h3><p>WebSearch and WebFetch, plus parallel read-only subagents that return summaries to keep the parent context small.</p></div>
+  <div><h3>Internal ops copilots with approvals</h3><p><code>canUseTool</code> or <code>defer</code> route risky actions to a human UI, with deny rules as a hard floor.</p></div>
+  <div><h3>A pluggable runtime inside another harness</h3><p>Treated as one coarse-grained "run this task" step behind a vendor-neutral interface.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Claude-committed teams that want a complete autonomous agent with strong permission controls, hosted in containers. &nbsp; <span class="nofit">Poor fit:</span> the core of a model-agnostic harness, fine-grained durable execution, or dense multi-tenant serving where 1 GiB per session matters.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Avoid</span> Making it vian's runtime. Swapping OpenAI for Claude here repeats mononest's second flaw (a single-vendor runtime) in a stricter form: OpenAI's SDK at least allows adapters, while this one is Claude-only by policy.</li>
+  <li><span class="tag">Consider</span> Wrapping it as one optional "agent runtime" adapter behind vian's interface, as the Vercel AI SDK's HarnessAgent does. Treat a whole <code>query()</code> as one durable activity, checkpoint the <code>session_id</code> together with a <code>SessionStore</code> you control, and require <code>setting_sources=[]</code> plus a per-run <code>cwd</code> and config directory.</li>
+  <li><span class="tag">Adopt</span> The fixed permission pipeline (hooks → deny → ask → mode → allow → callback), with deny rules that no mode can override. Also adopt its lesson that auto-approved calls skip callbacks, so mandatory checks belong in a pre-tool hook. vian can plug a decision model in where Anthropic uses its <code>auto</code> classifier.</li>
+  <li><span class="tag">Adopt</span> The <code>defer</code> semantics for approvals: end the turn with a typed "deferred tool use" record, persist it, and resume with no new prompt. Re-evaluate the same call on resume. Put the record in vian's durable store rather than in a transcript file, which fixes mononest's third flaw.</li>
+  <li><span class="tag">Adopt</span> Budget and turn caps that cover the whole subagent tree, and result subtypes that separate "success", "hit a limit" and "crashed". Carry cost on every result, including errors.</li>
+  <li><span class="tag">Adopt</span> MCP as the single tool contract, with <code>readOnlyHint</code> controlling parallel execution. It is a vendor-neutral way to describe tools for LLMs and non-LLM steps alike.</li>
+  <li><span class="tag">Avoid</span> Configuration and memory loaded implicitly from the filesystem. vian should inject context explicitly per run, so tenant isolation is the default rather than four settings you have to remember.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK overview, license and terms</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/agent-loop">How the agent loop works</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/hosting">Hosting the Agent SDK</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/sessions">Work with sessions</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/subagents">Subagents in the SDK</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/custom-tools">Give Claude custom tools</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/hooks">Intercept and control agent behavior with hooks</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/hooks#defer-a-tool-call-for-later">Hooks reference: defer a tool call for later</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/agent-sdk/permissions">Configure permissions</a> (read 21 Dec 2026)</li>
+  <li><a href="https://code.claude.com/docs/en/llm-gateway">LLM gateway configuration</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/anthropics/claude-agent-sdk-python">anthropics/claude-agent-sdk-python: source (transport/subprocess_cli.py, _internal/query.py)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/anthropics/claude-agent-sdk-typescript">anthropics/claude-agent-sdk-typescript: changelog and LICENSE.md</a> (read 21 Dec 2026)</li>
+  <li><a href="https://pypistats.org/api/packages/claude-agent-sdk/recent">pypistats: claude-agent-sdk</a> and <a href="https://api.npmjs.org/downloads/point/last-month/@anthropic-ai/claude-agent-sdk">npm downloads</a> (window to 19 Dec 2026)</li>
+  <li><a href="https://openrouter.ai/docs/guides/community/anthropic-agent-sdk">OpenRouter community guide (unsupported shim)</a> (read Dec 2026)</li>
+  <li>vian research notes: <code>research_notes/Agent harnesses and orchestrators/vendor_and_ts_sdks.md</code> (21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

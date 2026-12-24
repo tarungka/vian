@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LlamaIndex dissected</title>
+<meta name="claude:search" content="An architecture teardown of LlamaIndex and its event-driven Workflows engine (llama-index-workflows, developed in run-llama/llama-agents), on which its FunctionAgent, ReActAgent and AgentWorkflow run. It covers the reducer-based control loop, swappable runtimes, tick persistence, the DBOS backend and human-in-the-loop events, with pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>LlamaIndex</h1>
+   <p class="lede">LlamaIndex Inc.'s Python framework for agents over your data. It has two halves: a large data and RAG library (connectors, indices, retrievers, about 100 LLM integration packages), and an event-driven Workflows engine. Its agents (<code>FunctionAgent</code>, <code>ReActAgent</code>, <code>CodeActAgent</code>, <code>AgentWorkflow</code>) are built as workflows.</p>
+   <p class="verdict">For vian, the agents matter less than the workflow engine. Its control loop is a pure reducer over "ticks" behind swappable runtime adapters, which gives deterministic replay, tick-persisted servers and a DBOS backend. Plain workflows are still ephemeral unless you add one of those.</p>
+   <div class="facts">
+    <div><b>53,315</b><span>GitHub stars, run-llama/llama_index (21 Dec 2026)</span></div>
+    <div><b>5.13M</b><span>llama-index-core downloads, 30 days (21 Dec 2026)</span></div>
+    <div><b>MIT</b><span>License</span></div>
+    <div><b>Python</b><span>Language (workflows: 3.11+)</span></div>
+    <div><b>LlamaIndex Inc.</b><span>Maker; sells LlamaParse / LlamaCloud</span></div>
+    <div><b>0.14.26</b><span>core, 13 Nov 2026; workflows 2.26.1, 21 Oct 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="LlamaIndex Workflows architecture. A client holds a WorkflowHandler that sends and streams events through an ExternalRunAdapter. The control loop is a pure reducer that turns state plus a tick into new state and commands. Commands go through an InternalRunAdapter that spawns step workers; steps return events as results and get resources injected. The base runtime, BasicRuntime or DBOSRuntime wrapped in decorators, persists ticks to a WorkflowStore, which replays events to clients from a cursor.">
+    <defs>
+     <marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="40" width="150" height="80" rx="6"/>
+     <rect x="190" y="20" width="240" height="290" rx="8" stroke-dasharray="4 4"/>
+     <rect x="204" y="50" width="212" height="34" rx="5"/>
+     <rect x="204" y="110" width="212" height="64" rx="5" style="stroke:var(--acc)"/>
+     <rect x="204" y="200" width="212" height="34" rx="5"/>
+     <rect x="204" y="256" width="212" height="44" rx="5"/>
+     <rect x="490" y="20" width="134" height="290" rx="8" stroke-dasharray="4 4"/>
+     <rect x="500" y="60" width="114" height="80" rx="5" style="stroke:var(--acc)"/>
+     <rect x="500" y="170" width="114" height="56" rx="5"/>
+     <rect x="500" y="244" width="114" height="56" rx="5"/>
+     <rect x="190" y="346" width="240" height="60" rx="6"/>
+     <line x1="172" y1="67" x2="202" y2="67" marker-start="url(#la)" marker-end="url(#la)"/>
+     <line x1="280" y1="84" x2="280" y2="108" marker-end="url(#la)"/>
+     <line x1="350" y1="108" x2="350" y2="86" marker-end="url(#la)"/>
+     <line x1="310" y1="174" x2="310" y2="198" style="stroke:var(--acc)" marker-end="url(#lb)"/>
+     <line x1="416" y1="208" x2="498" y2="92" style="stroke:var(--acc)" marker-end="url(#lb)"/>
+     <line x1="498" y1="120" x2="418" y2="224" style="stroke:var(--acc)" marker-end="url(#lb)"/>
+     <line x1="557" y1="170" x2="557" y2="142" marker-end="url(#la)"/>
+     <line x1="310" y1="300" x2="310" y2="344" style="stroke:var(--acc)" marker-end="url(#lb)"/>
+     <path d="M190 376H95V122" marker-end="url(#la)"/>
+    </g>
+    <g fill="currentColor" font-size="12">
+     <text x="20" y="30" font-size="11" opacity=".75">Client</text>
+     <text x="32" y="60" font-weight="600">WorkflowHandler</text>
+     <text x="32" y="78" font-size="11">await handler</text>
+     <text x="32" y="94" font-size="11">stream_events()</text>
+     <text x="32" y="110" font-size="11">send_event()</text>
+     <text x="202" y="38" font-size="11" opacity=".75">Runtime</text>
+     <text x="310" y="71" text-anchor="middle">ExternalRunAdapter</text>
+     <text x="236" y="100" font-size="11">tick</text>
+     <text x="356" y="100" font-size="11">publish</text>
+     <text x="310" y="132" text-anchor="middle" font-weight="600">Control loop</text>
+     <text x="310" y="150" text-anchor="middle" font-size="11">pure reducer:</text>
+     <text x="310" y="166" text-anchor="middle" font-size="11">State + Tick → State, Commands</text>
+     <text x="318" y="192" font-size="11">commands</text>
+     <text x="310" y="221" text-anchor="middle">InternalRunAdapter</text>
+     <text x="310" y="274" text-anchor="middle" font-size="11">BasicRuntime | DBOSRuntime</text>
+     <text x="310" y="290" text-anchor="middle" font-size="11">+ decorators (persist, idle)</text>
+     <text x="440" y="140" font-size="11">spawn</text>
+     <text x="452" y="196" font-size="11">result</text>
+     <text x="502" y="38" font-size="11" opacity=".75">Workers</text>
+     <text x="557" y="80" text-anchor="middle" font-weight="600">@step</text>
+     <text x="557" y="98" text-anchor="middle" font-size="11">event in</text>
+     <text x="557" y="114" text-anchor="middle" font-size="11">→ event out</text>
+     <text x="557" y="130" text-anchor="middle" font-size="11">retry, workers</text>
+     <text x="563" y="160" font-size="11">injects</text>
+     <text x="557" y="192" text-anchor="middle" font-weight="600">Resource()</text>
+     <text x="557" y="210" text-anchor="middle" font-size="11">LLMs, models</text>
+     <text x="557" y="264" text-anchor="middle" font-size="11">FunctionAgent,</text>
+     <text x="557" y="280" text-anchor="middle" font-size="11">AgentWorkflow are</text>
+     <text x="557" y="294" text-anchor="middle" font-size="11">workflows too</text>
+     <text x="318" y="330" font-size="11">persists ticks</text>
+     <text x="310" y="366" text-anchor="middle" font-weight="600">WorkflowStore</text>
+     <text x="310" y="382" text-anchor="middle" font-size="11">memory · SQLite · Postgres</text>
+     <text x="310" y="398" text-anchor="middle" font-size="11">ticks · event log · state</text>
+     <text x="102" y="240" font-size="11">replays events</text>
+     <text x="102" y="256" font-size="11">from a cursor</text>
+     <text x="102" y="272" font-size="11">(SSE)</text>
+    </g>
+   </svg>
+   <figcaption>The control loop never talks to the world directly. Every input is a tick and every effect is a command passed through an adapter. Persisting ticks is therefore enough to rebuild a run.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a data framework on top of an event-driven reducer runtime</h2>
+ <p>LlamaIndex now ships from two repositories. <code>run-llama/llama_index</code> (53,315 stars) holds <code>llama-index-core</code> and hundreds of integration packages. On 21 Dec 2026 the GitHub contents API listed 100 LLM, 78 vector-store and 67 tool integration directories. <code>run-llama/llama-agents</code> (475 stars, formerly workflows-py) holds the workflow engine and its deployment stack. Its README pitches it for "document-centric agents".</p>
+
+ <h3>The layers</h3>
+ <ul>
+  <li><b>Data framework</b> (<code>llama-index-core</code>). Readers, node parsers, ingestion pipelines, indices, retrievers, query engines, response synthesizers, and the <code>LLM</code> and embedding abstractions. Also <code>Memory</code> with memory blocks, plus Mem0 and Bedrock AgentCore memory integrations, and an <code>evaluation</code> module (faithfulness, relevancy, correctness, retrieval metrics, batch runner).</li>
+  <li><b>Workflows engine</b> (<code>llama-index-workflows</code>, importable as <code>workflows</code>). A <code>Workflow</code> is a class of <code>@step</code> async methods. Each step's parameter type says which event it consumes; its return annotation says what it emits. A <code>Context</code> gives steps a typed state store, event collection and a stream. <code>Resource(factory)</code> injects clients and models without putting them in serialized state.</li>
+  <li><b>Runtime.</b> <code>Workflow.run()</code> selects a <code>Runtime</code>, validates the steps and launches the control loop. Each run gets two adapters that share a <code>run_id</code>: <code>ExternalRunAdapter</code> faces the caller and <code>InternalRunAdapter</code> faces the loop. <code>BasicRuntime</code> runs in memory on asyncio; <code>DBOSRuntime</code> (<code>llama-agents-dbos</code>) is durable and database-backed.</li>
+  <li><b>Agents.</b> <code>BaseWorkflowAgent</code> is itself a workflow whose steps are <code>init_run</code> → <code>setup_agent</code> → <code>run_agent_step</code> → <code>parse_agent_output</code> → <code>call_tool</code> → <code>aggregate_tool_results</code>. <code>AgentWorkflow</code> combines several agents. Each one gets a <code>handoff</code> tool, limited by <code>can_handoff_to</code>, and a <code>root_agent</code> starts the run.</li>
+  <li><b>Serving and deployment.</b> <code>llama-agents-server</code> (<code>WorkflowServer</code>) exposes workflows over REST with SSE streaming and persistence, and <code>llama-agents-client</code> calls them. <code>llamactl</code> deploys to LlamaParse, AWS Bedrock AgentCore or your own infrastructure. The self-hosted path uses a FastAPI control plane and a Go Kubernetes operator that reconciles <code>LlamaDeployment</code> custom resources.</li>
+ </ul>
+
+ <h3>How one run flows</h3>
+ <ol>
+  <li><code>handler = MyWorkflow().run(**kwargs)</code> queues a <code>StartEvent</code>, schedules the workflow timeout, and returns a <code>WorkflowHandler</code> immediately.</li>
+  <li>The control loop drains its tick buffer. Each tick (an event arriving, a step result, a timeout, a cancel) goes through a pure reducer, <code>State + Tick → (NewState, Commands)</code>. The resulting commands spawn step workers, queue events, publish to the stream, or complete the run.</li>
+  <li>Each worker runs a step with a snapshot of the events it collected. If new events arrive while it runs, the worker "re-runs with the updated snapshot" (optimistic execution). A step's returned event becomes the next tick. Steps can run with <code>num_workers</code> concurrency and a <code>retry_policy</code>. When retries run out, <code>@catch_error</code> handlers can recover.</li>
+  <li>When every step is waiting on outside input, the loop publishes <code>WorkflowIdleEvent</code>, and a server decorator can evict the run from memory. A <code>StopEvent</code> completes the run, and <code>await handler</code> returns its result.</li>
+ </ol>
+ <figure>
+  <svg viewBox="0 0 640 286" role="img" aria-label="Workflow control loop. Initialize by queuing the StartEvent and rewinding in-progress work, then drain the tick buffer, reduce each tick into state and commands, execute commands, and wait for the next completion: a worker result, an external tick or a timeout, which feeds back into the buffer. A StopEvent completes the run.">
+   <defs>
+    <marker id="lc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="ld" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="30" width="170" height="54" rx="5"/>
+    <rect x="235" y="30" width="170" height="54" rx="5" style="stroke:var(--acc)"/>
+    <rect x="450" y="30" width="170" height="54" rx="5" style="stroke:var(--acc)"/>
+    <rect x="450" y="140" width="170" height="54" rx="5" style="stroke:var(--acc)"/>
+    <rect x="235" y="140" width="170" height="54" rx="5"/>
+    <rect x="450" y="224" width="170" height="40" rx="5"/>
+    <line x1="190" y1="57" x2="233" y2="57" marker-end="url(#lc)"/>
+    <line x1="405" y1="57" x2="448" y2="57" style="stroke:var(--acc)" marker-end="url(#ld)"/>
+    <line x1="535" y1="84" x2="535" y2="138" style="stroke:var(--acc)" marker-end="url(#ld)"/>
+    <line x1="450" y1="167" x2="407" y2="167" marker-end="url(#lc)"/>
+    <line x1="320" y1="140" x2="320" y2="86" marker-end="url(#lc)"/>
+    <line x1="535" y1="194" x2="535" y2="222" marker-end="url(#lc)"/>
+   </g>
+   <g fill="currentColor" font-size="12">
+    <text x="105" y="52" text-anchor="middle" font-weight="600">Initialize</text>
+    <text x="105" y="70" text-anchor="middle" font-size="11">queue StartEvent, rewind</text>
+    <text x="320" y="52" text-anchor="middle" font-weight="600">Drain tick buffer</text>
+    <text x="320" y="70" text-anchor="middle" font-size="11">one tick at a time</text>
+    <text x="535" y="52" text-anchor="middle" font-weight="600">Reduce tick</text>
+    <text x="535" y="70" text-anchor="middle" font-size="11">→ state + commands</text>
+    <text x="543" y="116" font-size="11">on_tick() hook</text>
+    <text x="535" y="162" text-anchor="middle" font-weight="600">Execute commands</text>
+    <text x="535" y="180" text-anchor="middle" font-size="11">spawn, queue, publish</text>
+    <text x="320" y="162" text-anchor="middle" font-weight="600">Wait for completion</text>
+    <text x="320" y="180" text-anchor="middle" font-size="11">worker · external · timer</text>
+    <text x="328" y="118" font-size="11">new tick</text>
+    <text x="535" y="249" text-anchor="middle" font-size="11">StopEvent: complete run</text>
+    <text x="20" y="236" font-size="11">Workers finish before new</text>
+    <text x="20" y="252" font-size="11">external events are pulled.</text>
+    <text x="20" y="276" font-size="11">Recorded ticks + fixed clock = deterministic replay.</text>
+   </g>
+  </svg>
+  <figcaption>The loop is runtime-agnostic. Server decorators hook <code>on_tick()</code> to journal every tick, and replaying those ticks through the same reducer rebuilds the run.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Setup</th><th>Run state</th><th>After a crash</th></tr></thead>
+  <tbody>
+   <tr><td>Library, <code>BasicRuntime</code></td><td>In memory; <code>Context.to_dict()</code> snapshots on demand</td><td>Lost unless you snapshot on <code>StepStateChanged</code>; resume is at-least-once</td></tr>
+   <tr><td><code>WorkflowServer</code> with SQLite or Postgres store</td><td>Handler records, event log, ticks, per-run state store</td><td>On start, the server resumes handlers with <code>status=running</code> by rebuilding context from stored ticks</td></tr>
+   <tr><td><code>DBOSRuntime</code></td><td>DBOS system database (SQLite or Postgres); "every step transition is persisted automatically"</td><td>Resumes "where it left off"; DBOS queues spread runs across workers</td></tr>
+   <tr><td>Heavy objects (LLM clients, models)</td><td><code>Resource</code> factories, never serialized</td><td>Re-created on resume</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: events instead of edges, a reducer instead of a scheduler</h2>
+ <div class="dec"><h3>Steps connected by event types, not an explicit graph</h3><p>A step that accepts <code>WorkItem</code> receives every <code>WorkItem</code>. Loops, branches and fan-out come from returning events, including <code>list[Event]</code> to fan out and <code>events: list[Done]</code> to collect. The README says "no DSL".</p><p class="why">Why: plain async Python and easy concurrency for document pipelines. Cost: control flow is implicit in type annotations, which makes it harder to read than a declared graph. Routing is global by type, so adding a step can silently change who receives an event.</p></div>
+ <div class="dec"><h3>A pure reducer control loop</h3><p>All inputs are ticks; all effects are commands. The reducer has no I/O.</p><p class="why">Why: "Adapters can record ticks and replay them to reconstruct state, and override time functions for deterministic timestamps." The same loop runs in memory, under a server or on DBOS. Cost: more machinery than a simple asyncio scheduler. Optimistic execution can run a step body more than once.</p></div>
+ <div class="dec"><h3>Two adapters per run, composed with decorators</h3><p>Callers only see <code>ExternalRunAdapter</code>; the loop only sees <code>InternalRunAdapter</code>. The server adds event recording, tick persistence and idle release by wrapping these adapters in a chain of <code>BaseRuntimeDecorator</code>s.</p><p class="why">Why: durability, streaming and memory management become separate, swappable concerns. Cost: whether a run survives a crash depends on how the runtime was assembled, not on the workflow code.</p></div>
+ <div class="dec"><h3>Ephemeral by default, durability opt-in</h3><p>The docs: "Workflows are ephemeral by default" and "There is no built-in checkpointer to enable" for the library path. Durability comes from manual snapshots, the server's stores, or DBOS.</p><p class="why">Why: the library stays dependency-light and embeds anywhere. Cost: a non-durable deployment is easy to ship by mistake. Resume is at-least-once, so "step side effects need to be safe to repeat".</p></div>
+ <div class="dec"><h3>Waiting replays the whole step</h3><p><code>ctx.wait_for_event()</code> pauses "by throwing an internal control-flow exception" and "replays the entire step when the event arrives".</p><p class="why">Why: no coroutine state needs to be serialized, so waits survive eviction and restarts. Cost: work before the wait runs again, so the docs say to keep the call "near the top of the step".</p></div>
+ <div class="dec"><h3>Resources live outside state</h3><p><code>Annotated[Client, Resource(factory)]</code> injects a dependency into a step. It is "not serialized into the snapshot; re-created on resume".</p><p class="why">Why: snapshots stay small and safe, and non-serializable models or clients don't break persistence. Cost: resources must be re-creatable from code alone. A value that is put into state but can't be encoded still fails the whole snapshot.</p></div>
+ <div class="dec"><h3>Agents are workflows; multi-agent is handoff through a tool</h3><p><code>FunctionAgent</code> and <code>ReActAgent</code> are workflows. <code>AgentWorkflow</code> gives each agent a <code>handoff(to_agent, reason)</code> tool, checked against <code>can_handoff_to</code>.</p><p class="why">Why: one runtime serves both agents and pipelines, and agents can be nested in custom workflows. Cost: routing between agents is LLM-driven, with no typed or deterministic router built in.</p></div>
+ <div class="dec"><h3>Split packaging and a long 0.x line</h3><p>Core is still 0.14.x, with hundreds of separately versioned integration packages. The engine moved to its own repo with independent versions (workflows 2.26.1, server 0.8.1, dbos 0.7.0).</p><p class="why">Why: integrations and the engine can ship independently. Cost: version sprawl, and no 1.0 stability promise for the core library.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong on data, streaming and recoverable runtime design</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>An <code>LLM</code> base class with about 100 provider packages (21 Dec 2026). <code>FunctionAgent</code> needs a model with function calling; <code>ReActAgent</code> works with any text model. There is no profile-style feature negotiation like Pydantic AI's.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Any async Python can be a step, and <code>Resource</code> injection is a good home for ML models. There is no typed decision-model or classifier interface; routing on model outputs is your own code returning different events.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Three tiers: manual <code>Context</code> snapshots, a server with tick stores in SQLite or Postgres that resumes on start, and automatic persistence on DBOS. All are at-least-once. There is no time travel or fork API.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>InputRequiredEvent</code> and <code>HumanResponseEvent</code>, <code>ctx.wait_for_event()</code> with requirements and timeout, and a snapshot-cancel-restore pattern for answers that arrive in a different process. The server supports it over HTTP. There is no approval-specific API or audit of who answered.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p><code>AgentWorkflow</code> with handoffs and shared state, agents used as tools, or custom orchestrator workflows. No built-in A2A was found in the repos reviewed.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>FunctionTool</code> from plain functions, 67 tool-spec packages, <code>llama-index-tools-mcp</code> as an MCP client, and <code>llamactl</code> deployments that can run as MCP servers.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Its home turf: ingestion, indices, 78 vector-store integrations, retrievers and reranking, plus agent <code>Memory</code> with short- and long-term blocks.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A built-in instrumentation system that records each step's input and output, internal <code>StepStateChanged</code> events, and <code>llama-index-observability-otel</code> for OpenTelemetry export.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>RAG-focused evaluators (faithfulness, answer and context relevancy, correctness, pairwise, retrieval) and a batch runner. No agent-trajectory evals or optimizer.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p><code>ctx.write_event_to_stream()</code> and <code>handler.stream_events()</code>. In the server, events get monotonic sequence numbers, and clients reconnect with <code>Last-Event-ID</code> to replay what they missed.</p></div>
+ <div class="cap"><b>Scaling &amp; deployment</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Idle runs are released from memory and reloaded from ticks. DBOS queues cap concurrent runs per worker (<code>num_concurrent_runs</code>) with no replica affinity. A Kubernetes operator and <code>llamactl</code> handle deployment.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: typed events in, typed events out, a handler outside</h2>
+ <p>Core types: <code>Workflow</code>, <code>@step</code>, <code>Event</code> / <code>StartEvent</code> / <code>StopEvent</code>, <code>InputRequiredEvent</code> / <code>HumanResponseEvent</code>, <code>Context</code> (<code>store</code>, <code>wait_for_event</code>, <code>write_event_to_stream</code>, <code>to_dict</code>/<code>from_dict</code>), <code>Resource</code>, <code>WorkflowHandler</code>, <code>Runtime</code>. Agents: <code>FunctionAgent</code>, <code>ReActAgent</code>, <code>CodeActAgent</code>, <code>AgentWorkflow</code>.</p>
+ <p>The sample routes a document through a non-LLM risk model, injected as a resource, and asks a human only when the score is high.</p>
+<pre><code>from typing import Annotated
+from workflows import Context, Workflow, step
+from workflows.events import (Event, StartEvent, StopEvent,
+                              InputRequiredEvent, HumanResponseEvent)
+from workflows.resource import Resource
+
+class Scored(Event):
+    doc_id: str
+    risk: float
+
+def get_model() -&gt; RiskModel:          # your class: sklearn, rules, anything
+    return RiskModel.load("risk-v3")
+
+class ReviewFlow(Workflow):
+    @step
+    async def score(self, ev: StartEvent,
+                    model: Annotated[RiskModel, Resource(get_model)]) -&gt; Scored:
+        return Scored(doc_id=ev.doc_id, risk=model.predict(ev.text))
+
+    @step
+    async def gate(self, ctx: Context, ev: Scored) -&gt; InputRequiredEvent | StopEvent:
+        if ev.risk &lt; 0.8:
+            return StopEvent(result="auto-approved")
+        await ctx.store.set("doc_id", ev.doc_id)
+        return InputRequiredEvent(prefix=f"Approve {ev.doc_id}? ")
+
+    @step
+    async def decide(self, ctx: Context, ev: HumanResponseEvent) -&gt; StopEvent:
+        return StopEvent(result=f"{await ctx.store.get('doc_id')}: {ev.response}")
+
+handler = ReviewFlow().run(doc_id="inv-42", text="...")
+async for ev in handler.stream_events():
+    if isinstance(ev, InputRequiredEvent):
+        await handler.send_event(HumanResponseEvent(response="yes"))
+print(await handler)</code></pre>
+ <p class="meta">Event classes, <code>Resource</code> injection, <code>ctx.store</code> and the handler API were checked against the llama-agents docs and source on 21 Dec 2026. To make the wait survive a restart, run under <code>DBOSRuntime</code> or <code>WorkflowServer</code> with a persistent store.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>The reducer-plus-adapters design is the clearest recoverable-runtime design among Python agent frameworks: tick journaling gives deterministic replay without special workflow code.</li>
+  <li>The runtime is swappable, from in-memory to server with SQLite or Postgres to DBOS, and the workflow code does not change.</li>
+  <li>The SSE event log with cursor replay solves reconnecting clients.</li>
+  <li><code>Resource</code> injection keeps models and clients out of persisted state, which suits non-LLM models.</li>
+  <li>Concurrency is natural: <code>num_workers</code>, list fan-out and fan-in, retry policies and <code>@catch_error</code> recovery budgets.</li>
+  <li>The largest data and RAG integration surface of the frameworks surveyed (connectors, 78 vector stores, about 100 LLM packages).</li>
+  <li>The engine is a standalone, light package that runs in notebooks, FastAPI apps or locked-down environments.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Library workflows are ephemeral; durability needs the server stack or DBOS, or hand-written snapshot loops.</li>
+  <li>Resume and waits are at-least-once and replay whole steps, so pre-wait side effects must be idempotent.</li>
+  <li>Event-type routing hides control flow, and there is no build-time typed graph or route validation like ADK 2.0's.</li>
+  <li>Multi-agent routing is LLM-driven handoff only; there are no typed routers or decision models.</li>
+  <li>The core is still 0.x after four years (repo created Nov 2022), with sprawling separately versioned packages.</li>
+  <li>The engine repo has low visibility (475 stars) relative to its download volume (4.63M/month for <code>llama-index-workflows</code>, 21 Dec 2026). Docs and code moved between repositories.</li>
+  <li>Evals are RAG-centric; there are no agent trajectory evals or optimizer.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Document pipelines</h3><p>OCR, extraction, classification, validation and human review over large batches, with fan-out steps and LlamaParse.</p></div>
+  <div><h3>RAG agents</h3><p>Agents whose main tools are retrievers and query engines over indexed enterprise data.</p></div>
+  <div><h3>Long-running review workflows</h3><p>Runs that wait for a human and must survive deploys, on <code>WorkflowServer</code> with Postgres or on DBOS.</p></div>
+  <div><h3>Streaming backends for UIs</h3><p>Progress events over SSE with cursor-based reconnect, served from an existing Starlette or FastAPI app.</p></div>
+  <div><h3>Mixed ML and LLM pipelines</h3><p>Embedding models, vision models and heuristics as in-process steps with resources, without turning them into microservices.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> data-heavy, concurrent pipelines and RAG agents in Python, especially if you will run the server or DBOS for durability. &nbsp; <span class="nofit">Poor fit:</span> teams who want declared graphs, typed routing, deterministic multi-agent control, or a stable 1.0 API.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> The pure-reducer control loop: <code>State + Tick → (State, Commands)</code>, with every input recorded as a tick and every effect issued as a command. This is the most direct fix for mononest's missing durability, because replaying ticks rebuilds the run.</li>
+  <li><span class="tag">Adopt</span> Dual adapters with a decorator chain, so persistence, idle eviction and event recording are layered concerns over a swappable base runtime (in-memory, SQL, or a durable engine).</li>
+  <li><span class="tag">Adopt</span> The idle signal with evict-and-reload-from-journal, so runs waiting on approvals cost no memory and survive restarts. Mononest's approvals could not do this.</li>
+  <li><span class="tag">Adopt</span> <code>Resource</code>-style injection for models: classifiers, policies and LLM clients are created by factories and never serialized. This lets non-LLM models be first-class nodes.</li>
+  <li><span class="tag">Adopt</span> Store-backed event streams with sequence numbers and <code>Last-Event-ID</code> resume for every client-facing run.</li>
+  <li><span class="tag">Avoid</span> Implicit routing by event type as the only wiring. vian should declare edges and validate routes at build time, especially when a decision model chooses the route.</li>
+  <li><span class="tag">Avoid</span> Making non-durable execution the default in production configurations.</li>
+  <li><span class="tag">Consider</span> Sub-step resume instead of whole-step replay on waits, by journaling model and tool calls inside a step as Pydantic AI does, so pre-wait work is not repeated.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/run-llama/llama_index">run-llama/llama_index on GitHub</a> (stars, license, v0.14.26 on 13 Nov 2026; read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents">run-llama/llama-agents on GitHub, README</a> (llama-agents@0.13.2 on 2 Dec 2026; read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/architecture-docs/core-overview.md">Architecture: Workflow, Context and Runtime</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/architecture-docs/control-loop.md">Architecture: control loop</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/architecture-docs/server-architecture.md">Architecture: server, stores, resumable streams</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/architecture-docs/overall-architecture.md">Architecture: deployment, control plane, operator</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://developers.llamaindex.ai/python/workflows/durable_workflows/">Writing durable workflows</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/docs/src/content/docs/llamaagents/workflows/human_in_the_loop.md">Human in the loop</a> (repo docs, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/docs/src/content/docs/llamaagents/workflows/dbos.md">DBOS durable execution</a> and <a href="https://github.com/run-llama/llama-agents/blob/main/packages/llama-agents-dbos/README.md">llama-agents-dbos README</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama-agents/blob/main/docs/src/content/docs/llamaagents/workflows/observability.md">Workflows observability</a> (repo docs, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/run-llama/llama_index/blob/main/llama-index-core/llama_index/core/agent/workflow/multi_agent_workflow.py">AgentWorkflow source</a> and <a href="https://github.com/run-llama/llama_index/blob/main/llama-index-core/llama_index/core/agent/workflow/base_agent.py">BaseWorkflowAgent source</a> (main, read 21 Dec 2026)</li>
+  <li><a href="https://developers.llamaindex.ai/python/framework/understanding/agent/">Building an agent (FunctionAgent)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://pypi.org/project/llama-index-workflows/">llama-index-workflows on PyPI</a> (2.26.1, 21 Oct 2026)</li>
+  <li><a href="https://pypistats.org/packages/llama-index-core">pypistats: llama-index-core</a> and <a href="https://pypistats.org/packages/llama-index-workflows">llama-index-workflows</a> (30-day downloads, 21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

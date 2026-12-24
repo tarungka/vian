@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BentoML dissected</title>
+<meta name="claude:search" content="An architecture teardown of BentoML, the open-source Python framework that turns model code into typed inference APIs and container images, now owned by Modular. Covers type-hint schemas, Services and bentoml.depends composition, adaptive batching, the in-memory task queue, design decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>BentoML</h1>
+   <p class="lede">A Python framework that turns model code into a typed HTTP inference service, then packages it as a versioned artifact (a "Bento") and a container image. It serves classifiers, LLMs, diffusion and audio models through the same class-and-decorator API. Modular acquired the company in February 2026.</p>
+   <p class="verdict">BentoML's key idea is that Python type hints are the model contract. One annotated method gives validation, an OpenAPI schema, a typed client and a UI, whether it takes a tensor or a prompt. That is the closest any serving tool gets to a single interface for LLM and non-LLM models. Below that contract it is a thin runtime with no durable state.</p>
+   <div class="facts">
+    <div><b>9.0k</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>~175k</b><span>PyPI downloads, last 30 days (pypistats, 21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Python</b><span>Starlette / uvicorn server, Circus process manager</span></div>
+    <div><b>Modular</b><span>Owner since Feb 2026; BentoCloud continues</span></div>
+    <div><b>v1.4.40</b><span>Latest release (23 Oct 2026); one release since May 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 440" role="img" aria-label="BentoML architecture: service.py is built into a Bento and a container image. At runtime a process supervisor runs one process group per Service. The entry Service validates typed requests and calls a model Service through bentoml.depends, with an adaptive batcher in front. An in-memory task queue handles background jobs.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+     <rect x="10" y="10" width="620" height="82" rx="8" stroke-dasharray="5 4"/>
+     <rect x="20" y="38" width="130" height="44" rx="5"/>
+     <rect x="200" y="38" width="130" height="44" rx="5"/>
+     <rect x="380" y="38" width="110" height="44" rx="5"/>
+     <rect x="530" y="38" width="92" height="44" rx="5"/>
+     <path d="M150 60 H196"/><path d="M192 56 L196 60 L192 64"/>
+     <path d="M330 60 H376"/><path d="M372 56 L376 60 L372 64"/>
+     <path d="M490 60 H526"/><path d="M522 56 L526 60 L522 64"/>
+     <rect x="10" y="108" width="620" height="324" rx="8" stroke-dasharray="5 4"/>
+     <rect x="20" y="200" width="70" height="50" rx="6"/>
+     <rect x="112" y="150" width="206" height="170" rx="6"/>
+     <rect x="495" y="160" width="125" height="120" rx="6"/>
+     <rect x="495" y="330" width="125" height="72" rx="5"/>
+     <rect x="112" y="345" width="206" height="72" rx="5" stroke-dasharray="4 3"/>
+     <path d="M55 250 V381 H108" stroke-dasharray="4 3"/><path d="M104 377 L108 381 L104 385"/>
+     <path d="M557 330 V284"/><path d="M553 288 L557 284 L561 288"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+     <rect x="127" y="182" width="176" height="32" rx="4"/>
+     <rect x="127" y="228" width="176" height="32" rx="4"/>
+     <rect x="127" y="274" width="176" height="32" rx="4"/>
+     <rect x="355" y="194" width="110" height="60" rx="5"/>
+     <path d="M90 213 H123"/><path d="M119 209 L123 213 L119 217"/>
+     <path d="M215 214 V224"/><path d="M211 220 L215 224 L219 220"/>
+     <path d="M215 260 V270"/><path d="M211 266 L215 270 L219 266"/>
+     <path d="M303 290 H335 V222 H351"/><path d="M347 218 L351 222 L347 226"/>
+     <path d="M465 222 H491"/><path d="M487 218 L491 222 L487 226"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="20" y="28" font-weight="600">Build, once per version</text>
+     <text x="30" y="57">service.py</text>
+     <text x="30" y="73" font-size="11">typed classes</text>
+     <text x="210" y="57">Bento</text>
+     <text x="210" y="73" font-size="11">code, models, env</text>
+     <text x="390" y="57">OCI image</text>
+     <text x="390" y="73" font-size="11">containerize</text>
+     <text x="538" y="57">BentoCloud</text>
+     <text x="538" y="73" font-size="11">K8s, Docker</text>
+     <text x="157" y="52" font-size="11">build</text>
+     <text x="337" y="52" font-size="11">image</text>
+     <text x="494" y="52" font-size="11">ship</text>
+     <text x="20" y="128" font-weight="600">Serve: Circus supervises one process group per Service</text>
+     <text x="32" y="222">Client</text>
+     <text x="30" y="238" font-size="11">HTTP, SDK</text>
+     <text x="122" y="172" font-weight="600">Entry Service (ASGI)</text>
+     <text x="137" y="202" font-size="11">POST /classify, /metrics</text>
+     <text x="137" y="248" font-size="11">validate from type hints</text>
+     <text x="137" y="294" font-size="11">@bentoml.api method</text>
+     <text x="355" y="186" font-size="11">bentoml.depends()</text>
+     <text x="365" y="212">Adaptive</text>
+     <text x="365" y="227">batcher</text>
+     <text x="365" y="243" font-size="11">window + size</text>
+     <text x="345" y="272" font-size="11">UDS locally, HTTP</text>
+     <text x="345" y="286" font-size="11">when deployed</text>
+     <text x="505" y="182" font-weight="600">Model Service</text>
+     <text x="505" y="202" font-size="11">resources: gpu 1</text>
+     <text x="505" y="218" font-size="11">workers = N</text>
+     <text x="505" y="234" font-size="11">batchable=True</text>
+     <text x="505" y="262" font-size="11">scales on its own</text>
+     <text x="505" y="350">Model store</text>
+     <text x="505" y="366" font-size="11">BentoModel,</text>
+     <text x="505" y="382" font-size="11">HuggingFaceModel</text>
+     <text x="563" y="310" font-size="11">loads</text>
+     <text x="122" y="366">@bentoml.task queue</text>
+     <text x="122" y="384" font-size="11">in memory; results kept 24 h</text>
+     <text x="122" y="400" font-size="11" fill="var(--acc)">lost on restart</text>
+     <text x="62" y="300" font-size="11">POST</text>
+     <text x="62" y="314" font-size="11">/submit</text>
+    </g>
+   </svg>
+   <figcaption>The accent path is one typed request. The hint-derived schema validates it, a <code>depends()</code> call carries it across a process boundary, and server-side batching groups it before the GPU. The task queue beside it is in memory and lost on restart.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design & API</a><a href="#pros-cons">Pros & cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: Python classes as services, a process supervisor as the runtime, a container as the unit of deployment</h2>
+ <p>BentoML has three layers. The <b>SDK</b> is a <code>@bentoml.service</code> class with <code>@bentoml.api</code> or <code>@bentoml.task</code> methods. The <b>serving runtime</b> is an ASGI server per Service, run under the Circus process manager. The <b>packaging layer</b> builds a Bento and then an OCI image. Since 1.2 (Feb 2024), the class-based Service replaced the older Service-plus-Runner model and the <code>bentoml.io</code> descriptors.</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Piece</th><th>What it is</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Service</td><td>A Python class with <code>@bentoml.service(resources=..., workers=..., traffic=...)</code>. It holds model objects, loaded in <code>__init__</code>.</td><td>It is the unit of scaling and resource allocation. Lifecycle hooks are <code>@bentoml.on_deployment</code> (once, before workers start) and <code>@bentoml.on_shutdown</code>.</td></tr>
+   <tr><td>API</td><td>A method with <code>@bentoml.api</code>. Its type hints define the schema.</td><td>Standard types, Pydantic models, <code>np.ndarray</code>, <code>torch.Tensor</code>, <code>pd.DataFrame</code>, <code>PIL.Image</code> and <code>Path</code>. Validators: <code>Shape</code>, <code>DType</code>, <code>ContentType</code>, <code>DataframeSchema</code>.</td></tr>
+   <tr><td><code>bentoml.depends()</code></td><td>Declares another Service, or an external URL, as a dependency that can be called like a local object.</td><td>BentoML handles discovery, routing and serialization. Chains and diamond-shaped dependencies are supported.</td></tr>
+   <tr><td>Adaptive batching</td><td>A server-side dispatcher enabled per API with <code>batchable=True</code>.</td><td>It tunes batch window and size from recent traffic. Order within a batch is not guaranteed.</td></tr>
+   <tr><td>Tasks</td><td><code>@bentoml.task</code> generates <code>/submit</code>, <code>/status</code>, <code>/get</code>, <code>/cancel</code> and <code>/retry</code> endpoints.</td><td>The queue and results are in non-persistent memory. Results expire after 24 hours by default.</td></tr>
+   <tr><td>Model store</td><td><code>bentoml.models.BentoModel</code> and <code>HuggingFaceModel</code> references, versioned as <code>name:tag</code>.</td><td>Models are bundled into, or referenced by, the Bento.</td></tr>
+   <tr><td>Bento and image</td><td><code>bentoml build</code> produces the Bento. <code>bentoml containerize</code> produces a Docker image. The runtime environment is declared with <code>bentoml.images.Image(...)</code>.</td><td>Deploy to BentoCloud or anywhere containers run. Yatai, the former open-source Kubernetes operator, was archived in 2026.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Process model and request flow</h3>
+ <p><code>bentoml serve</code> starts a Circus arbiter. Each Service in the dependency graph becomes a watcher with <code>workers</code> processes. Locally, the processes talk over Unix domain sockets, or TCP on Windows. When deployed, each Service runs as its own deployment: the official Kubernetes agent skill renders one Deployment plus Service per BentoML Service. A request flows like this. The entry Service's ASGI app (Starlette on uvicorn) matches the route and validates the body against the schema derived from type hints. It then calls the method. If the method calls a <code>depends()</code> Service, the payload is serialized and sent over the socket. If the target API is batchable, the dispatcher groups it with other requests before the model runs. Health endpoints are <code>/livez</code>, <code>/readyz</code> and <code>/metrics</code>.</p>
+
+ <h3>Task lifecycle</h3>
+ <figure>
+  <svg viewBox="0 0 640 230" role="img" aria-label="BentoML task state machine: submit creates a queued task, which runs and ends in success or failure. Queued tasks can be cancelled. Failed tasks can be retried, which creates a new task. Results are deleted after 24 hours. All states live in memory and a restart loses them.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="100" y="14" width="440" height="206" rx="8" stroke-dasharray="5 4"/>
+    <rect x="120" y="70" width="100" height="40" rx="5"/>
+    <rect x="265" y="70" width="100" height="40" rx="5"/>
+    <rect x="415" y="34" width="105" height="40" rx="5"/>
+    <rect x="415" y="112" width="105" height="40" rx="5"/>
+    <rect x="120" y="160" width="100" height="40" rx="5"/>
+    <rect x="560" y="70" width="72" height="46" rx="5"/>
+    <path d="M220 90 H261"/><path d="M257 86 L261 90 L257 94"/>
+    <path d="M365 84 L411 58"/><path d="M406 58 L411 58 L409 63"/>
+    <path d="M365 96 L411 126"/><path d="M406 126 L411 126 L409 121"/>
+    <path d="M170 110 V156"/><path d="M166 152 L170 156 L174 152"/>
+    <path d="M440 152 C440 180 250 180 222 112" stroke-dasharray="4 3"/><path d="M220 118 L222 112 L227 116"/>
+    <path d="M520 54 C545 54 545 85 556 88"/><path d="M551 85 L556 88 L551 92"/>
+    <path d="M520 132 C545 132 545 102 556 99"/><path d="M551 96 L556 99 L551 103"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round">
+    <path d="M14 90 H116"/><path d="M112 86 L116 90 L112 94"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="14" y="80" font-size="11" fill="var(--acc)">POST /submit</text>
+    <text x="14" y="106" font-size="11">returns task id</text>
+    <text x="146" y="95">queued</text>
+    <text x="290" y="95">running</text>
+    <text x="440" y="59">success</text>
+    <text x="440" y="137">failure</text>
+    <text x="137" y="185">cancelled</text>
+    <text x="176" y="137" font-size="11">POST /cancel</text>
+    <text x="250" y="196" font-size="11">PUT /retry: new task, same params</text>
+    <text x="568" y="90" font-size="11">deleted</text>
+    <text x="568" y="105" font-size="11">after 24 h</text>
+    <text x="112" y="32" font-size="11" fill="var(--acc)">in-memory: a Service restart loses every state inside this box</text>
+   </g>
+  </svg>
+  <figcaption>Tasks give an async API shape (submit, poll, fetch, cancel, retry), but no durability. A restart wipes queued, running and finished tasks.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>Model weights live in the local model store or are pulled at build or start time. Service code and environment live in the Bento or image. Request state lives in the worker process, and task state in the Service's memory. BentoML has no database, journal or external queue. Scaling, scale-to-zero and multi-region placement are the deployment platform's job: BentoCloud, or your own Kubernetes manifests and HPA.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: the developer's Python is the contract, and everything else is generated from it</h2>
+ <div class="dec"><h3>Type hints as the schema (1.2, Feb 2024)</h3><p>Method annotations, Pydantic models and <code>Annotated</code> validators define input and output. BentoML derives the OpenAPI spec, the client and the web UI from them, and validates input before the method runs.</p><p class="why">Why: one source of truth, readable code, and the same mechanism for <code>np.ndarray</code> and <code>str</code> prompts. Cost: the contract is only as portable as Python typing. The docs say "General union types are not supported", and <code>Optional</code> needs a default. Non-Python clients see only the generated OpenAPI.</p></div>
+ <div class="dec"><h3>The Service class is the unit of composition and scaling</h3><p>Each Service declares its own resources and worker count, and Services call each other through <code>bentoml.depends()</code> as if local.</p><p class="why">Why: CPU preprocessing and GPU inference can scale separately with no RPC code to write. Cost: every boundary is a serialization hop. Locally it is Circus over UDS, while production is separate deployments, so the topology changes between environments.</p></div>
+ <div class="dec"><h3>Server-side adaptive batching</h3><p>Batching is opt-in per API. The dispatcher learns window and size from traffic.</p><p class="why">Why: clients stay simple, and throughput rises under load without hurting latency at low traffic. Cost: a batchable API takes one batched parameter, results within a batch may be reordered, and tuning is mostly automatic, so less controllable.</p></div>
+ <div class="dec"><h3>An immutable artifact (Bento) between code and infrastructure</h3><p>Code, model references, Python dependencies and the image spec are versioned together, then containerized.</p><p class="why">Why: reproducible deploys, and the same artifact runs locally, in Docker or in the cloud. Cost: a build step on every change, large GPU images, and a separate model store to manage.</p></div>
+ <div class="dec"><h3>Bring your own engine for LLMs</h3><p>LLMs run inside a Service that wraps vLLM or another engine (the BentoVLLM examples). BentoML adds the API, packaging and scaling unit.</p><p class="why">Why: it stays framework-neutral. Cost: there is no LLM-specific routing (KV-aware placement or prefill/decode split). OpenAI compatibility comes from the engine or example code, not from BentoML.</p></div>
+ <div class="dec"><h3>A simple in-memory task queue instead of a durable one</h3><p><code>@bentoml.task</code> gives fire-and-forget endpoints with no external broker.</p><p class="why">Why: no Redis or Kafka to run. Cost: the docs state queued tasks and results "are lost when the Service restarts".</p></div>
+ <div class="dec"><h3>Open core with the cluster layer in the commercial cloud</h3><p>The open-source project ends at the container. Autoscaling, scale-to-zero and multi-cloud placement are in BentoCloud, now under Modular. Self-hosters use plain Kubernetes manifests, which agent skills can generate.</p><p class="why">Why: it funds the project and keeps the library small. Cost: the open-source Kubernetes operator (Yatai) is archived. After the acquisition, the release pace fell from 2 to 7 releases a month in early 2025 to one release between June and December 2026.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: the best typed interface across model kinds, with almost nothing for durability or agents</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Any Python-loadable model or engine. Official examples cover LLMs, diffusion, embeddings, audio (WhisperX, XTTS) and vision (YOLO, ResNet). A Service can also proxy a hosted API.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>First-class tensor, DataFrame, image and file types with shape and dtype validation. An iris classifier and an LLM use the same API mechanism.</p></div>
+ <div class="cap"><b>Composition</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>bentoml.depends()</code> chains and diamonds, <code>.to_async</code> with <code>asyncio.gather</code> for parallel calls. It is ordinary Python, so loops and branching work.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>The task API supports retries, but its state is in memory. There is no checkpointing or request journal. Process restarts come from Circus or Kubernetes.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. A task could be polled by a UI, but nothing waits for approval.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>It can host agent frameworks (LangGraph and CrewAI examples) as Services. It does not orchestrate agents itself.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>There is a function-calling example. A code search found no MCP support in the repo (Dec 2026). Agent skills exist to help coding agents deploy BentoML, not for models to call tools.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None at the framework level.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Prometheus <code>/metrics</code> with custom metrics, OpenTelemetry tracing (Zipkin, Jaeger, OTLP), and inference data collection for drift monitoring.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None. Data collection can feed an external eval pipeline.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Generator return types stream responses. WebSocket endpoints support audio and real-time cases. FastAPI or other ASGI apps can be mounted alongside.</p></div>
+ <div class="cap"><b>Packaging</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Bento artifacts, a generated Dockerfile and image, a declared Python and system environment, and versioned models.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: decorate a class, annotate the method, depend on other services</h2>
+ <p>The core abstractions are <code>@bentoml.service</code>, <code>@bentoml.api</code> (optionally <code>batchable=True</code> or <code>input_spec=</code>), <code>@bentoml.task</code>, <code>bentoml.depends()</code>, validators from <code>bentoml.validators</code>, <code>bentoml.Context</code>, and the clients <code>bentoml.SyncHTTPClient</code> and <code>AsyncHTTPClient</code>. The sample below combines documented patterns: a typed tensor classifier and an LLM in one graph.</p>
+<pre><code>from typing import Annotated, Generator
+import numpy as np, torch, bentoml
+from bentoml.validators import Shape, DType
+
+@bentoml.service(resources={"cpu": "1", "memory": "2Gi"})
+class FraudModel:
+    model = bentoml.models.BentoModel("fraud_xgb:latest")
+
+    @bentoml.api(batchable=True)
+    def score(self, x: Annotated[torch.Tensor, Shape((-1, 4)), DType("float32")]
+              ) -&gt; np.ndarray:
+        return self.clf.predict_proba(x.numpy())
+
+@bentoml.service(workers=1, resources={"gpu": 1})
+class Explainer:
+    @bentoml.api
+    def generate(self, prompt: str) -&gt; Generator[str, None, None]:
+        yield from self.llm.stream(prompt)     # e.g. a vLLM engine
+
+@bentoml.service
+class Review:
+    fraud = bentoml.depends(FraudModel)
+    llm = bentoml.depends(Explainer)
+
+    @bentoml.task                                # POST /submit, GET /status ...
+    def review(self, x: np.ndarray) -&gt; str:
+        p = self.fraud.score(x)
+        return "".join(self.llm.generate(prompt=f"Explain risk {p[0][1]:.2f}"))</code></pre>
+ <p>Calling it from Python:</p>
+<pre><code>client = bentoml.SyncHTTPClient("http://localhost:3000")
+task = client.review.submit(x=[[0.1, 0.4, 0.2, 1.0]])
+if task.get_status().value == "success":
+    print(task.get())</code></pre>
+ <p>The model loading in <code>__init__</code> is left out. A batchable API must take a single batched parameter, such as a list or an array.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>A single typed contract covers tensors, DataFrames, images, files and prompts. Validation, OpenAPI, client and UI all come from one annotated method.</li>
+  <li>Composition is plain Python (<code>depends()</code>, async gather), with independent resources and scaling per Service.</li>
+  <li>Adaptive batching is built in and opt-in per endpoint.</li>
+  <li>Packaging is reproducible: a versioned Bento, a generated container and a declared environment.</li>
+  <li>The same code runs locally with <code>bentoml serve</code>, in Docker, and on Kubernetes or BentoCloud.</li>
+  <li>Observability works out of the box: Prometheus metrics, OpenTelemetry traces and inference data collection.</li>
+  <li>Apache-2.0, and Modular has stated publicly that it remains so.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>It has no durability. Tasks and results live in memory and disappear on restart.</li>
+  <li>It is Python only. The contract is Python typing, and union types are unsupported.</li>
+  <li>It has no LLM-specific serving intelligence (KV-aware routing, disaggregation). That is left to the wrapped engine.</li>
+  <li>The cluster layer (autoscaling, scale-to-zero) is commercial. Yatai, the open-source operator, is archived.</li>
+  <li>Momentum has slowed since the Feb 2026 acquisition: one release between June and December 2026.</li>
+  <li>The local topology (Circus, UDS) differs from production (separate deployments), so some failure modes only appear when deployed.</li>
+  <li>There is no MCP, tool or agent runtime support. Agents are only hosted as ordinary code.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Typed APIs for classic ML</h3><p>Wrap sklearn, XGBoost or PyTorch models with shape- and dtype-checked endpoints and batching in a few lines.</p></div>
+  <div><h3>Multi-model pipelines</h3><p>CPU preprocessing, a GPU model and postprocessing as separate Services joined by <code>depends()</code>.</p></div>
+  <div><h3>Compound AI apps</h3><p>An LLM plus diffusion plus TTS in one service graph, as in the docs' card-generation example.</p></div>
+  <div><h3>Batch and long jobs</h3><p>Image or video generation via <code>@bentoml.task</code>, when losing jobs on restart is acceptable.</p></div>
+  <div><h3>Reproducible model shipping</h3><p>Version code, model and environment together, then hand a container to any platform.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> Python ML teams that want typed, containerized endpoints for mixed model types fast. &nbsp; <span class="nofit">Poor fit:</span> durable workflows, large-scale LLM routing, non-Python stacks, or teams needing an open-source cluster operator.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> type-derived model contracts. In vian, a model is any callable whose typed signature (tensor with shape and dtype, DataFrame schema, file with MIME type, or messages) produces validation, a JSON schema for tool exposure, and a client. This is the direct cure for mononest's prompt-only interface.</li>
+  <li><span class="tag">Adopt</span> <code>Shape</code>, <code>DType</code> and <code>ContentType</code>-style validators as first-class metadata on vian's model I/O. Check them before invocation, as BentoML does.</li>
+  <li><span class="tag">Adopt</span> <code>depends()</code>-style composition that works the same whether the dependency is in-process or remote (<code>url=...</code>). This lets vian bind a model to a local function, a BentoML service or a hosted API without changing callers.</li>
+  <li><span class="tag">Avoid</span> BentoML's task design for anything vian must resume. Keep the submit, status, get, cancel, retry API shape, but back it with a durable store so approvals and long jobs survive restarts. That was mononest's third flaw.</li>
+  <li><span class="tag">Avoid</span> tying the contract to one language's type system. Generate a language-neutral schema (JSON Schema, plus OIP-style tensor specs) from the types, and treat that schema as canonical.</li>
+  <li><span class="tag">Consider</span> BentoML as a recommended way for vian users to host custom non-LLM models. vian then calls them over the generated HTTP API through a generic adapter.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/bentoml/BentoML">bentoml/BentoML on GitHub</a> (stars, README, releases and source read 21 Dec 2026)</li>
+  <li><a href="https://pypistats.org/packages/bentoml">pypistats: bentoml</a> (last-month downloads read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/build-with-bentoml/iotypes.html">BentoML docs: Define input and output types</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/build-with-bentoml/services.html">BentoML docs: Services</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/build-with-bentoml/distributed-services.html">BentoML docs: Distributed services</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/get-started/adaptive-batching.html">BentoML docs: Adaptive batching</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/get-started/async-task-queues.html">BentoML docs: Async task queues</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/build-with-bentoml/observability/index.html">BentoML docs: Observability (metrics, tracing, monitoring)</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://docs.bentoml.com/en/latest/get-started/agent-skills.html">BentoML docs: Agent skills</a> (repo source read 21 Dec 2026)</li>
+  <li><a href="https://github.com/bentoml/BentoML/blob/main/src/_bentoml_impl/server/serving.py">BentoML source: server/serving.py (Circus watchers, UDS sockets)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://forum.modular.com/t/modular-has-acquired-bentoml-ask-us-anything/2706">Modular forum: Modular has acquired BentoML, AMA</a> (announced 9 Feb 2026; AMA 17 Feb 2026)</li>
+  <li><a href="https://bentoml.com/blog/bentoml-is-joining-modular">BentoML blog: BentoML is joining Modular</a> (Feb 2026)</li>
+  <li><a href="https://github.com/bentoml/Yatai">bentoml/Yatai</a> (archived; last push 30 May 2026)</li>
+  <li><a href="https://github.com/bentoml/BentoML/releases/tag/v1.2.0">BentoML v1.2.0 release</a> (2 Feb 2024)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

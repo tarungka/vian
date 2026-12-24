@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent loops explained</title>
+<meta name="claude:search" content="A long illustrated explainer on how AI agent loops work, built up one layer at a time from a six-line loop to a production harness. It covers tools, streaming, thinking, context compaction, approvals, crash recovery, stuck detection, verification, sub-agents and outer loops, with about twenty flow, sequence and state diagrams, comparison tables and a recommended loop design. Similar to an engineering design guide or technical primer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#14201d,#e4ece8);--mute:light-dark(#4c5a56,#9fb1aa);--line:light-dark(#d9e2de,#26332f);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--card:light-dark(#f4f8f5,#16201d);--link:light-dark(#00695a,#8fd9c4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.62 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+a{color:var(--link)}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;letter-spacing:-.01em}
+header{background:var(--g);color:#fff}
+.hero{max-width:1240px;margin:0 auto;padding:48px 20px 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center}
+.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 20px;color:#fff}
+.hero .sum{color:var(--lime);font-size:17px}
+.hero .sum a{color:#fff}
+.hero .sum code{background:#ffffff1f;color:#fff}
+.kicker{color:var(--lime);font-size:14px;margin:0 0 12px;opacity:.85}
+.hero figure{margin:0;background:light-dark(#fff,#0f1513);border-radius:14px;padding:18px;color:var(--ink)}
+.hero figcaption{font-size:14px;color:var(--mute);margin-top:10px}
+nav{background:light-dark(#f0f6f2,#121b18);border-bottom:1px solid var(--line)}
+nav .scroll{max-width:1240px;margin:0 auto;display:flex;gap:6px;padding:10px 20px;white-space:nowrap}
+nav a{text-decoration:none;color:var(--ink);font-size:14px;padding:8px 12px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+nav a:hover,nav a:focus-visible{border-color:var(--g);outline:none;box-shadow:0 0 0 2px var(--link)}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:5}}
+main{max-width:1240px;margin:0 auto;padding:24px 20px 80px}
+main>*{max-width:760px;margin-inline:auto}
+main>.dia,main>.scroll,main>.code{max-width:1040px}
+main h2{font-size:clamp(26px,3.4vw,36px);margin:64px auto 16px;padding-top:24px;border-top:3px solid var(--g)}
+:root[data-theme=dark] main h2{border-top-color:var(--lime)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) main h2{border-top-color:var(--lime)}}
+main h3{font-size:22px;margin:40px auto 10px}
+main h4{font-size:17px;margin:28px auto 8px}
+p,li{max-width:70ch}
+code{font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--card);padding:1px 5px;border-radius:5px}
+.code{position:relative;margin:18px auto}
+.code pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
+.code pre code{background:none;padding:0;overflow-wrap:normal}
+.copy{position:absolute;top:8px;right:8px;font:500 13px Inter,sans-serif;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--link)}
+.dia{margin:28px auto 6px;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow-x:auto;text-align:center}
+.dia svg{max-width:100%;height:auto}
+.wait{color:var(--mute);font-size:14px;margin:0 auto}
+.cap{font-size:14px;color:var(--mute);margin:6px auto 22px;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:18px 0}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-family:"Inter Tight",Inter,sans-serif;background:var(--card);white-space:nowrap}
+td code{font-size:13px}
+blockquote{border-left:4px solid var(--coral);margin:18px auto;padding:4px 18px;color:var(--mute)}
+hr{border:0;border-top:1px solid var(--line)}
+footer{background:var(--g);color:var(--lime);padding:28px 20px;font-size:14px;text-align:center}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:32px}}
+@media(max-width:600px){table{font-size:13px}body{font-size:16px}}
+</style>
+</head>
+<body>
+<header><div class="hero">
+<div><p class="kicker">vian research · December 2026</p><h1>Build robust agent loops one layer at a time</h1><div class="sum"><p>Every production AI agent runs the same simple loop, which fits in six lines of code. It sends the conversation to a model, runs any tools the model asks for, appends the results, and repeats until the model answers without asking for a tool. Claude Code, OpenAI's Codex, Gemini CLI, the OpenAI Agents SDK, OpenHands, LangGraph, Pydantic AI, the Vercel AI SDK and goose all work this way. A source-code study of eleven coding harnesses found that "all eleven systems implement variations of the ReAct pattern" (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>). What makes one harness robust and another fragile is the set of layers wrapped around that loop, each added to fix a specific failure. Parallel tools fix slowness. Streaming commits fix corrupted history. Typed stop reasons fix runaway or silent endings. Reasoning replay fixes lost thinking. Compaction fixes context overflow and "context rot". Durable pauses fix approvals. Journaling fixes crashes. Fingerprinted stuck detection fixes doom loops. External verifiers fix false "done" claims. Sub-agents fix context limits, and outer loops fix multi-hour work. Two late-2026 changes reshape the design. First, vendors now bind the model's hidden reasoning to the exact prior conversation, so a modern loop must treat its history as <strong>append-only</strong>. Second, measured evidence now exists for several guards: a snapshot that includes tool results recovers crashed runs <strong>losslessly</strong> (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2612.00477">arXiv 2612.00477</a>), and a stuck detector cut one demo's tool calls from <strong>314 to 64</strong> (<a target="_blank" rel="noopener" href="https://openrouter.ai/blog/tutorials/ai-agent-infinite-loop/">OpenRouter</a>). For vian, which must drive LLMs, decision models, RL policies and rules engines, the evidence points to a small loop that does not care which kind of decider it hosts. All the guards live in an ordered pipeline of pluggable policies, an append-only journal is the source of truth, and every run ends with a typed reason that says whether it finished naturally ("terminated") or was cut off ("truncated"). This report builds that loop from first principles, one concern at a time. It explains what each layer solves and how production harnesses implement it, then gives a concrete recommended architecture for vian, with 20 diagrams along the way.</p></div></div>
+<figure><div class="dia" data-i="0" style="margin:0;border:0;padding:0;background:none"><p class="wait">Drawing diagram…</p></div><figcaption><p>Diagram 1. The basic agent loop: sample, act, observe, repeat until the model stops asking for tools.</p></figcaption></figure>
+</div></header>
+<nav aria-label="Sections"><div class="scroll"><a href="#a-short-vocabulary-before-we-start">A short vocabulary before we start</a><a href="#the-whole-loop-fits-in-six-lines">The whole loop fits in six lines</a><a href="#fourteen-concerns-turn-six-lines-into-a-production-harness">Fourteen concerns turn six lines into a…</a><a href="#why-loops-fail-and-which-layer-fixes-each-failure">Why loops fail, and which layer fixes each…</a><a href="#the-old-loop-patterns-survived-only-as-overlays-on-this-core">The old loop patterns survived only as…</a><a href="#how-the-major-harnesses-implement-each-concern">How the major harnesses implement each concern</a><a href="#recommendation-for-vian-a-decider-agnostic-step-machine-with-ordered-policies">Recommendation for vian: a decider-agnostic…</a><a href="#conclusion">Conclusion</a></div></nav>
+<main>
+<h2 id="a-short-vocabulary-before-we-start">A short vocabulary before we start</h2>
+<p>The words below are used precisely throughout. Several of them, especially <em>turn</em> and <em>step</em>, are used loosely elsewhere, and confusing them causes real bugs.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Plain meaning in this report</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Harness</strong></td>
+<td>The program around the model that runs the loop: it calls the model, runs tools, keeps history and enforces limits. Claude Code and Codex are harnesses.</td>
+</tr>
+<tr>
+<td><strong>Decider</strong></td>
+<td>Whatever chooses the next action. Usually an LLM, but in vian it can also be an RL policy, a decision model (a classifier that answers typed questions) or a rules engine.</td>
+</tr>
+<tr>
+<td><strong>Tool</strong></td>
+<td>A function the model may ask the harness to run, such as <code>run_tests</code> or <code>read_file</code>. It is described to the model by a name, a description and a JSON schema for its arguments.</td>
+</tr>
+<tr>
+<td><strong>Tool call</strong></td>
+<td>The model's request to run one tool with specific arguments. It carries an <strong>ID</strong> so its result can be matched to it.</td>
+</tr>
+<tr>
+<td><strong>Tool result</strong></td>
+<td>What the harness sends back after running a tool call, tagged with the same ID. Errors are results too.</td>
+</tr>
+<tr>
+<td><strong>Step</strong></td>
+<td>One model call (one request and one response).</td>
+</tr>
+<tr>
+<td><strong>Turn</strong></td>
+<td>Everything that happens between one user message and the final answer to it. A turn usually contains many steps. Anthropic puts it this way: "A tool loop is one assistant turn, however many requests it takes" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use">Anthropic</a>).</td>
+</tr>
+<tr>
+<td><strong>Run</strong></td>
+<td>One invocation of the loop from start to a terminal outcome. It may cover one or several turns.</td>
+</tr>
+<tr>
+<td><strong>Transcript / history</strong></td>
+<td>The ordered list of messages sent to the model on every step.</td>
+</tr>
+<tr>
+<td><strong>Token</strong></td>
+<td>The unit models read and write, roughly three-quarters of an English word. Prices and limits are counted in tokens.</td>
+</tr>
+<tr>
+<td><strong>Context window</strong></td>
+<td>The maximum number of tokens the model can read in one request.</td>
+</tr>
+<tr>
+<td><strong>Prompt cache</strong></td>
+<td>A provider feature that stores the processed beginning (the "prefix") of a request, so re-sending that prefix is much cheaper and faster.</td>
+</tr>
+<tr>
+<td><strong>Stop reason</strong></td>
+<td>The provider's label for why a response ended, for example <code>tool_use</code> (wants a tool) or <code>end_turn</code> (finished).</td>
+</tr>
+<tr>
+<td><strong>Terminated vs truncated</strong></td>
+<td>Borrowed from Gymnasium, the reinforcement-learning standard. <em>Terminated</em> means the task itself ended (answer given, goal reached). <em>Truncated</em> means an outside limit stopped it (step cap, budget, timeout) (<a target="_blank" rel="noopener" href="https://gymnasium.farama.org/api/env/">Gymnasium</a>).</td>
+</tr>
+<tr>
+<td><strong>Compaction</strong></td>
+<td>Replacing older parts of the history with a summary so the conversation fits the context window.</td>
+</tr>
+<tr>
+<td><strong>Sub-agent</strong></td>
+<td>A second loop started by the first one to do a piece of work in its own fresh context.</td>
+</tr>
+<tr>
+<td><strong>Outer loop</strong></td>
+<td>A loop that treats one complete agent run as a single step, for example "keep re-running the agent until all tests pass".</td>
+</tr>
+<tr>
+<td><strong>Verifier</strong></td>
+<td>Anything that checks the agent's work and says pass or fail: tests, a linter, a schema validator, a rules engine or a judge model.</td>
+</tr>
+<tr>
+<td><strong>Journal</strong></td>
+<td>An append-only log of every completed step, used to resume after a crash.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-whole-loop-fits-in-six-lines">The whole loop fits in six lines</h2>
+<h3 id="the-problem-it-solves">The problem it solves</h3>
+<p>A language model on its own can only produce text. It cannot look at your files, run your tests or check today's weather. The agent loop solves this by letting the model <em>ask</em> for actions and then <em>see</em> their results before deciding what to do next. This interleaving of reasoning, acting and observing is the ReAct pattern from 2022 (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2210.03629">arXiv 2210.03629</a>). It became the universal core of production agents because it keeps every decision grounded in fresh evidence.</p>
+<h3 id="how-it-works">How it works</h3>
+<p>Here is the entire idea in Python-like pseudocode:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-python">messages = [user_message(task)]
+while True:
+    reply = model(system_prompt, tools, messages)   # one step
+    messages.append(reply)                          # keep the model's message as-is
+    if not reply.tool_calls:                        # no tool requested = finished
+        return reply.text
+    messages.append(tool_results([run(c) for c in reply.tool_calls]))
+</code></pre></div>
+<p>The model never runs anything itself. It emits structured tool calls, and the harness decides whether and how to execute them. The loop ends naturally when a response contains no tool calls. Anthropic's official client loop spells out the same five steps: run each <code>tool_use</code> block, append the response "unchanged" as an assistant message, add a user message with "one <code>tool_result</code> block for each <code>tool_use</code> block in that content, even if the tool failed", re-send with the same tools, and repeat while <code>stop_reason</code> is <code>tool_use</code> (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">Anthropic: Handle tool calls</a>).</p>
+<h3 id="one-turn-message-by-message">One turn, message by message</h3>
+<p>A concrete example makes the vocabulary real. A user asks a coding agent, "<code>test_parse_dates</code> is failing, fix it." The table shows the history after each step, in Anthropic's wire format. Note that the model makes five requests (five <strong>steps</strong>) inside a single <strong>turn</strong>, and that tool results travel inside <code>user</code> messages: the Claude API has no separate <code>tool</code> role (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">Anthropic</a>).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Role</th>
+<th>Content</th>
+<th>Stop reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>user</td>
+<td>"test_parse_dates is failing, fix it."</td>
+<td>—</td>
+</tr>
+<tr>
+<td>2</td>
+<td>assistant</td>
+<td><code>tool_use</code> id=t1 <code>run_tests(path="tests/test_dates.py")</code></td>
+<td><code>tool_use</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>user</td>
+<td><code>tool_result</code> t1: "1 failed: expected 2026-01-02, got 2026-02-01"</td>
+<td>—</td>
+</tr>
+<tr>
+<td>4</td>
+<td>assistant</td>
+<td><code>tool_use</code> t2 <code>read_file("parser.py")</code> and <code>tool_use</code> t3 <code>grep("strptime")</code></td>
+<td><code>tool_use</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>user</td>
+<td><code>tool_result</code> t2 (file text), <code>tool_result</code> t3 (two matches)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>6</td>
+<td>assistant</td>
+<td><code>tool_use</code> t4 <code>edit_file(...)</code> swapping <code>%m</code> and <code>%d</code></td>
+<td><code>tool_use</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>user</td>
+<td><code>tool_result</code> t4: "ok"</td>
+<td>—</td>
+</tr>
+<tr>
+<td>8</td>
+<td>assistant</td>
+<td><code>tool_use</code> t5 <code>run_tests(...)</code></td>
+<td><code>tool_use</code></td>
+</tr>
+<tr>
+<td>9</td>
+<td>user</td>
+<td><code>tool_result</code> t5: "all passed"</td>
+<td>—</td>
+</tr>
+<tr>
+<td>10</td>
+<td>assistant</td>
+<td>"Fixed: the format string had day and month swapped."</td>
+<td><code>end_turn</code></td>
+</tr>
+</tbody>
+</table></div>
+<div class="dia" data-i="1"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 2. One turn of five steps. The model asks, the harness acts, and every request re-sends the whole history.</p>
+<h3 id="the-same-loop-in-three-wire-formats">The same loop in three wire formats</h3>
+<p>The providers encode the same idea differently, and a model-agnostic harness must translate between them. Anthropic uses <code>tool_use</code> and <code>tool_result</code> content blocks paired by <code>id</code>/<code>tool_use_id</code>, with <code>stop_reason: end_turn</code> meaning "done". OpenAI's Responses API uses <code>function_call</code> and <code>function_call_output</code> items paired by <code>call_id</code>, and has no explicit done flag: a response without <code>function_call</code> items is the final answer (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI function calling</a>). Gemini uses <code>functionCall</code> and <code>functionResponse</code> parts paired by <code>id</code>, with <code>finishReason: STOP</code> (<a target="_blank" rel="noopener" href="https://aistudio.google.com/api-reference/generate-content">Gemini API reference</a>).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Anthropic Messages</th>
+<th>OpenAI Responses</th>
+<th>Gemini generateContent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model asks for a tool</td>
+<td><code>tool_use</code> block</td>
+<td><code>function_call</code> item</td>
+<td><code>functionCall</code> part</td>
+</tr>
+<tr>
+<td>Harness returns a result</td>
+<td><code>tool_result</code> block in a <code>user</code> message</td>
+<td><code>function_call_output</code> item</td>
+<td><code>functionResponse</code> part</td>
+</tr>
+<tr>
+<td>Pairing key</td>
+<td><code>id</code> / <code>tool_use_id</code></td>
+<td><code>call_id</code></td>
+<td><code>id</code></td>
+</tr>
+<tr>
+<td>Failure flag</td>
+<td><code>is_error: true</code></td>
+<td>error text in <code>output</code></td>
+<td><code>"error"</code> key in <code>response</code></td>
+</tr>
+<tr>
+<td>"Done" signal</td>
+<td><code>stop_reason: end_turn</code></td>
+<td>no <code>function_call</code> items</td>
+<td><code>finishReason: STOP</code> with no <code>functionCall</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Two pairing rules trip up new harnesses. On Anthropic, "the <code>tool_result</code> blocks must come FIRST in the content array. Any text must come AFTER all tool results", and breaking this returns a 400 error reading "tool_use ids were found without tool_result blocks immediately after" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">Anthropic</a>). Adding text right after tool results also tends to produce empty <code>end_turn</code> responses (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons">Anthropic: stop reasons</a>). The general lesson is that <strong>every tool call must get exactly one result, placed immediately after it</strong>. Every later layer in this report has to respect that invariant, including cancellation, approvals and steering.</p>
+<h2 id="fourteen-concerns-turn-six-lines-into-a-production-harness">Fourteen concerns turn six lines into a production harness</h2>
+<p>The six-line loop works in a demo and fails in production. Each layer below starts with the failure it prevents, then shows how real harnesses build it. The layers are additive: a robust loop has all of them.</p>
+<h3 id="layer-1-errors-become-results-not-exceptions">Layer 1: errors become results, not exceptions</h3>
+<p><strong>The problem.</strong> Tools fail constantly: files are missing, commands time out, arguments are malformed. If a tool error throws an exception out of the loop, the whole run dies over a recoverable mistake.</p>
+<p><strong>How it works.</strong> Every mature harness turns a tool failure into a normal tool result marked as an error, so the model can read it and adapt. Anthropic returns <code>tool_result</code> with <code>is_error: true</code>, while warning that Claude "might then call the tool again ... so limit how many retries your loop allows" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">Anthropic</a>). The OpenAI Agents SDK's per-tool timeout defaults to <code>"error_as_result"</code>, and an unknown tool name produces a model-visible "tool not found" output (<a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/blob/main/src/agents/tool.py">tool.py</a>). Manus argues that keeping failed actions and stack traces in context lets the model "update its beliefs" (<a target="_blank" rel="noopener" href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">Manus</a>). Malformed arguments get a layered defence: strict or constrained decoding where the provider supports it (<code>strict: true</code> on Anthropic guarantees schema-valid inputs), then heuristic JSON repair, then schema validation, then the validation error returned as a tool error (<a target="_blank" rel="noopener" href="https://pydantic.dev/docs/ai/harness/repair-tool-arguments/">Pydantic AI</a>). One subtle trap: a hallucinated tool name left verbatim in history can make the provider reject the <em>next</em> request, so harnesses replace it with a placeholder and a synthetic error (<a target="_blank" rel="noopener" href="https://forum.langchain.com/t/message-function-name-was-web-search-243532335-e-but-must-be-a-z-a-z-0-9-or-contain-underscores-dashes-and-non-consecutive-dots-with-a-maximum-length-of-256/2968">LangChain forum</a>).</p>
+<h3 id="layer-2-parallel-tools-under-a-readerswriter-rule">Layer 2: parallel tools under a readers–writer rule</h3>
+<p><strong>The problem.</strong> In the example above, the model asked for <code>read_file</code> and <code>grep</code> at once. Running them one after another wastes time. Running <em>everything</em> in parallel is dangerous: two edits to the same file, or an edit racing a test run, corrupt the workspace.</p>
+<p><strong>How it works.</strong> The industry converged on the database "readers–writer lock" idea. Tools that only read run together; tools that change state run alone, as barriers. Codex gives parallel-safe tools a read lock and all other tools a write lock on a shared <code>RwLock</code>, so an exclusive tool waits for every reader and blocks everyone else (<a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/parallel.rs">parallel.rs</a>). Claude's Agent SDK states it plainly: "Read-only tools (like <code>Read</code>, <code>Glob</code>, <code>Grep</code>, and MCP tools marked as read-only) can run concurrently. Tools that modify state (like <code>Edit</code>, <code>Write</code>, and <code>Bash</code>) run sequentially", and custom tools default to sequential unless marked <code>readOnlyHint</code> (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">Agent SDK</a>). Pydantic AI defines the barrier precisely: "A <code>sequential=True</code> tool is a barrier: tools emitted before it complete first, it runs alone, and tools emitted after it start only once it finishes" (<a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/tool_manager.py">tool_manager.py</a>). Gemini CLI batches only <em>contiguous</em> parallelizable calls, forces edit tools to be serial, and lets the model demand ordering with <code>wait_for_previous: true</code> (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/scheduler/scheduler.ts">scheduler.ts</a>). Whatever the execution order, results go back <strong>in the order the model emitted the calls</strong> (Vercel's <code>mapWithConcurrency</code> "preserv[es] result order") (<a target="_blank" rel="noopener" href="https://github.com/vercel/ai/blob/main/packages/ai/src/generate-text/tool-call-concurrency.ts">tool-call-concurrency.ts</a>).</p>
+<div class="dia" data-i="2"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 3. Readers–writer dispatch: reads overlap, writes are exclusive barriers, and results keep the model's order.</p>
+<h3 id="layer-3-streaming-and-committing-only-complete-messages">Layer 3: streaming, and committing only complete messages</h3>
+<p><strong>The problem.</strong> Users want to see output as it is generated, so harnesses stream. But a stream can die halfway. If the harness has already added half a message to history, or started running a tool whose arguments were cut off, the transcript is corrupt and the side effect is wrong.</p>
+<p><strong>How it works.</strong> Tool-call arguments stream as <em>fragments of a JSON string</em>. On Anthropic the event order is <code>message_start</code>, then for each content block <code>content_block_start</code>, many <code>content_block_delta</code>s and <code>content_block_stop</code>, then <code>message_delta</code> (which carries the stop reason and usage) and <code>message_stop</code>. Anthropic notes that "the deltas are <em>partial JSON strings</em>, whereas the final <code>tool_use.input</code> is always an <em>object</em>", so you accumulate and parse only at <code>content_block_stop</code> (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/streaming">Anthropic streaming</a>). OpenAI's equivalent closing events are <code>response.function_call_arguments.done</code> and <code>response.output_item.done</code> (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI</a>). Harnesses then choose between two dispatch strategies. "Commit at message end" waits for the whole response and is what most frameworks do. "Dispatch at block end" starts each tool as soon as its block closes, overlapping tool time with generation. Codex does this by racing the next stream event against in-flight tool futures and cancellation inside a <code>tokio::select!</code> (<a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs">codex turn.rs</a>). Either way, the <strong>history</strong> is committed only after the full response arrives. The practitioner rule is blunt: "Never store a half-finished assistant message. A partial <code>tool_use</code> block has incomplete input, and running it is a bug" (<a target="_blank" rel="noopener" href="https://dev.to/agentwrightapp/claude-api-errors-in-an-agent-loop-what-to-retry-what-to-surface-and-what-never-to-run-twice-4em6">Agentwright</a>). Pydantic AI adds a related rule: if the consumer stops reading early, the node still runs the stream to completion, so a step is never half-applied (<a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/_agent_graph.py">_agent_graph.py</a>).</p>
+<div class="dia" data-i="3"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 4. Streaming: buffer argument fragments per block, parse at block close, and commit history only at message end.</p>
+<p>Transport failures belong in this layer too. The practitioner consensus for late 2026 is "4xx means change the request; 429/5xx mean wait and resend". In practice, 400, 401, 403, 404 and 413 surface as bugs, 429 honours <code>retry-after</code>, and 500, 529 (overloaded) and connection errors back off or fail over to another model (<a target="_blank" rel="noopener" href="https://dev.to/agentwrightapp/claude-api-errors-in-an-agent-loop-what-to-retry-what-to-surface-and-what-never-to-run-twice-4em6">Agentwright</a>). Two traps recur. SDKs already retry (the Anthropic TypeScript SDK retries twice by default), so a harness retry loop on top multiplies requests. SDK retries also cover only failures <em>before</em> the response starts; a mid-stream failure reaches your code. Stalled streams need a time-to-first-token timeout plus an inter-chunk idle timeout of roughly 30–60 seconds (<a target="_blank" rel="noopener" href="https://learnbackend.com/guides/llm-api-retries-timeouts-fallbacks/">LearnBackend</a>). The rule that ties this together: <strong>retry the model call, never the side effect.</strong></p>
+<h3 id="layer-4-deciding-when-to-stop-is-a-multi-input-decision">Layer 4: deciding when to stop is a multi-input decision</h3>
+<p><strong>The problem.</strong> "Stop when there are no tool calls" is too simple. Models stop early, never stop, get truncated by <code>max_tokens</code>, refuse, or pause. Users type new instructions mid-run. And when a limit fires, a bare exception throws away everything the agent learned.</p>
+<p><strong>How it works.</strong> The provider's stop reason is the first input. Anthropic documents exactly seven values: <code>end_turn</code>, <code>max_tokens</code>, <code>stop_sequence</code>, <code>tool_use</code>, <code>pause_turn</code>, <code>refusal</code> and <code>model_context_window_exceeded</code> (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons">Anthropic: stop reasons</a>). Each needs its own handling:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Stop reason</th>
+<th>What it means</th>
+<th>Correct loop reaction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tool_use</code></td>
+<td>Model wants a client tool</td>
+<td>Run tools, send one result per call, continue</td>
+</tr>
+<tr>
+<td><code>end_turn</code></td>
+<td>Model believes it is finished</td>
+<td>Run stop checks (verification, stop hooks), then finish</td>
+</tr>
+<tr>
+<td><code>max_tokens</code></td>
+<td>Output limit hit, possibly mid-<code>tool_use</code></td>
+<td>If the last block is an incomplete <code>tool_use</code>, retry with a higher limit; never execute it</td>
+</tr>
+<tr>
+<td><code>pause_turn</code></td>
+<td>Server-side tool loop hit its iteration limit (default 10)</td>
+<td>Re-send the paused content unchanged, add no user message</td>
+</tr>
+<tr>
+<td><code>refusal</code></td>
+<td>Policy refusal, returned as HTTP 200</td>
+<td>Report it, or retry on a fallback model</td>
+</tr>
+<tr>
+<td><code>model_context_window_exceeded</code></td>
+<td>Response filled the window</td>
+<td>Treat as truncated; compact, then retry</td>
+</tr>
+</tbody>
+</table></div>
+<p>Gemini adds loop-relevant values such as <code>MALFORMED_FUNCTION_CALL</code>, <code>TOO_MANY_TOOL_CALLS</code> and <code>MISSING_THOUGHT_SIGNATURE</code> (<a target="_blank" rel="noopener" href="https://aistudio.google.com/api-reference/generate-content">Gemini API</a>).</p>
+<p>Mature harnesses then combine the stop reason with other inputs. Codex computes <code>needs_follow_up = model_needs_follow_up || has_pending_input || resume_prompt</code>, compacts mid-turn if needed, and only then runs Stop hooks (<a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs">turn.rs</a>). Unofficial analyses of a leaked March 2026 Claude Code build count eight or nine distinct <code>continue</code> sites. Examples are reactive compaction after an HTTP 413, recovery after <code>max_tokens</code> (up to three times), a stop-hook block and a token-budget continuation, and the loop records <em>why</em> it continued in a <code>transition.reason</code> field (<a target="_blank" rel="noopener" href="https://dev.to/harrisonsec/claude-code-deep-dive-part-2-the-1421-line-while-loop-that-runs-everything-121">harrisonsec, DEV</a>). Claude Code's hooks make the stop decision programmable: a <code>Stop</code> hook that exits with code 2 "prevents Claude from stopping, continues the conversation", which is the mechanism behind goal and Ralph plugins (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/hooks">hooks reference</a>).</p>
+<p>Hard caps are the last input, and their defaults differ by more than two orders of magnitude. That spread shows there is no consensus number:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Harness</th>
+<th>Default cap</th>
+<th>What happens at the cap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Agent SDK</td>
+<td>none (<code>max_turns</code>, <code>max_budget_usd</code> unset)</td>
+<td><code>error_max_turns</code> / <code>error_max_budget_usd</code> result (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">docs</a>)</td>
+</tr>
+<tr>
+<td>OpenAI Agents SDK</td>
+<td>10 turns</td>
+<td><code>MaxTurnsExceeded</code>, unless an error handler supplies output (<a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/blob/main/src/agents/run_config.py">run_config.py</a>)</td>
+</tr>
+<tr>
+<td>Vercel AI SDK</td>
+<td>1 step (<code>generateText</code>), 20 (<code>ToolLoopAgent</code>)</td>
+<td><code>stopWhen</code> ends the loop (<a target="_blank" rel="noopener" href="https://github.com/vercel/ai/blob/main/packages/ai/src/generate-text/generate-text.ts">generate-text.ts</a>)</td>
+</tr>
+<tr>
+<td>smolagents</td>
+<td>20 steps</td>
+<td>one extra call to synthesize a final answer (<a target="_blank" rel="noopener" href="https://github.com/huggingface/smolagents/blob/main/src/smolagents/agents.py">agents.py</a>)</td>
+</tr>
+<tr>
+<td>Pydantic AI</td>
+<td>50 requests</td>
+<td><code>UsageLimitExceeded</code>; warns at 80% (<a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/usage.py">usage.py</a>)</td>
+</tr>
+<tr>
+<td>Gemini CLI</td>
+<td>100 per prompt, 30 per sub-agent</td>
+<td>sub-agents get a 60-second grace turn (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/agents/local-executor.ts">local-executor.ts</a>)</td>
+</tr>
+<tr>
+<td>OpenHands</td>
+<td>500 iterations</td>
+<td><code>MaxIterationsReached</code> (<a target="_blank" rel="noopener" href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py">local_conversation.py</a>)</td>
+</tr>
+<tr>
+<td>LangGraph</td>
+<td>10,007 super-steps</td>
+<td><code>GraphRecursionError</code> (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The best systems end gracefully rather than throwing. Gemini's sub-agents get a final 60-second chance ("You MUST call <code>complete_task</code> immediately with your best answer"), smolagents makes one more call to write a final answer, and goose asks the user "Would you like me to continue?" (<a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/max_turns.rs">max_turns.rs</a>). Budget timing matters as well. The Claude Agent SDK checks its budget <em>after</em> each response, so spend can overshoot by one response plus any running sub-agents, while Pydantic AI checks token limits <em>before</em> the next request (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">Agent SDK</a>; <a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/usage.py">usage.py</a>).</p>
+<p>Put together, the loop is a small state machine. No vendor publishes one, so the diagram below is a reconstruction from the cited behaviour of Claude's SDK (<code>terminal_reason</code> values such as <code>aborted_streaming</code> and <code>aborted_tools</code>), the OpenAI Agents SDK's <code>NextStep*</code> types, OpenHands' RUNNING/PAUSED/STUCK/FINISHED statuses and Vercel's <code>shouldStartNextStep</code> (<a target="_blank" rel="noopener" href="https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/types.py">types.py</a>; <a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/blob/main/src/agents/run_internal/turn_resolution.py">turn_resolution.py</a>).</p>
+<div class="dia" data-i="4"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 5. The loop as a state machine, with pause, resume and cancel exits. Resume always re-enters at a step boundary, never mid-call.</p>
+<p>One consequence of the pairing rule deserves emphasis. If the user cancels while tools are running, the harness must still write a result for every outstanding call before the next request, or the API rejects the history. goose does exactly this, synthesizing "Tool call was interrupted before completing" for every pending request (<a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/machine.rs">machine.rs</a>).</p>
+<h3 id="layer-5-thinking-carried-forward-byte-for-byte">Layer 5: thinking, carried forward byte-for-byte</h3>
+<p><strong>The problem.</strong> Reasoning models "think" before they answer, and that thinking is most valuable <em>between</em> tool calls: deciding what the last result means and what to try next. If the harness drops or edits the thinking when it sends the next request, the model loses its train of thought, or the request fails outright.</p>
+<p><strong>How it works.</strong> All four major API families now return reasoning as an opaque artifact attached to the assistant message, and require it to be sent back unchanged inside a tool loop. On Anthropic, thinking blocks hold "a summary or no text, never the raw thinking", plus a <code>signature</code>, "an encrypted copy of the full thinking" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/thinking">Anthropic: Thinking</a>). The loop rule is: "send the assistant message whole, with every <code>thinking</code> and <code>redacted_thinking</code> block in its original order". Editing or reordering returns a 400; dropping all blocks silently loses the reasoning (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use">Anthropic: Thinking with tool use</a>). OpenAI says "any reasoning items returned in model responses with tool calls must also be passed back with tool call outputs" (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI</a>). Gemini 3 and 4 "must pass back thought signatures during function calling, otherwise you will get a validation error" (<a target="_blank" rel="noopener" href="https://aistudio.google.com/docs/thought-signatures?generate-content=true">Google</a>). DeepSeek returns plaintext <code>reasoning_content</code> that "must be fully passed back" in tool loops or the API returns 400 (<a target="_blank" rel="noopener" href="https://api-docs.deepseek.com/guides/thinking_mode">DeepSeek</a>).</p>
+<div class="dia" data-i="5"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 6. Thinking blocks ride along inside the assistant message and must be replayed exactly on the next step.</p>
+<p>Late 2026 added a stricter rule that changes loop design. On the newest Claude models (Opus, Sonnet and Haiku 5.5, Fable and Mythos 5.x), a thinking block is bound to "<code>system</code>, <code>tools</code>, and every earlier message. If any of them changes, the block fails the prefix check, and the request can get a 400 error. So only add to a conversation" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/preserved-thinking">Anthropic: Preserved thinking</a>). OpenAI's newer models likewise "drop reasoning items that follow a prefix change", where a prefix change includes shortening a tool result, rewriting a developer message or summarizing older turns (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/keep-prefix-unchanged.md">OpenAI</a>). Both APIs report silent drops in an <code>input_transformations</code> field, which a harness should watch. The practical consequence: <strong>a modern loop's history is append-only</strong>. Three more hazards follow. Changing the thinking setting mid-turn on Anthropic does not error; "It serves that request with thinking off and can strip thinking blocks" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use">Anthropic</a>). Forced tool choice (<code>tool_choice: any</code> or a specific tool) returns a 400 on Opus 5.5, Sonnet 5.5 and Fable/Mythos 5.1–5.2, so a harness cannot force a <code>finish</code> tool there (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools">Anthropic: Define tools</a>). And opaque reasoning is account-bound: OpenAI encrypted content "only verifies in the issuing organization" (<a target="_blank" rel="noopener" href="https://pydantic.dev/docs/ai/advanced-features/thinking/">Pydantic AI</a>), so a gateway that load-balances one conversation across keys quietly degrades reasoning.</p>
+<p>For a model-agnostic harness, the right shape is <strong>one canonical transcript with per-provider renderers</strong>. Anthropic's guidance is "Don't remove thinking, and don't keep a separate history for each model"; blocks another model cannot read are dropped for that request without error and come back when you switch back (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/preserved-thinking">Anthropic</a>). Pydantic AI shows the cross-provider fallback: a different provider receives the reasoning "as text in the model's thinking tags rather than dropping it" (<a target="_blank" rel="noopener" href="https://pydantic.dev/docs/ai/advanced-features/thinking/">Pydantic AI</a>). LiteLLM's <code>modify_params = True</code> is the cautionary counter-example: to avoid a 400 it drops the <code>thinking</code> parameter for that turn, so the turn silently runs without reasoning (<a target="_blank" rel="noopener" href="https://docs.litellm.ai/docs/reasoning_content.md">LiteLLM</a>).</p>
+<p><strong>How much to think.</strong> Thinking is now a per-call setting (an "effort" level from roughly <code>none</code> to <code>max</code>), not a separate loop step. Anthropic's 15 December 2025 update recommends native thinking over its own earlier "think" tool "in most cases" (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/claude-think-tool">Anthropic Engineering</a>). Vendors say "Most of the gain in capability is already present at <code>high</code>", and <code>max</code> is "often for only a small gain" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/effort">Anthropic: Effort</a>). The strongest 2026 evidence favours starting low: in a study across four benchmarks, starting at the lowest effort and escalating only after a <em>verified</em> failure "matches or improves on fixed top effort across all models and benchmarks". Top effort cost up to <strong>42×</strong> more on easy tasks and sometimes failed tasks that lower effort solved (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2610.34491">arXiv 2610.34491</a>). Extra compute pays off most when a reliable checker can pick among attempts. Repeated sampling raised SWE-bench Lite from 15.9% to <strong>56%</strong> with 250 samples because tests could identify the right one, while without a verifier majority voting plateaus (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2407.21787">arXiv 2407.21787</a>, 2024). By contrast, asking the model to "reflect and try again" without outside feedback is unreliable: "LLMs struggle to self-correct their responses without external feedback" (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2310.01798">arXiv 2310.01798</a>, 2023).</p>
+<div class="dia" data-i="6"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 7. A "think more only when it is proven necessary" policy. Each rung costs more and needs an external signal.</p>
+<p>Thinking also costs money twice. It is billed as output tokens whether or not you see it, and on keep-all Claude models earlier thinking is re-billed as input "at the length of the full thinking, even when its <code>thinking</code> text is empty" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/thinking/reference/context-and-caching">Anthropic</a>). When reasoning uses up the output limit, Gemini and OpenRouter return <code>status: "incomplete"</code> with no message and still bill the reasoning (<a target="_blank" rel="noopener" href="https://openrouter.ai/docs/guides/best-practices/reasoning-tokens">OpenRouter</a>), which a loop must treat as its own failure class.</p>
+<h3 id="layer-6-context-the-resource-that-runs-out">Layer 6: context, the resource that runs out</h3>
+<p><strong>The problem.</strong> Every step re-sends the whole history, so each request is larger than the last. Long runs hit the context window, cost grows much faster than step count, and quality degrades well before the window is full.</p>
+<p><strong>How it works, first the arithmetic.</strong> Agents take tens of steps (a typical Manus task "requires around 50 tool calls"), and input dominates output by about 100:1 (<a target="_blank" rel="noopener" href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">Manus</a>). A worked example shows why. The prices are Anthropic's December 2026 list for Claude Opus 5.5: $4 per million input tokens, $5 for 5-minute cache writes, $0.20 for cache reads and $20 for output (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic pricing</a>). The task shape is an illustrative assumption: a 15,000-token fixed prefix (system prompt, tools and task), and each step adds about 2,000 tokens (500 of model output plus 1,500 of tool result).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Quantity</th>
+<th>Calculation</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Input sent at step <em>n</em></td>
+<td>15,000 + 2,000 × (<em>n</em> − 1)</td>
+<td>step 1: 15k; step 10: 33k; step 20: 53k</td>
+</tr>
+<tr>
+<td>Total input over 20 steps</td>
+<td>20 × 15k + 2k × (0 + 1 + … + 19)</td>
+<td><strong>680,000 tokens</strong></td>
+</tr>
+<tr>
+<td>Total output</td>
+<td>20 × 500</td>
+<td>10,000 tokens (a 68:1 ratio)</td>
+</tr>
+<tr>
+<td>Cost without caching</td>
+<td>680k × $4/M + 10k × $20/M</td>
+<td><strong>≈ $2.92</strong></td>
+</tr>
+<tr>
+<td>Cost with caching</td>
+<td>~627k cache reads × $0.20/M + ~53k writes × $5/M + output $0.20</td>
+<td><strong>≈ $0.60</strong> (about 5× cheaper)</td>
+</tr>
+<tr>
+<td>Doubling to 40 steps, uncached</td>
+<td>40 × 15k + 2k × 780</td>
+<td>≈ 2.16M input tokens, more than 3× the 20-step figure</td>
+</tr>
+</tbody>
+</table></div>
+<p>Input grows <strong>quadratically</strong> with step count, so prompt caching is what makes agents affordable. OpenAI's Codex team describes the same effect: with cache hits, "sampling the model is linear rather than quadratic" (<a target="_blank" rel="noopener" href="https://openai.com/index/unrolling-the-codex-agent-loop">OpenAI</a>), and Manus calls KV-cache hit rate "the single most important metric for a production-stage AI agent". No authoritative per-step latency figures were found. Latency per step is time-to-first-token, plus output tokens divided by throughput, plus tool time, and should be measured per deployment.</p>
+<p><strong>Keeping the cache warm.</strong> Caches match on an exact prefix. Anthropic builds the prefix in the order <code>tools</code>, then <code>system</code>, then <code>messages</code>, and a change at one level invalidates that level and everything after it. Adding tool results as user messages keeps the cache valid, which is the normal loop step. Anthropic allows up to four cache breakpoints and a 5-minute default lifetime that refreshes on every hit (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic: Prompt caching</a>). OpenAI caches automatically, but "Cache reuse requires the entire rendered prefix to match" (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI: Prompt caching</a>). The design rules follow directly: keep the system prompt free of timestamps, enumerate tools in a stable order (an MCP tool-ordering bug caused Codex cache misses), and append configuration changes as new messages rather than editing old ones (<a target="_blank" rel="noopener" href="https://openai.com/index/unrolling-the-codex-agent-loop">OpenAI</a>). Manus goes further and masks unavailable tools at decoding time instead of removing their definitions, to keep the prefix intact (<a target="_blank" rel="noopener" href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">Manus</a>).</p>
+<div class="dia" data-i="7"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 8. What one step sends. The stable front is cached, the history only grows, and big outputs go to files with a pointer left behind.</p>
+<p><strong>Context rot.</strong> "It fits in the window" is not the same as "the model will use it well". Chroma tested 18 models and found performance "grows increasingly unreliable as input length grows". On LongMemEval, focused prompts of about <strong>300 tokens</strong> scored significantly higher than full prompts of about <strong>113k tokens</strong> for every model family (<a target="_blank" rel="noopener" href="https://www.trychroma.com/research/context-rot">Chroma</a>, 2025). The OpenDev terminal agent saw system-prompt rules stop being followed after about 15 tool calls (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>). Smaller, focused context is a quality lever as well as a cost lever. The Chroma results come from 2025 models, and no replication on December 2026 frontier models was found.</p>
+<p><strong>The reduction ladder, cheapest first.</strong> Harnesses shrink context in order of cost and risk. The cheapest move is <strong>offloading</strong>: OpenDev writes tool outputs over 8,000 characters to files and keeps a 500-character preview, and Manus keeps compression "restorable" by dropping content but keeping the path or URL. Next is <strong>clearing</strong>: Anthropic's <code>clear_tool_uses_20250919</code> context edit triggers at 100k tokens by default and keeps the last three tool uses (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/context-editing">Anthropic: Context editing</a>). Anthropic calls tool-result clearing the "safest lightest touch" (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Anthropic</a>). Then comes <strong>compaction</strong> (summarizing). Anthropic's threshold compaction defaults to a 150,000-token trigger (minimum 50,000). It returns a <code>compaction</code> block, and the API "automatically drops all content blocks prior to the <code>compaction</code> block" on later requests (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/compaction-threshold">Anthropic</a>). Its newer on-demand compaction is "recommended wherever it is available", and is the only option that keeps retained turns' thinking valid on preserved-thinking models (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/build-with-claude/compaction">Anthropic: Compaction</a>). OpenAI's <code>/responses/compact</code> returns an encrypted compaction item; for custom compaction, "place the compacted item at the end of the model's context" (<a target="_blank" rel="noopener" href="https://developers.openai.com/api/docs/guides/keep-prefix-unchanged.md">OpenAI</a>). The last resort is a <strong>fresh restart</strong> from durable notes. OpenDev's staged ladder (warn at 70%, mask at 80%, prune at 85%, keep only recent outputs at 90%, summarize at 99%) cut peak observation context by about 54%, doubled session length from 15–20 to 30–40 turns, and cut cached-input cost by about 88% (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>). Gemini CLI compresses at 50% and keeps the newest 30% (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/context/chatCompressionService.ts">chatCompressionService.ts</a>).</p>
+<div class="dia" data-i="8"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 9. The context-pressure ladder: cheap, reversible moves first, summarization late, fresh restart last.</p>
+<p>Two cautions apply. Every reduction step edits history, so it breaks the cache at that point and, on the newest models, can invalidate later reasoning. That is why vendors push native or end-appended compaction, with each compaction treated as a deliberate boundary. And summarizing earlier summaries accumulates errors, so OpenDev regenerates summaries from the full history instead (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>).</p>
+<p><strong>Memory beyond the window.</strong> Compaction decides what to forget, and memory decides what must survive. Anthropic's client-side memory tool lets Claude <code>view</code>, <code>create</code>, <code>str_replace</code>, <code>insert</code>, <code>delete</code> and <code>rename</code> files under <code>/memories</code>. The API injects the instruction "ASSUME INTERRUPTION: Your context window might be reset at any moment", and the docs recommend pairing it with compaction: "compaction keeps the active context small… and memory preserves the information that must survive summarization" (<a target="_blank" rel="noopener" href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool">Anthropic: Memory tool</a>). Letta (the successor to MemGPT) uses a four-tier hierarchy: in-context editable memory blocks, partly loaded files, an archival vector store, and external retrieval (<a target="_blank" rel="noopener" href="https://docs.letta.com/guides/agents/context-hierarchy">Letta</a>). Production long-runners mostly use plain files. Codex long runs keep <code>prompt.md</code>, <code>plans.md</code>, <code>implement.md</code> and <code>documentation.md</code> (<a target="_blank" rel="noopener" href="https://developers.openai.com/blog/run-long-horizon-tasks-with-codex">OpenAI</a>), and Manus rewrites a <code>todo.md</code> so it is "reciting its objectives into the end of the context" (<a target="_blank" rel="noopener" href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">Manus</a>).</p>
+<h3 id="layer-7-approvals-and-steering-as-durable-pauses">Layer 7: approvals and steering as durable pauses</h3>
+<p><strong>The problem.</strong> Some actions need a human yes, such as deleting a branch, sending an email or paying an invoice. A loop that blocks a thread while waiting cannot survive a deploy, a laptop lid closing or a multi-day wait. Users also want to redirect a running agent ("use the staging database instead") without breaking it.</p>
+<p><strong>How it works.</strong> Approvals converged on one design: <strong>the loop returns a serializable "pending decision" state</strong> instead of blocking. In the OpenAI Agents SDK, a tool with <code>needs_approval</code> produces <code>NextStepInterruption</code>, and the run returns. The caller approves or rejects on a <code>RunState</code> that serializes with <code>to_json</code>, then resumes (<a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/blob/main/src/agents/run_state.py">run_state.py</a>). OpenHands sets <code>WAITING_FOR_CONFIRMATION</code>, LangGraph calls <code>interrupt()</code> and resumes with <code>Command(resume=value)</code> on the same thread, and Pydantic AI ends the run with <code>DeferredToolRequests</code> (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph</a>; <a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/_deferred.py">_deferred.py</a>). Two safety details matter. LangGraph's interrupted node "restarts from the beginning of the node", so any side effect before <code>interrupt()</code> runs twice and must be idempotent (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph</a>). OpenAI warns that <code>RunState</code> snapshots are unauthenticated, while AI SDK 7 HMAC-signs approvals (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/human_in_the_loop/">OpenAI HITL</a>; <a target="_blank" rel="noopener" href="https://vercel.com/blog/ai-sdk-7">AI SDK 7</a>). A denied call still needs a result: Claude's SDK returns "a rejection message as the tool result" (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">Agent SDK</a>).</p>
+<div class="dia" data-i="9"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 10. Approval as a durable pause: save state, return, and resume from the saved state when the decision arrives.</p>
+<p>Steering uses a pending-input queue drained at a defined <strong>boundary</strong>. Codex drains queued user input at the top of every iteration and can preempt an in-flight sample (<a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs">turn.rs</a>). Vercel's <code>experimental_steering</code> "adds user messages to the generation at the next step boundary" (<a target="_blank" rel="noopener" href="https://github.com/vercel/ai/blob/main/packages/ai/src/generate-text/generate-text.ts">generate-text.ts</a>), and goose injects guidance "when the agent is between model and tool turns" (<a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/steer.rs">steer.rs</a>). The boundary rule is strict: never between a tool call and its result. Gemini CLI even withholds IDE context while a call is pending, because the "functionResponse part ... [must] immediately follow a functionCall part" (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/client.ts">client.ts</a>). OpenDev bounds the queue at 10 and found reminders injected as user-role messages worked better than system-role ones (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>).</p>
+<h3 id="layer-8-a-journal-that-survives-crashes">Layer 8: a journal that survives crashes</h3>
+<p><strong>The problem.</strong> Processes crash, containers get rescheduled and laptops sleep. An agent that loses its conversation must redo work, and it may not even know what it already did, such as which emails it sent.</p>
+<p><strong>How it works.</strong> The best evidence arrived on 30 November 2026. IBM researchers injected crashes at model-call boundaries on TauBench and AppWorld. Resuming without a conversation snapshot passed only <strong>78% and 95%</strong> of runs and cost 22–25% more tokens. A snapshot that included tool results recovered "losslessly at every crash depth", with the same outcome, the same token count and the same sequence of model calls (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2612.00477">arXiv 2612.00477</a>). The minimal durable unit is therefore <strong>each completed model response plus each tool result</strong>. That is what durable-execution engines already journal: Temporal, Restate, DBOS and Inngest all record every external call and, on recovery, replay the orchestration code while serving completed calls from history (<a target="_blank" rel="noopener" href="https://docs.restate.dev/ai">Restate</a>). Restate notes that "completed model calls aren't paid for twice". No engine gives exactly-once side effects. Temporal warns an activity body "may run, and partially complete, more than once" (<a target="_blank" rel="noopener" href="https://temporal.io/blog/idempotency-and-durable-execution">Temporal</a>). Side-effecting tools therefore need <strong>idempotency keys</strong> derived from the tool-call ID or <code>(run_id, step_id)</code>, for example passed to a payment API or used with <code>ON CONFLICT DO NOTHING</code> (<a target="_blank" rel="noopener" href="https://dev.to/agentwrightapp/claude-api-errors-in-an-agent-loop-what-to-retry-what-to-surface-and-what-never-to-run-twice-4em6">Agentwright</a>).</p>
+<div class="dia" data-i="10"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 11. Journal-based crash recovery: append after every response and every result, rebuild on restart, and continue as if nothing happened.</p>
+<p>OpenHands and goose take this to its conclusion. OpenHands keeps an append-only event list as the source of truth and treats the agent as stateless over it, and goose reloads persisted state at the start of every iteration (<a target="_blank" rel="noopener" href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/agent/agent.py">agent.py</a>; <a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/machine.rs">machine.rs</a>). The IBM study also found something counterintuitive. For tasks that failed even without a crash, a restart <em>without</em> history sometimes succeeded by abandoning a bad trajectory, which makes a fresh restart a useful recovery rung, not just a crash handler.</p>
+<h3 id="layer-9-stuck-detection-with-an-escalation-ladder">Layer 9: stuck detection with an escalation ladder</h3>
+<p><strong>The problem.</strong> Models get stuck repeating the same action, a "doom loop". It wastes money and time, and shipped harnesses still miss it: a November 2026 OpenCode issue reports identical calls repeating with no circuit breaker (<a target="_blank" rel="noopener" href="https://github.com/anomalyco/opencode/issues/66693">opencode #66693</a>). In the MAST study of 1,642 multi-agent traces, <strong>step repetition was the most common failure mode at 15.7%</strong> (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST, arXiv 2503.13657</a>).</p>
+<p><strong>How it works.</strong> Detection quality varies widely. Gemini CLI aborts after 5 identical tool calls or 10 repeated content chunks and adds an LLM self-check after 30 turns. OpenHands' <code>StuckDetector</code> covers five patterns (repeating action/observation, repeating action/error, monologue, alternating patterns and context-window error loops). Claude Code's detection is manual only, and Codex has none (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>; <a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/loopDetectionService.ts">loopDetectionService.ts</a>). The best-specified design is OpenRouter's from November 2026. It <strong>fingerprints</strong> each call as the tool name plus canonicalized arguments, counts a repeat only after the model has seen the prior result, and escalates: observe at a streak of 2, block at 3, stop at 6, with optional "steer" (nudge) and "escalate" (switch to a stronger model) rungs between. Models evade naive detectors by tweaking arguments (<code>INV-2291</code> → <code>inv-2291</code>), so a per-tool <code>loopKey</code> normalizes them, and a separate counter tracks consecutive failures regardless of arguments. In their demo, detection cut tool calls from <strong>314 to 64</strong> and spend from <strong>$0.29 to $0.05</strong> (<a target="_blank" rel="noopener" href="https://openrouter.ai/blog/tutorials/ai-agent-infinite-loop/">OpenRouter</a>). OpenDev adds the decisive design point: block execution, don't just warn, because "injected text can be ignored, but an execution halt cannot". Nudges need budgets too, and OpenDev caps error nudges at 3 and incomplete-todo nudges at 2 (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>).</p>
+<div class="dia" data-i="11"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 12. The stuck-detection escalation ladder. Polling tools opt out by setting their loop key to off.</p>
+<h3 id="layer-10-verification-grounded-in-signals-the-model-did-not-produce">Layer 10: verification grounded in signals the model did not produce</h3>
+<p><strong>The problem.</strong> Agents claim success too early. Anthropic saw three versions of this on long coding tasks: "one-shotting" too much at once, later sessions declaring the job done because progress existed, and features marked complete after unit tests even though they did not work end-to-end (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Anthropic</a>). MAST counts verification failures at <strong>23.5%</strong> of all failures: incorrect verification 9.1%, missing or incomplete verification 8.2% and premature termination 6.2% (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST</a>).</p>
+<p><strong>How it works.</strong> Verifiers differ in how far you can trust them. Strongest are deterministic checks such as tests, linters, type checkers, schema validators and the real environment state. Next come trained verifiers and reward models. Then LLM judges, which reach "over 80% agreement" with humans but show position, verbosity and self-enhancement biases (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2306.05685">arXiv 2306.05685</a>, 2023). Weakest is self-critique with no external signal. Production harnesses wire verification into the stop decision. Hermes' verify-on-stop guard "turns a text-only answer into a continuation if code changed without fresh verification" (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>). Aider feeds lint and test failures back as the next message, capped at 3 reflections (<a target="_blank" rel="noopener" href="https://github.com/Aider-AI/aider/blob/main/aider/coders/base_coder.py">base_coder.py</a>). OpenAI's long Codex runs use a "Stop-and-fix rule: if validation fails, repair before moving on" (<a target="_blank" rel="noopener" href="https://developers.openai.com/blog/run-long-horizon-tasks-with-codex">OpenAI</a>). Anthropic's judge guidance adds three practices: calibrate against human experts, give the judge an "Unknown" option so it does not invent a verdict, and use one isolated judge per dimension (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Anthropic: evals</a>). Guardrail classifiers such as Llama Guard are a different kind of check: they screen for policy violations, not task correctness (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2312.06674">arXiv 2312.06674</a>). The payoff of external critics is large where they exist. LLM-Modulo paired a generator with sound critics and lifted Claude-3.5-Sonnet on TravelPlanner from 4.4% to 25% (<a target="_blank" rel="noopener" href="https://export.arxiv.org/pdf/2411.14484">arXiv 2411.14484</a>). Adding a task-objective verification step to ChatDev raised success by 15.6% (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST</a>).</p>
+<div class="dia" data-i="12"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 13. Guardrails ask "is this allowed?". Verifiers ask "is this correct?". Both return verdicts the loop can act on.</p>
+<h3 id="layer-11-sub-agents-and-how-agents-talk-to-each-other-inside-a-loop">Layer 11: sub-agents, and how agents talk to each other inside a loop</h3>
+<p><strong>The problem.</strong> One context window cannot hold a broad research task, and one long transcript rots. Splitting work across agents adds a new problem: they must communicate, and every message between them is a chance to lose or distort information.</p>
+<p><strong>How it works.</strong> There are four topologies, and they differ in who holds control and what flows back. With <strong>agent-as-tool</strong> (orchestrator-worker), the parent calls the child like a tool, the child runs its own loop in a fresh context, and only its final answer comes back as one tool result. Claude's SDK says "A subagent returns only its final response, so your main agent's context grows by a summary" (<a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">Agent SDK</a>), and Gemini CLI returns a typed <code>OutputObject {result, terminate_reason, turn_count, duration_ms}</code> (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/tree/main/packages/core/src/agents">Gemini CLI agents</a>). With a <strong>handoff</strong>, the same loop swaps which agent is active and the history continues. In the OpenAI Agents SDK, a handoff tool produces <code>NextStepHandoff</code>, which switches <code>current_agent</code> (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/agents/">Agents SDK</a>). A <strong>router</strong> classifies the input up front and dispatches to specialists. A <strong>graph</strong> uses explicit edges, such as LangGraph's <code>Command(goto=..., graph=Command.PARENT)</code> to jump to a parent graph node and <code>Send</code> to fan out the same node in parallel (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph</a>). OpenTelemetry's new GenAI conventions name the two communication modes directly: <code>gen_ai.transfer.mode</code> is <code>return_to_caller</code> or <code>pass_control</code> (<a target="_blank" rel="noopener" href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md">OTel execute tool</a>).</p>
+<div class="dia" data-i="13"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 14. Sub-agent nesting. Each worker is a complete loop, and only its summary crosses back into the parent's context.</p>
+<div class="dia" data-i="14"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 15. Agent-as-tool returns a summary to the caller. A handoff passes control and the full history to the next agent.</p>
+<p>The trade-offs are measured. LangChain compared the patterns and found that on multi-domain tasks sub-agents used about 5 calls and ~9K tokens versus 7+ calls and ~14K+ for handoffs, and that "Subagents processes 67% fewer tokens overall due to context isolation" compared with loading skills into one agent. Handoffs and skills saved 40–50% of calls on repeat requests (<a target="_blank" rel="noopener" href="https://docs.langchain.com/oss/python/langchain/multi-agent">LangChain</a>). Anthropic's research system had a lead agent spin up "3-5 subagents in parallel", cut research time "by up to 90% for complex queries", and beat single-agent Opus 4 by <strong>90.2%</strong> on an internal eval. Multi-agent runs used about <strong>15×</strong> the tokens of chat, against about 4× for single agents (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>, June 2025). The prompt encoded scaling rules: 1 agent with 3–10 calls for simple facts, 2–4 sub-agents for comparisons, more than 10 for complex research.</p>
+<p>The communication risk is just as real. Cognition's parallel sub-agents built a Mario-style background and a mismatched bird for a Flappy Bird clone, because "actions carry implicit decisions, and conflicting decisions carry bad results"; it recommends a single-threaded agent for most coding work (<a target="_blank" rel="noopener" href="https://cognition.com/blog/dont-build-multi-agents">Cognition</a>). MAST's inter-agent misalignment category accounts for <strong>32.4%</strong> of failures. Its largest modes are reasoning–action mismatch at 13.2%, task derailment at 7.4% and failing to ask for clarification at 6.8% (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST</a>). OpenDev found that sub-agents sharing the main agent's tools caused context pollution and conflicting todo updates, and fixed it by giving each role only the tools it needs ("The Planner cannot write because write tools do not exist in its schema") (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2603.05344v3">arXiv 2603.05344</a>).</p>
+<p>Asynchronous agents need a mailbox. Codex exposes <code>spawn_agent</code>, <code>send_message</code>, <code>wait_agent</code>, <code>interrupt_agent</code> and <code>close_agent</code>, plus a message board, and incoming mail can preempt the parent's sampling through the same mechanism as user steering (<a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/multi_agents_spec.rs">multi_agents_spec.rs</a>). That convergence is the key design insight: <strong>user steering, sub-agent mail and approval decisions can share one inbox drained at step boundaries.</strong> Gemini CLI also runs remote sub-agents over the A2A protocol, so a "sub-agent" can live in another process or organization behind the same tool interface (<a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/tree/main/packages/core/src/agents">Gemini CLI agents</a>). Limits on nesting matter. Gemini caps each sub-agent at 30 turns, Mastra caps delegated steps at the sub-agent's own default, goose limits sub-agent concurrency, and the Claude SDK's budget includes sub-agent spend. No cited harness documents a numeric recursion-depth limit; they cap turns per sub-agent instead.</p>
+<h3 id="layer-12-outer-loops-for-work-longer-than-one-context">Layer 12: outer loops for work longer than one context</h3>
+<p><strong>The problem.</strong> Some work takes hours or days: implementing 200 features, or pushing a performance score above a target. No single context window or single run can hold it, and long transcripts rot.</p>
+<p><strong>How it works.</strong> An outer loop treats one complete inner run as one step and decides between runs, carrying state in files and git rather than in the context window. The original "Ralph" loop is a bash one-liner, <code>while :; do cat PROMPT.md | claude-code ; done</code>. Each pass gets a fresh context, and tests and type checkers act as "backpressure" against bad output; its author expects about 90% completion and fits it to greenfield work (<a target="_blank" rel="noopener" href="https://ghuntley.com/ralph/">Huntley</a>, July 2025). Anthropic's long-running harness formalized the pattern. An <em>initializer</em> session writes <code>init.sh</code>, a progress file, a JSON feature list of 200+ features all marked failing, and a first commit. Each later <em>coding</em> session reads git log and progress, picks the highest-priority failing feature, runs a smoke test first, implements one feature, tests it end-to-end, flips its <code>passes</code> flag and commits. "It is unacceptable to remove or edit tests" (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Anthropic</a>). OpenAI reported a Codex run of about 25 hours and 13M tokens using frozen spec, milestone plan, runbook and status files, calling durable markdown memory "the most important technique" (<a target="_blank" rel="noopener" href="https://developers.openai.com/blog/run-long-horizon-tasks-with-codex">OpenAI</a>).</p>
+<p>Anthropic now names four loop types (<a target="_blank" rel="noopener" href="https://claude.com/blog/getting-started-with-loops">Claude blog</a>, June 2026). <em>Turn-based</em> loops stop when Claude judges the task complete. <em>Goal-based</em> <code>/goal</code> loops have an evaluator model check the condition "each time Claude tries to stop" and send the work back if it is unmet, for example <code>/goal get the homepage Lighthouse score to 90 or above, stop after 5 tries.</code> (deterministic criteria work best). <em>Time-based</em> <code>/loop</code> and <code>/schedule</code> loops run on a clock. <em>Proactive</em> routines combine these and can "spawn hundreds of agents". Under the hood, all of these are stop hooks or schedulers wrapped around the same inner loop.</p>
+<div class="dia" data-i="15"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 16. The outer loop covering Ralph, <code>/goal</code> and the feature-list harness. Durable files are the memory, and the transcript is disposable.</p>
+<p>The stop signal distinguishes the variants. Ralph has none built in, so a human stops it or the checklist empties. <code>/goal</code> uses an evaluator plus a try cap, the feature-list harness stops when all <code>passes</code> are true, and <code>/loop</code> stops on cancel. No published numbers on typical iteration counts or the cost of these runs were found. Their main failure modes are the author-reported ones: duplicate implementations, placeholder code and drift from bad specs (<a target="_blank" rel="noopener" href="https://ghuntley.com/ralph/">Huntley</a>).</p>
+<h3 id="layer-13-the-same-loop-for-non-llm-deciders">Layer 13: the same loop for non-LLM deciders</h3>
+<p><strong>The problem.</strong> vian must drive more than LLMs. RL policies, contextual bandits, rules engines and trained decision models each have their own loop conventions, and a harness that hard-codes "chat messages and tool calls" cannot host them.</p>
+<p><strong>How it works.</strong> Classical control loops share the same skeleton: observe, decide, act, collect feedback, check for the end. Gymnasium's canonical loop is <code>obs, info = env.reset()</code>, then repeatedly <code>action = policy(obs); obs, reward, terminated, truncated, info = env.step(action)</code> until either flag is true. <code>terminated</code> means the task ended (the CartPole pole fell) and <code>truncated</code> means an outside limit hit (500 steps) (<a target="_blank" rel="noopener" href="https://gymnasium.farama.org/introduction/basic_usage/">Gymnasium</a>). A contextual bandit is a one-step episode with partial feedback. Context arrives, the policy picks one action (with epsilon-greedy exploration), and only that action's cost is observed and learned from, logged as <code>action:cost:probability | features</code> (<a target="_blank" rel="noopener" href="https://vowpalwabbit.org/docs/vowpal_wabbit/python/latest/tutorials/python_Contextual_bandits_and_Vowpal_Wabbit.html">Vowpal Wabbit</a>). Behavior trees re-"tick" from the root until no node returns RUNNING (<a target="_blank" rel="noopener" href="https://www.behaviortree.dev/docs/learn-the-basics/BT_basics">BehaviorTree.CPP</a>). Production rules engines run match–resolve–act cycles that halt when no rule matches or a cycle limit fires (<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Production_system_(computer_science)">Production system</a>). Model-predictive control plans over a horizon but applies only the first move before re-measuring (<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Model_predictive_control">MPC</a>), which is exactly what plan-and-execute with re-planning should do.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Generic slot</th>
+<th>LLM tool loop</th>
+<th>RL policy (Gymnasium)</th>
+<th>Contextual bandit</th>
+<th>Rules engine</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Observation</td>
+<td>messages + tool results</td>
+<td><code>obs</code></td>
+<td>context features</td>
+<td>working-memory facts</td>
+</tr>
+<tr>
+<td>Decide</td>
+<td>model call (with thinking)</td>
+<td>π(a|s)</td>
+<td>pick an arm, log its probability</td>
+<td>match + conflict resolution</td>
+</tr>
+<tr>
+<td>Act</td>
+<td>tool calls</td>
+<td><code>env.step(action)</code></td>
+<td>serve the chosen action</td>
+<td>fire the rule's action</td>
+</tr>
+<tr>
+<td>Feedback</td>
+<td>tool results, verifier verdict</td>
+<td><code>reward</code></td>
+<td>cost of the chosen action only</td>
+<td>asserted facts</td>
+</tr>
+<tr>
+<td>Natural end (<em>terminated</em>)</td>
+<td><code>end_turn</code> / final output</td>
+<td>terminal state</td>
+<td>after one decision</td>
+<td>no rule matches / halt</td>
+</tr>
+<tr>
+<td>External stop (<em>truncated</em>)</td>
+<td>step, token, cost or time caps; stuck</td>
+<td>time limit</td>
+<td>—</td>
+<td>cycle limit</td>
+</tr>
+</tbody>
+</table></div>
+<div class="dia" data-i="16"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 17. One loop, many deciders. Only the decide box changes, and the terminated/truncated split gives every decider the same language for why it stopped.</p>
+<p>Small decision models already sit inside LLM loops at three points. The first is <strong>routing</strong>: RouteLLM trains a router that sends a query to the strong model only when it is likely to beat the weak one, claiming "&gt;2x" cost reduction without substantial quality loss (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2406.18665v4">arXiv 2406.18665</a>). The second is <strong>action masking</strong>: Manus constrains the action space at decoding time with a state machine (<a target="_blank" rel="noopener" href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus">Manus</a>). The third is <strong>stop or continue</strong>: Gemini CLI has an optional, off-by-default LLM "next speaker" check, <code>/goal</code> uses an evaluator model, and the Agents SDK lets a custom <code>tool_use_behavior</code> function decide when to end (<a target="_blank" rel="noopener" href="https://openai.github.io/openai-agents-python/agents/">Agents SDK</a>). Pydantic AI ships the cleanest bridge: a <code>DecisionModel</code> answers "typed questions about evidence rather than write text", and below a <code>decision_route_threshold</code> it raises <code>UnsureRoute</code> to hand the step to a fallback LLM (<a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/models/decision.py">decision.py</a>). No production case study with numbers for a bandit choosing tools or models <em>per step</em> inside an agent loop was found, and no published framework unifies Gymnasium-style environments with LLM tool loops in one production abstraction.</p>
+<h3 id="layer-14-observability-and-evaluation-that-see-the-whole-loop">Layer 14: observability and evaluation that see the whole loop</h3>
+<p><strong>The problem.</strong> Loops fail in ways that only show up across many steps and many runs. Without traces and repeatable evals, a harness change that doubles the loop rate or halves consistency goes unnoticed.</p>
+<p><strong>How it works.</strong> OpenTelemetry's GenAI semantic conventions now live in their own repository, whose first release, <strong>v0.1.0</strong>, shipped on 21 November 2026. Every page is still marked "Development" (<a target="_blank" rel="noopener" href="https://github.com/open-telemetry/semantic-conventions-genai">semantic-conventions-genai</a>). They define a natural span tree: one <code>invoke_agent</code> span per run, a client inference span per model call (with cache-read, cache-write and <code>reasoning.output_tokens</code> usage), and an <code>execute_tool</code> span per tool call carrying <code>gen_ai.tool.call.id</code>. Optional plan, memory and <code>gen_ai.evaluation.result</code> signals sit alongside (<a target="_blank" rel="noopener" href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/invoke-agent.md">OTel invoke agent</a>; <a target="_blank" rel="noopener" href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md">OTel client inference</a>). Prompt and response content capture is <strong>off by default</strong> (<code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT</code>), and content can live in external storage referenced from spans (<a target="_blank" rel="noopener" href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/README.md">OTel GenAI docs</a>). The conventions have no "step" span and no attributes for loop-guard events, so a harness needs custom attributes for those.</p>
+<div class="dia" data-i="17"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 18. The trace shape for one run, using OTel GenAI names where they exist. The step level is a vian addition.</p>
+<p>Evaluation must test the harness and the model together; Anthropic defines evaluating "an agent" as "evaluating the harness and model together". Its practical rules are to start with "20-50 simple tasks drawn from real failures", run each from a clean environment several times, grade outcomes with code first and transcripts with models second, and "Read the transcripts!" Use <strong>pass^k</strong> (all k attempts succeed) when consistency matters: at a 75% per-trial success rate, pass^3 is only about 42%. Capability suites should start with low pass rates, and saturated tasks "graduate" into a regression suite that should stay near 100% (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Anthropic: evals</a>). Grading bugs can dominate the numbers: Opus 4.5 scored 42% on CORE-Bench until grading and task fixes raised it to 95%. Public leaderboards cannot settle harness questions either. A December 2026 audit of the top-20 entries on Terminal-Bench 2.0 and SWE-bench Verified found no entry whose harness advantage could be certified as model-specific, and estimated that a clean comparison needs at least 20–28 runs (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2612.00693">arXiv 2612.00693</a>). Two robustness-specific methods exist: crash injection at every journal boundary, asserting the same model-call sequence after resume (the IBM method), and loop rate as a tracked metric (<a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2610.19376">DeLoop, arXiv 2610.19376</a>).</p>
+<h2 id="why-loops-fail-and-which-layer-fixes-each-failure">Why loops fail, and which layer fixes each failure</h2>
+<p>MAST is the most-cited failure taxonomy: 14 modes in 3 categories from 1,642 annotated traces across 7 multi-agent frameworks, with human inter-annotator agreement κ = 0.88 (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST</a>). Its percentages come from 2024–2025 systems running models such as GPT-4o, so they show <em>relative</em> prevalence, not failure rates for single-agent loops on December 2026 models. Some secondary summaries misquote these figures; the table uses the paper's v3 numbers.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Failure mode (MAST share)</th>
+<th>What it looks like</th>
+<th>The layer that addresses it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Step repetition (15.7%)</td>
+<td>Same call, same result, forever</td>
+<td>Layer 9 stuck ladder</td>
+</tr>
+<tr>
+<td>Reasoning–action mismatch (13.2%)</td>
+<td>Plan says one thing, the tool call does another</td>
+<td>Layer 10 verifiers on arguments; tool schemas per role</td>
+</tr>
+<tr>
+<td>Unaware of termination conditions (12.4%)</td>
+<td>Never stops, or stops at random</td>
+<td>Layer 4 explicit stop rules and typed reasons</td>
+</tr>
+<tr>
+<td>Disobey task specification (11.8%)</td>
+<td>Solves a different problem</td>
+<td>Layer 6 recitation of goals; Layer 10 task-objective check</td>
+</tr>
+<tr>
+<td>Incorrect verification (9.1%)</td>
+<td>Checks the wrong thing</td>
+<td>Layer 10 deterministic verifiers first</td>
+</tr>
+<tr>
+<td>No or incomplete verification (8.2%)</td>
+<td>Declares done without checking</td>
+<td>Layer 10 verify-on-stop</td>
+</tr>
+<tr>
+<td>Task derailment (7.4%)</td>
+<td>Drifts to side quests</td>
+<td>Layer 6 recitation; Layer 12 outer-loop checklists</td>
+</tr>
+<tr>
+<td>Fail to ask for clarification (6.8%)</td>
+<td>Guesses instead of asking</td>
+<td>Layer 7 <code>AskHuman</code> as a durable pause</td>
+</tr>
+<tr>
+<td>Premature termination (6.2%)</td>
+<td>Stops before finishing</td>
+<td>Layer 4 stop hooks; Layer 12 goal evaluator</td>
+</tr>
+<tr>
+<td>Loss of conversation history (2.8%), conversation reset (2.2%)</td>
+<td>Forgets what it did</td>
+<td>Layer 8 journal; Layer 6 memory</td>
+</tr>
+</tbody>
+</table></div>
+<p>The interventions MAST tested help, but only partly. Clearer role specifications alone gave +9.4% success on ChatDev, and a high-level task-objective verification step gave +15.6%, while "not all failure modes were resolved" (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2503.13657">MAST</a>). Single-agent failures outside MAST include overthinking (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2502.08235">arXiv 2502.08235</a>), context rot, crash state loss, and models evading loop detectors by tweaking arguments.</p>
+<h2 id="the-old-loop-patterns-survived-only-as-overlays-on-this-core">The old loop patterns survived only as overlays on this core</h2>
+<p>The 2022–2024 pattern literature did not disappear. Each named pattern either merged into the simple loop or became an optional overlay, and the survivors all lean on a signal the model did not produce.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Problem it solves</th>
+<th>How it solves it</th>
+<th>Status in late 2026</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ReAct</td>
+<td>Ungrounded reasoning</td>
+<td>Interleave reason → act → observe</td>
+<td>Universal core (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>)</td>
+</tr>
+<tr>
+<td>Plan-and-Execute</td>
+<td>Long-horizon coherence, reviewable plans</td>
+<td>Plan first, execute steps, re-plan on divergence</td>
+<td>"Plan mode" grafted onto ReAct in all four vendor coding harnesses</td>
+</tr>
+<tr>
+<td>ReWOO / LLMCompiler</td>
+<td>Redundant prompt tokens, serial latency</td>
+<td>Plan a tool graph and run independent calls in parallel; LLMCompiler reported up to 3.7× lower latency and 6.7× lower cost (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2312.04511">arXiv 2312.04511</a>)</td>
+<td>Absorbed by native parallel tool calls and caching</td>
+</tr>
+<tr>
+<td>Reflexion / Self-Refine</td>
+<td>Error correction</td>
+<td>Self-critique fed into retries</td>
+<td>Self-only form discredited (<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2310.01798">arXiv 2310.01798</a>); survives as test-grounded repair</td>
+</tr>
+<tr>
+<td>Evaluator-optimizer</td>
+<td>Quality against clear criteria</td>
+<td>A generator plus an evaluator, looped</td>
+<td>Survives; the evaluator is increasingly tests, rules or a judge</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>Mixed input types</td>
+<td>Classify, then dispatch</td>
+<td>Common; the natural slot for non-LLM decision models</td>
+</tr>
+<tr>
+<td>Orchestrator-workers</td>
+<td>Breadth beyond one context</td>
+<td>Lead splits work, workers return summaries</td>
+<td>Bounded use for research; +90.2% at ~15× tokens (<a target="_blank" rel="noopener" href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a>)</td>
+</tr>
+<tr>
+<td>Tree of Thoughts / LATS</td>
+<td>Search over options</td>
+<td>Branch, score, backtrack</td>
+<td>Niche; survives where tests act as the scoring function</td>
+</tr>
+<tr>
+<td>CodeAct</td>
+<td>Many tool calls per step</td>
+<td>Emit code as the action</td>
+<td>Lives in smolagents and every bash-centric harness</td>
+</tr>
+<tr>
+<td>Ralph / goal loop</td>
+<td>Context rot on multi-hour work</td>
+<td>Restart with a fresh context; state in files</td>
+<td>Productized as <code>/goal</code> in Claude Code and Codex</td>
+</tr>
+</tbody>
+</table></div>
+<p>The most important finding for vian's design budget: "loop sophistication does not predict benchmark performance". Mini-SWE-Agent, "a linear while over one bash tool", scores in the same range as OpenHands, yet even it had to add a wall-clock limit and a cap on consecutive malformed responses in version 2.4 (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>). <strong>The loop can stay simple. The guards cannot be skipped.</strong></p>
+<h2 id="how-the-major-harnesses-implement-each-concern">How the major harnesses implement each concern</h2>
+<p>The table compresses what the source-code reading found at fixed commits on 21 December 2026. Claude Code is closed source; entries marked "unofficial" come from community analyses of a leaked March 2026 build and may be stale.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Harness</th>
+<th>Loop shape</th>
+<th>Default cap</th>
+<th>Parallel tools</th>
+<th>Stuck detection</th>
+<th>Context management</th>
+<th>Approvals / pause</th>
+<th>Sub-agents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code / Agent SDK</td>
+<td><code>while(true)</code> async generator</td>
+<td>none</td>
+<td>read-only concurrent, writers serial (up to 10, unofficial)</td>
+<td>manual only</td>
+<td>auto-compact with <code>compact_boundary</code>, <code>PreCompact</code> hook</td>
+<td>permission modes, <code>canUseTool</code>, hooks</td>
+<td><code>Agent</code> tool returns final text; budget includes sub-agents</td>
+</tr>
+<tr>
+<td>Codex CLI</td>
+<td>Rust <code>loop {}</code>, dispatch during streaming</td>
+<td>budget object</td>
+<td><code>RwLock</code> read/write</td>
+<td>none</td>
+<td>mid-turn <code>/responses/compact</code></td>
+<td>approvals + guardian reviewer</td>
+<td>async spawn, message board, mail preempts sampling</td>
+</tr>
+<tr>
+<td>OpenAI Agents SDK</td>
+<td><code>while True</code> + <code>NextStep*</code> types</td>
+<td>10 turns</td>
+<td>concurrent, isolated failures</td>
+<td>none built in</td>
+<td>server state via <code>previous_response_id</code></td>
+<td><code>NextStepInterruption</code> + <code>RunState</code> JSON</td>
+<td>agent-as-tool and handoffs</td>
+</tr>
+<tr>
+<td>Gemini CLI</td>
+<td>split generator + scheduler</td>
+<td>100 per prompt, 30 per sub-agent</td>
+<td>contiguous parallel batches, edits serial</td>
+<td>5 identical calls, 10 chunks, LLM check after 30 turns</td>
+<td>compress at 50%, keep 30%; mask old tool output</td>
+<td>policy + confirmation bus</td>
+<td><code>complete_task</code> + grace turn; remote via A2A</td>
+</tr>
+<tr>
+<td>OpenHands</td>
+<td>event-sourced <code>while True</code></td>
+<td>500 iterations</td>
+<td>serial by default</td>
+<td><code>StuckDetector</code>, 5 patterns</td>
+<td>LLM summarizing condenser</td>
+<td><code>WAITING_FOR_CONFIRMATION</code></td>
+<td>blocking task tool</td>
+</tr>
+<tr>
+<td>LangGraph <code>create_agent</code></td>
+<td>Pregel graph</td>
+<td>10,007 super-steps</td>
+<td><code>Send</code> per call</td>
+<td>middleware limits</td>
+<td>summarization middleware</td>
+<td><code>interrupt()</code> + checkpoint</td>
+<td>sub-graphs, <code>Command</code>, <code>Send</code></td>
+</tr>
+<tr>
+<td>Pydantic AI</td>
+<td>typed node graph</td>
+<td>50 requests</td>
+<td>barrier tools</td>
+<td>none built in</td>
+<td>in-graph compaction</td>
+<td><code>DeferredToolRequests</code></td>
+<td><code>DecisionModel</code> routing</td>
+</tr>
+<tr>
+<td>Vercel AI SDK</td>
+<td><code>do…while(shouldStartNextStep)</code></td>
+<td>1 or 20 steps</td>
+<td>ordered concurrency</td>
+<td>none built in</td>
+<td>user-managed</td>
+<td><code>waiting-for-tool-results</code>, signed approvals</td>
+<td>durable WorkflowAgent</td>
+</tr>
+<tr>
+<td>goose</td>
+<td>ordered operation pipeline</td>
+<td>ask-to-continue</td>
+<td>—</td>
+<td>—</td>
+<td>compaction ops, large output to file</td>
+<td><code>ToolApproval</code> op</td>
+<td>concurrency-limited sub-agents</td>
+</tr>
+</tbody>
+</table></div>
+<p>Sources: <a target="_blank" rel="noopener" href="https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs">Codex turn.rs</a>, <a target="_blank" rel="noopener" href="https://github.com/openai/openai-agents-python/blob/main/src/agents/run.py">Agents SDK run.py</a>, <a target="_blank" rel="noopener" href="https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/client.ts">Gemini CLI client.ts</a>, <a target="_blank" rel="noopener" href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py">OpenHands local_conversation.py</a>, <a target="_blank" rel="noopener" href="https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/factory.py">LangChain factory.py</a>, <a target="_blank" rel="noopener" href="https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pydantic_ai/_agent_graph.py">Pydantic AI _agent_graph.py</a>, <a target="_blank" rel="noopener" href="https://github.com/vercel/ai/blob/main/packages/ai/src/generate-text/generate-text.ts">Vercel generate-text.ts</a>, <a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/goose/src/agents/state_machine_builder.rs">goose state_machine_builder.rs</a>, <a target="_blank" rel="noopener" href="https://code.claude.com/docs/en/agent-sdk/agent-loop">Claude Agent SDK docs</a>.</p>
+<p>The structural lesson is about where extension points live. Codex inlines every concern into one 4,259-line <code>turn.rs</code>. goose instead walks an ordered list of operations (BangCommand, Compaction, ToolApproval, Steer, Retry, EmptyResponse, ThinkingRecovery, StopHook, MaxTurns and about twenty more), where "the first operation that returns <code>Applied(effects)</code> wins", and the model call is just one <code>Inference</code> step (<a target="_blank" rel="noopener" href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/machine.rs">machine.rs</a>). The goose shape is the cleanest template for a model-agnostic harness, because the decider becomes one replaceable step.</p>
+<h2 id="recommendation-for-vian-a-decider-agnostic-step-machine-with-ordered-policies">Recommendation for vian: a decider-agnostic step machine with ordered policies</h2>
+<p><em>This section is a recommendation, not a decision.</em> It combines goose's ordered operation pipeline, OpenHands' event log as source of truth, Gymnasium's terminated/truncated contract, Codex's readers–writer dispatch and multi-input continue decision, the OpenRouter stuck ladder, and the vendor reasoning rules. Where a number is vian's own choice rather than a sourced convention, the table says so.</p>
+<h3 id="the-loop-after-all-fourteen-layers">The loop after all fourteen layers</h3>
+<p>Before the formal pieces, here is the six-line loop again with every layer applied, as pseudocode:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-python">def run(spec, decider, runtime, policies, journal, inbox):
+    state = journal.replay(spec.run_id)                       # L8: rebuild from the log
+    while True:
+        state.add(inbox.drain())                              # L7/L11: steering, mail, approvals
+        if (r := policies.pre_decide(state)): return r        # L4 caps, L6 compaction, budget BEFORE the call
+        decision = decider.decide(renderer.view(state, decider))   # L3 stream, L5 reasoning replay
+        journal.append(decision)                              # commit only complete responses
+        if (r := policies.post_decide(state, decision)): return r  # L9 stuck, malformed caps
+        match decision:
+            case Finish(out):
+                if policies.on_stop(state, out).accepted:     # L10 verify-on-stop, goal check
+                    return Outcome(&quot;terminated&quot;, &quot;completed&quot;, out)
+                continue                                      # feedback injected, nudge counted
+            case Act(actions):
+                for a in policies.admit(state, actions):      # approvals (L7), blocks (L9)
+                    if a.needs_human: return Outcome(&quot;paused&quot;, &quot;awaiting_approval&quot;)
+                obs = runtime.execute(actions)                # L1 errors-as-results, L2 RW lock, idem keys
+                journal.append(obs); policies.post_observe(state, obs)
+            case Delegate(child_spec):                        # L11 sub-loop, own limits, parent budget
+                obs = run(child_spec, ...); journal.append(obs)
+            case AskHuman(q): return Outcome(&quot;paused&quot;, &quot;awaiting_input&quot;)
+            case Unsure(): decider = policies.fallback(decider)   # L13 decision model below threshold
+</code></pre></div>
+<h3 id="components">Components</h3>
+<p>vian's loop should have seven core components behind stable interfaces, plus a pluggable verifier role. The <strong>Decider</strong> is the only part that differs between an LLM, a decision model, an RL policy, a rules engine or a planner. It receives a rendered view and returns a typed <code>Decision</code>. The <strong>Renderer</strong> turns the canonical transcript into each decider's input: provider wire format for LLMs (with opaque reasoning replayed only to the same provider and account, and text-rendered otherwise), an observation tensor for an RL policy, working-memory facts for a rules engine. The <strong>Action Runtime</strong> executes actions with readers–writer admission, emission-ordered results, idle timeouts and idempotency keys. The <strong>Policy Pipeline</strong> is an ordered list of operations, each returning <code>NotApplicable</code> or <code>Applied(effects)</code>. Budgets, stuck detection, compaction, approvals, steering, verification and caps all live here, never in the decider. The <strong>Journal</strong> is the append-only event log and the only source of truth. The <strong>Inbox</strong> is one bounded queue for steering, sub-agent mail and approval decisions. The <strong>Event Bus</strong> carries one canonical event stream that every decider maps into, including deciders that emit no text. A <strong>Verifier</strong> is any check, deterministic or learned, that the pipeline consults before accepting a finish.</p>
+<div class="dia" data-i="18"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 19. Recommended vian components. Only the Decider implementations differ between substrates; everything else is shared.</p>
+<h3 id="contracts">Contracts</h3>
+<div class="code"><button type="button" class="copy">Copy</button><pre><code class="language-text">Decider.decide(view: View, ctx: StepContext) -&gt; AsyncStream[DecisionEvent] ending in Decision
+  Decision = Act(actions: [Action])             # tool calls, env actions, fired rules
+           | Finish(output, schema_valid: bool)  # natural end -&gt; terminated
+           | Delegate(loop_spec, input, budget)  # sub-loop; returns Outcome as an observation
+           | AskHuman(question)                  # durable wait
+           | Unsure(confidence, fallback_hint)   # decision model below threshold -&gt; reroute
+  DecisionEvent carries usage {input, output, reasoning, cache_read, cache_write}, ReasoningPart[], model version
+
+ReasoningPart = {provider, model, account, visible_text?, opaque_payload, position, tokens}
+
+ActionRuntime.execute(action, idem_key=(run_id, step_no, call_id)) -&gt; Observation
+  Observation = {content | blob_ref, is_error, error_class?, terminated?, reward?}
+  ToolSpec    = {schema, read_only, needs_approval: bool | predicate, idle_timeout, loop_key?, effect_class}
+
+Verifier.verify(candidate, ctx) -&gt; {verdict: pass | fail | unknown, score?, feedback}
+
+Policy.apply(state, phase) -&gt; NotApplicable | Applied(effects[])
+  phases: pre_decide | post_decide | pre_dispatch | post_observe | on_stop
+
+Loop.run(spec, decider, runtime, policies) -&gt; Outcome
+  Outcome = {status: terminated | truncated | paused | failed, reason: TerminalReason, output?, usage, trace_id}
+
+Journal entry = {run_id, step_no, kind, input_hash, output | blob_ref, status, attempt,
+                 decider_version, toolset_version, ts}
+</code></pre></div>
+<p>This contract covers each kind of decider without special cases. A Gymnasium environment fits <code>Observation</code> directly: <code>terminated</code> and <code>reward</code> pass through, and time limits become <code>truncated</code> reasons owned by the policy pipeline. A rules engine returns <code>Act([fired_rule])</code> each cycle and <code>Finish</code> when no rule matches. A bandit is a one-step run whose <code>Act</code> logs the chosen action's probability for off-policy learning. A decision model answers a typed question and returns <code>Unsure</code> below its threshold, mirroring Pydantic AI's <code>UnsureRoute</code>. An LLM returns <code>Act</code> when it emits tool calls and <code>Finish</code> otherwise. The <code>Finish</code> path must not rely on forced <code>tool_choice</code>, because the newest Claude models reject it. A sub-agent is the same <code>Loop</code> with its own limits, charged against the parent's budget, returning only <code>{output, reason, usage}</code>.</p>
+<h3 id="state-machine">State machine</h3>
+<div class="dia" data-i="19"><p class="wait">Drawing diagram…</p></div>
+
+<p class="cap">Diagram 20. The recommended vian state machine. Every exit carries a typed reason, and every pause resumes at Prepare.</p>
+<p>Terminal reasons should form a closed set. <strong>terminated</strong> covers <code>completed</code>, <code>final_output</code>, <code>goal_met</code>, <code>no_applicable_rule</code> and <code>env_terminal</code>. <strong>truncated</strong> covers <code>max_steps</code>, <code>max_wallclock</code>, <code>token_budget</code>, <code>cost_budget</code>, <code>stuck</code>, <code>malformed_output_cap</code>, <code>nudge_cap</code>, <code>context_overflow</code> and <code>approval_expired</code>. <strong>paused</strong> covers <code>awaiting_approval</code>, <code>awaiting_input</code> and <code>operator_pause</code>. <strong>failed</strong> covers <code>provider_fatal</code>, <code>tool_fatal</code>, <code>policy_violation</code> and <code>cancelled</code>. Hermes already distinguishes eleven exit reasons (<a target="_blank" rel="noopener" href="https://arxiv.org/html/2609.00006">arXiv 2609.00006</a>). Following Restate's "pause instead of fail" idea, <code>stuck</code> should default to <code>paused</code> when a human is attached.</p>
+<h3 id="recommended-default-limits">Recommended default limits</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Guard</th>
+<th>Recommended default</th>
+<th>Grounding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model steps per turn</td>
+<td>50 soft, then a grace turn or ask-to-continue</td>
+<td>Pydantic AI 50; Gemini grace turn; goose ask-to-continue</td>
+</tr>
+<tr>
+<td>Steps per run (hard)</td>
+<td>500</td>
+<td>OpenHands <code>max_iteration_per_run</code></td>
+</tr>
+<tr>
+<td>Sub-loop steps and depth</td>
+<td>30 steps; depth 1 (vian choice); budget charged to parent</td>
+<td>Gemini sub-agent 30; Mastra caps delegated steps</td>
+</tr>
+<tr>
+<td>Sub-loop fan-out</td>
+<td>up to 5 concurrent (vian choice)</td>
+<td>Anthropic lead spins up 3–5 in parallel</td>
+</tr>
+<tr>
+<td>Cost / token budget</td>
+<td>required at deployment, no "unlimited" default; checked <em>before</em> each call; warn at 80%</td>
+<td>Claude checks after and can overshoot; Pydantic AI checks before, warns at 80%</td>
+</tr>
+<tr>
+<td>Identical-action ladder</td>
+<td>observe 2, block 3, stop or escalate 6; window 20; canonical args; per-tool <code>loop_key</code></td>
+<td>OpenRouter ladder; OpenDev 20-call window</td>
+</tr>
+<tr>
+<td>Consecutive failures (any args)</td>
+<td>stop or escalate at 5</td>
+<td>OpenRouter <code>failuresInARow &gt;= 5</code></td>
+</tr>
+<tr>
+<td>Malformed or empty output</td>
+<td>3 consecutive retries, then truncate</td>
+<td>goose empty-response 3; Claude Code <code>max_tokens</code> recovery 3 (unofficial)</td>
+</tr>
+<tr>
+<td>Verifier reflections and nudges</td>
+<td>3 reflections; 3 error nudges; 2 todo nudges</td>
+<td>Aider 3; OpenDev 3/2</td>
+</tr>
+<tr>
+<td>Transport retries</td>
+<td>one owner; 2–3 with backoff honouring <code>retry-after</code>; 529 → failover; one deadline across retries</td>
+<td>Agentwright; SDK defaults</td>
+</tr>
+<tr>
+<td>Stream timeouts</td>
+<td>time-to-first-token timeout; 30–60 s inter-chunk idle</td>
+<td>LearnBackend</td>
+</tr>
+<tr>
+<td>Tool execution</td>
+<td>activity-based idle timeout, 120 s default (vian choice), per-tool override; process-group kill</td>
+<td>OpenDev; Agents SDK <code>timeout_seconds</code></td>
+</tr>
+<tr>
+<td>Tool concurrency</td>
+<td>read-only concurrent up to 10; writers exclusive</td>
+<td>Claude Code 10 (unofficial); Codex <code>RwLock</code></td>
+</tr>
+<tr>
+<td>Large tool output</td>
+<td>over 8,000 chars → blob with 500-char preview</td>
+<td>OpenDev</td>
+</tr>
+<tr>
+<td>Context ladder</td>
+<td>provider-reported usage; 70% warn; 80% clear old tool results; ~85–90% native or end-appended compaction</td>
+<td>OpenDev ladder; Anthropic and OpenAI compaction rules</td>
+</tr>
+<tr>
+<td>Steering inbox</td>
+<td>bounded at 10</td>
+<td>OpenDev</td>
+</tr>
+<tr>
+<td>Effort</td>
+<td>vendor mid level (<code>low</code> for sub-agents); one level up on verified failure; change only at turn boundaries or via append-only override</td>
+<td>arXiv 2610.34491; Anthropic effort table</td>
+</tr>
+<tr>
+<td>Outer loop</td>
+<td>explicit try cap (e.g. 5) plus budget; deterministic success criterion</td>
+<td><code>/goal</code> guidance</td>
+</tr>
+<tr>
+<td>Approval expiry</td>
+<td>24 h (vian choice), then <code>approval_expired</code></td>
+<td>signed-approval pattern from AI SDK 7</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="invariants">Invariants</h3>
+<p>Nine rules matter more than any single default. <strong>Append-only history:</strong> nothing before the latest reasoning artifact is edited except at a deliberate compaction boundary, and any <code>input_transformations</code> drop or adapter fallback that disables thinking is emitted as a <code>downgrade</code> event. <strong>Commit on completion:</strong> an assistant item is journaled only after its stream finishes, and a partial tool call is never executed. <strong>Retry the call, never the side effect:</strong> model calls retry inside the adapter, and actions run once with an idempotency key. <strong>Paired history:</strong> every action gets exactly one observation, synthesized on cancel or block, returned in emission order. <strong>Turn-scoped reasoning config:</strong> effort and thinking mode change only between turns or through each vendor's append-only override. <strong>Routed opaque reasoning:</strong> payloads go only to the producing provider and account, and everyone else gets text or nothing. <strong>Budgets before calls:</strong> cost and token limits are checked before each model call and each sub-loop spawn. <strong>Signed durable waits:</strong> approvals and questions are serializable, signed and expiring. <strong>Typed endings:</strong> every run ends with a reason from the closed set, and that reason feeds dashboards and evals.</p>
+<h3 id="test-plan">Test plan</h3>
+<p>Each invariant maps to a test. A <strong>scripted fake decider</strong> should emit malformed JSON, unknown tools, identical repeats, argument-tweaked repeats, partial streams followed by stalls, <code>max_tokens</code> mid-tool-call, and 429 and 529 errors, with assertions that the right guard fires and the right terminal reason results. <strong>Provider conformance tests</strong> should replay real multi-step tool loops against each adapter and assert that thinking blocks round-trip unchanged, that <code>input_transformations</code> stays empty, that cancellation produces a result for every open call, and that forced tool choice is never sent to models that reject it. <strong>Crash injection</strong> at every journal boundary should assert an identical decider-call sequence and token count after resume (the IBM method). A <strong>task suite</strong> of 20–50 real-failure tasks per decider type should run k times each from clean environments, reporting pass@1, pass^k, cost and steps, with harness and model versions pinned in every record. <strong>Production monitoring</strong> should track loop rate, the terminal-reason distribution, cache-hit rate and downgrade events, attaching verifier verdicts as <code>gen_ai.evaluation.result</code> events on the run's trace.</p>
+<h2 id="conclusion">Conclusion</h2>
+<p>The center of gravity in loop design has moved from <em>how the agent reasons</em> to <em>what the harness is allowed to change</em>. In 2024 a harness could freely truncate, summarize and rewrite its transcript. By late 2026 vendors bind reasoning to the exact prior context, so the transcript has become a ledger that can only be appended to. Context engineering, model switching, gateway load-balancing, approval resumption and crash recovery all now pass through that constraint, and the largest source of silent quality loss is a harness that edits history without being told. The useful mental model for vian is therefore an event-sourced ledger with renderers, not a chat log. The same ledger gives lossless crash recovery, compaction as a boundary rather than an edit, and portability, because one record is rendered differently for each decider.</p>
+<p>The second implication is that model-agnosticism is a property of the loop, not just of the model interface. Once stopping, stuck detection, budgets, approvals, context and verification live in an ordered policy pipeline and the decider only returns a typed <code>Decision</code>, an RL policy, a bandit, a rules engine, an unsure decision model and a frontier LLM become interchangeable at the one slot where they differ. Gymnasium's terminated/truncated split gives them a shared language for why runs end. Several things remain unproven and should be measured in vian's own conformance and eval suites rather than assumed. There is no rigorous evidence yet that a cheap router choosing "think or not" beats native adaptive thinking. No controlled study compares loop shapes outside coding and research agents. No published numbers exist for the iteration counts or cost of outer goal loops. And several Claude Code internals cited here come from unofficial analyses of a March 2026 build.</p>
+</main>
+<footer>Diagrams drawn with Mermaid 12.4.1. Claims are cited inline; recommendations for vian are proposals, not decisions.</footer>
+<script type="application/json" id="dsrc">["flowchart TD\n  A[\"User gives a task\"] --> B[\"Send system prompt + tools + full history to the model\"]\n  B --> C{\"Did the reply contain tool calls?\"}\n  C -- \"yes\" --> D[\"Run each requested tool\"]\n  D --> E[\"Append the reply, then one result per call, to history\"]\n  E --> B\n  C -- \"no\" --> F[\"Return the reply as the final answer\"]", "sequenceDiagram\n  participant U as User\n  participant H as Harness\n  participant M as Model\n  participant T as Tools\n  U->>H: test_parse_dates is failing, fix it\n  H->>M: step 1 = system + tools + user message\n  M-->>H: tool_use t1 run_tests, stop_reason tool_use\n  H->>T: run_tests\n  T-->>H: 1 failed, expected 2026-01-02 got 2026-02-01\n  H->>M: step 2 = history + tool_result t1\n  M-->>H: tool_use t2 read_file and tool_use t3 grep\n  par parallel batch\n    H->>T: read_file parser.py\n  and\n    H->>T: grep strptime\n  end\n  T-->>H: file text and grep hits\n  H->>M: step 3 = history + tool_result t2 + tool_result t3\n  M-->>H: tool_use t4 edit_file\n  H->>T: apply edit\n  T-->>H: ok\n  H->>M: step 4 = history + tool_result t4\n  M-->>H: tool_use t5 run_tests\n  H->>T: run_tests\n  T-->>H: all passed\n  H->>M: step 5 = history + tool_result t5\n  M-->>H: final text, stop_reason end_turn\n  H-->>U: Fixed, day and month were swapped", "flowchart LR\n  R[\"Model reply with 4 calls<br/>read A, read B, edit C, read D\"] --> P[\"Check each tool's read_only flag\"]\n  P --> G1[\"Batch 1 runs together<br/>read A and read B share the read lock\"]\n  G1 --> G2[\"Barrier: edit C runs alone<br/>holding the write lock\"]\n  G2 --> G3[\"Batch 2<br/>read D\"]\n  G3 --> O[\"Results returned in emission order<br/>A, B, C, D\"]", "sequenceDiagram\n  participant M as Model stream\n  participant B as Block buffers\n  participant L as Loop\n  M->>B: message_start\n  M->>B: block 0 text deltas, then block_stop 0\n  M->>B: block 1 tool_use start, with id and name\n  M->>B: input_json_delta fragments of the arguments\n  M->>B: block_stop 1\n  B->>L: parse block 1 JSON, the call is now complete\n  Note over L: optional early dispatch here, as Codex does\n  M->>L: message_delta with stop_reason tool_use and usage\n  M->>L: message_stop\n  Note over L: only now commit the assistant message to history", "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Sampling: user input or resume\n  Sampling --> Sampling: transient error, retry\n  Sampling --> Interrupted: user abort mid-stream\n  Sampling --> Classify: stream complete\n  Classify --> Done: no tool calls and stop checks pass\n  Classify --> Sampling: stop hook or goal check says continue\n  Classify --> ToolGate: tool calls present\n  Classify --> Truncated: max_tokens or window full after recovery fails\n  ToolGate --> AwaitingApproval: needs a human\n  AwaitingApproval --> ToolGate: approve or deny, resumed from saved state\n  ToolGate --> Executing: allowed, denied calls become error results\n  Executing --> Interrupted: user abort mid-tool\n  Executing --> LimitCheck: all results gathered\n  LimitCheck --> Truncated: step, budget or time cap hit\n  LimitCheck --> Sampling: append results, next step\n  Interrupted --> Idle: write cancelled results for open calls, save\n  Done --> [*]\n  Truncated --> [*]", "sequenceDiagram\n  participant H as Harness\n  participant M as Model API\n  participant T as Tool\n  H->>M: tools + system + history + user message, effort medium\n  M-->>H: thinking block with signature, then tool_use id 1\n  H->>T: run tool 1\n  T-->>H: result\n  H->>M: same prefix + assistant message UNCHANGED + tool_result id 1\n  M-->>H: thinking block with signature, then final text, end_turn\n  Note over H: never edit, reorder or drop earlier blocks<br/>append only, or reasoning is lost or the call fails with 400", "flowchart TD\n  S[\"Step at default effort\"] --> V{\"Verified?<br/>tests, validator or judge\"}\n  V -->|\"pass\"| D[\"Continue\"]\n  V -->|\"fail once\"| E[\"Retry one effort level higher,<br/>with the error as feedback\"]\n  E --> V2{\"Verified?\"}\n  V2 -->|\"pass\"| D\n  V2 -->|\"fail\"| B[\"Best-of-N: sample N candidates,<br/>rank them with the verifier\"]\n  B --> V3{\"Any candidate passes?\"}\n  V3 -->|\"yes\"| D\n  V3 -->|\"no\"| X[\"Escalate: stronger model or a human\"]", "flowchart LR\n  subgraph REQ[\"Request for step N, sent whole every time\"]\n    T[\"1 Tools\"] --> S[\"2 System and project rules\"] --> H[\"3 History, steps 1 to N-1<br/>with thinking and tool results\"] --> R[\"4 New tool results for step N\"]\n  end\n  T -.->|\"cached\"| C[(\"Provider prompt cache\")]\n  S -.->|\"cached\"| C\n  H -.->|\"cached up to the last breakpoint\"| C\n  BIG[\"Tool output over the size threshold\"] -->|\"offload\"| F[(\"Files or memory store\")]\n  F -->|\"path + short preview only\"| R", "flowchart TD\n  A[\"Context grows after each step\"] --> B{\"How full is the window?\"}\n  B -->|\"under 70 percent\"| N[\"Do nothing, keep the prefix stable for the cache\"]\n  B -->|\"one huge output\"| O[\"Offload it to a file,<br/>keep path + 500-char preview\"]\n  B -->|\"about 80 percent\"| E[\"Clear or mask old tool results and old thinking\"]\n  B -->|\"about 85 to 90 percent\"| P[\"Compact: summarize older turns,<br/>keep recent turns verbatim\"]\n  P --> M[\"Memory and notes files keep what must survive\"]\n  B -->|\"stuck or rotted\"| X[\"Restart a fresh context<br/>from plan, progress and git\"]", "sequenceDiagram\n  participant M as Model\n  participant L as Loop\n  participant S as State store\n  participant P as Person\n  M-->>L: tool_use delete_branch, policy says needs approval\n  L->>S: save RunState with the pending call and a signed token\n  L-->>P: approval request, run status paused\n  Note over L: no thread waits, the process may exit\n  P->>L: approve with token, minutes or days later\n  L->>S: load RunState, check the token and expiry\n  L->>L: run the tool once, with an idempotency key\n  L->>M: history + tool_result\n  Note over L,M: on reject, the tool_result says denied with is_error true", "sequenceDiagram\n  participant L as Loop\n  participant J as Journal\n  participant M as Model\n  participant T as Tool\n  L->>M: step 7 request\n  M-->>L: complete response\n  L->>J: append step 7 response\n  L->>T: run call c7 with key run42-step7-c7\n  T-->>L: result\n  L->>J: append step 7 result\n  Note over L: process crashes here\n  L->>J: on restart, read entries 1 to 7 and rebuild state\n  Note over L: journaled steps are not re-run or re-billed\n  L->>M: step 8 request with identical history", "flowchart LR\n  C[\"New tool call\"] --> F[\"Fingerprint = tool name + canonical args<br/>or a per-tool loop_key\"]\n  F --> K{\"Streak of identical fingerprints,<br/>counted after the model saw the last result\"}\n  K -->|\"1\"| RUN[\"Run normally\"]\n  K -->|\"2\"| OBS[\"Observe: log it, still run\"]\n  K -->|\"3\"| BLK[\"Block: skip execution, return an error result<br/>saying a retry will not help\"]\n  K -->|\"4 to 5\"| ST[\"Optional: steer nudge,<br/>or escalate to a stronger model\"]\n  K -->|\"6\"| STOP[\"Stop as truncated stuck,<br/>or pause for a human\"]", "flowchart LR\n  A[\"Agent proposes an action or result\"] --> G{\"Guardrail<br/>policy check\"}\n  G -->|\"unsafe\"| BLK[\"Block, or ask a human\"]\n  G -->|\"ok\"| X[\"Execute\"]\n  X --> V{\"Verifier stack\"}\n  V --> V1[\"Deterministic: tests, lint, schema, env state\"]\n  V --> V2[\"Trained: reward or decision model\"]\n  V --> V3[\"LLM judge with rubric, Unknown allowed\"]\n  V1 & V2 & V3 --> R{\"Verdict\"}\n  R -->|\"pass\"| N[\"Next step, or finish\"]\n  R -->|\"fail + feedback\"| F[\"Feed back as a tool error and retry,<br/>within the nudge budget\"]", "sequenceDiagram\n  participant O as Orchestrator loop\n  participant W1 as Worker loop 1\n  participant W2 as Worker loop 2\n  O->>O: sample, reply has tool_use Agent a and tool_use Agent b\n  par fan out\n    O->>W1: fresh context with task a, own tools, step cap, budget share\n    W1->>W1: sample, tool, sample, until end_turn\n    W1-->>O: tool_result a = final summary + terminate_reason + usage\n  and\n    O->>W2: fresh context with task b\n    W2-->>O: tool_result b = final summary\n  end\n  O->>O: sample with both results, then synthesize or spawn more", "flowchart LR\n  subgraph AAT[\"Agent as tool: control returns\"]\n    A1[\"Orchestrator\"] -->|\"task text only\"| B1[\"Worker in a fresh context\"]\n    B1 -->|\"final summary only\"| A1\n  end\n  subgraph HO[\"Handoff: control moves\"]\n    A2[\"Triage agent\"] -->|\"whole shared history\"| B2[\"Specialist agent\"]\n    B2 --> U2[\"Answers the user directly\"]\n  end", "flowchart TD\n  S[\"Trigger: prompt, timer or event\"] --> R[\"Load state from files and git<br/>plan, progress, feature list\"]\n  R --> I[\"Run the INNER agent loop<br/>with a fresh context on ONE item\"]\n  I --> V{\"Verifier: tests, evaluator model or checklist\"}\n  V -->|\"pass\"| C[\"Commit and update progress\"]\n  V -->|\"fail\"| F[\"Record a failure note\"]\n  C --> D{\"All done, or a cap hit?<br/>N tries, budget, time\"}\n  F --> D\n  D -->|\"no\"| R\n  D -->|\"yes\"| E[\"Stop and report\"]", "flowchart TD\n  O[\"Observe: messages, obs, context or facts\"] --> D{\"Decider\"}\n  D -->|\"LLM\"| A1[\"Tool calls\"]\n  D -->|\"RL policy\"| A2[\"Environment action\"]\n  D -->|\"Bandit\"| A3[\"One arm, logged with its probability\"]\n  D -->|\"Rules engine\"| A4[\"Fire the chosen rule\"]\n  A1 & A2 & A3 & A4 --> E[\"Tools or environment act\"]\n  E --> F[\"Feedback: results, reward, cost or new facts\"]\n  F --> T{\"terminated or truncated?\"}\n  T -->|\"neither\"| O\n  T -->|\"terminated\"| N1[\"Natural end\"]\n  T -->|\"truncated\"| N2[\"External limit\"]", "flowchart TD\n  A[\"invoke_agent vian-coder, INTERNAL span<br/>conversation.id, agent.name\"] --> P[\"plan, optional\"]\n  A --> S1[\"step 1, custom span\"]\n  S1 --> C1[\"chat claude-opus-5-5, CLIENT span<br/>tokens in and out, cache_read, reasoning tokens\"]\n  S1 --> T1[\"execute_tool run_tests, INTERNAL span<br/>tool.call.id, args and result by reference\"]\n  A --> S2[\"step 2, custom span\"]\n  S2 --> C2[\"chat ...\"]\n  S2 --> M2[\"memory search_memory\"]\n  A --> E[\"evaluation.result event<br/>judge or test score\"]", "classDiagram\n  class Loop {\n    +run(spec) Outcome\n  }\n  class Decider {\n    <<interface>>\n    +decide(view, ctx) Decision\n  }\n  class Renderer {\n    +view(journal, decider) View\n  }\n  class ActionRuntime {\n    +execute(actions, idem_keys) Observations\n  }\n  class PolicyPipeline {\n    +apply(state, phase) Effects\n  }\n  class Journal {\n    +append(entry)\n    +replay(run_id) LoopState\n  }\n  class Inbox {\n    +push(message)\n    +drain() Messages\n  }\n  class EventBus {\n    +emit(event)\n  }\n  class Verifier {\n    <<interface>>\n    +verify(candidate, ctx) Verdict\n  }\n  Loop --> Decider : asks for the next decision\n  Loop --> Renderer : builds the view\n  Loop --> ActionRuntime : runs actions\n  Loop --> PolicyPipeline : consults at every phase\n  Loop --> Journal : appends every step\n  Loop --> Inbox : drains at step boundaries\n  Loop --> EventBus : streams events\n  PolicyPipeline --> Verifier : on_stop phase\n  Decider <|.. LLMDecider\n  Decider <|.. RLPolicyDecider\n  Decider <|.. RulesEngineDecider\n  Decider <|.. DecisionModelDecider", "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Prepare: input or resume\n  Prepare --> Decide: inbox drained, budget ok\n  Prepare --> Grace: hard limit reached\n  Decide --> Admit: Act\n  Decide --> Verify: Finish\n  Decide --> ChildLoop: Delegate\n  Decide --> Paused: AskHuman\n  Decide --> Decide: Unsure, reroute to fallback decider\n  Decide --> Failed: provider fatal after retries\n  ChildLoop --> Observe: child outcome becomes an observation\n  Admit --> Paused: needs approval\n  Admit --> Observe: blocked by stuck ladder, error result\n  Admit --> Execute: allowed\n  Execute --> Observe: results in emission order\n  Observe --> Prepare: continue\n  Verify --> Prepare: rejected, feedback injected\n  Verify --> Terminated: accepted\n  Paused --> Prepare: approved or answered\n  Paused --> Truncated: approval expired\n  Grace --> Truncated: one tools-off final answer\n  Terminated --> [*]\n  Truncated --> [*]\n  Failed --> [*]"]</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"></script>
+<script>
+{
+  const srcs = JSON.parse(document.getElementById('dsrc').textContent);
+  const root = document.documentElement;
+  const dark = () => root.dataset.theme === 'dark' || (root.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  let run = 0;
+  const draw = async () => {
+    if (!window.mermaid) {
+      document.querySelectorAll('.dia .wait').forEach(w => w.textContent = 'The diagram library did not load. Reload the page to draw the diagrams.');
+      return;
+    }
+    const me = ++run;
+    mermaid.initialize({startOnLoad: false, theme: dark() ? 'dark' : 'neutral', securityLevel: 'strict', fontFamily: 'Inter, system-ui, sans-serif', flowchart: {useMaxWidth: true}, sequence: {useMaxWidth: true}});
+    for (const el of document.querySelectorAll('.dia[data-i]')) {
+      const i = +el.dataset.i;
+      try {
+        const r = await mermaid.render('mmd' + i + '_' + me, srcs[i]);
+        if (me !== run) return;
+        el.innerHTML = r.svg;
+      } catch (e) {
+        const pre = document.createElement('pre');
+        pre.textContent = srcs[i];
+        el.replaceChildren(pre);
+      }
+    }
+  };
+  draw();
+  new MutationObserver(draw).observe(root, {attributes: true, attributeFilter: ['data-theme']});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.copy');
+    if (!b) return;
+    const txt = b.parentElement.querySelector('pre').innerText;
+    navigator.clipboard.writeText(txt).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); }, () => { b.textContent = 'Copy blocked'; });
+  });
+}
+</script>
+</body>
+</html>

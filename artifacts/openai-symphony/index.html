@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI Symphony dissected</title>
+<meta name="claude:search" content="Architecture teardown of OpenAI Symphony, a spec and Elixir reference implementation that turns issue-tracker tickets into isolated Codex app-server runs. Covers its orchestrator state machine, tracker-driven recovery, design decisions, AI capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>OpenAI Symphony</h1>
+   <p class="lede">A language-agnostic specification, plus an Elixir/OTP reference implementation, for a daemon that polls an issue tracker, gives each active issue its own workspace and runs a Codex app-server session there until the issue leaves its active states.</p>
+   <p class="verdict">Symphony moves supervision from agent sessions to tickets. The tracker is the state machine and the only durable store; the orchestrator is a single in-memory scheduler that can be thrown away and rebuilt by polling.</p>
+   <div class="facts">
+    <div><b>28,562</b><span>GitHub stars (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License</span></div>
+    <div><b>Elixir/OTP</b><span>Reference implementation; SPEC.md is language-neutral</span></div>
+    <div><b>OpenAI</b><span>Maker; announced 27 Apr 2026</span></div>
+    <div><b>v0.0.3</b><span>15 Sep 2026; "engineering preview", last push that day</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="Symphony polls an issue tracker, the orchestrator claims eligible issues and starts an agent runner per issue under a task supervisor; each runner prepares a workspace with hooks and drives codex app-server over stdio; tracker writes happen through host-side tools that hold the credential; reconciliation stops runs whose issues leave active states.">
+    <defs>
+     <marker id="sy-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+     <marker id="sy-k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="40" width="150" height="70" rx="6"/>
+     <rect x="20" y="170" width="150" height="60" rx="6"/>
+     <rect x="220" y="20" width="200" height="110" rx="8"/>
+     <rect x="220" y="170" width="200" height="60" rx="6"/>
+     <rect x="220" y="270" width="200" height="60" rx="6"/>
+     <rect x="460" y="170" width="160" height="60" rx="6"/>
+     <rect x="460" y="270" width="160" height="60" rx="6"/>
+     <rect x="460" y="40" width="160" height="60" rx="6" stroke-dasharray="5 4"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="95" y="68" text-anchor="middle" font-weight="600">Issue tracker</text>
+     <text x="95" y="86" text-anchor="middle" font-size="11">Linear, GitHub, Jira,</text>
+     <text x="95" y="100" text-anchor="middle" font-size="11">GitLab, Asana</text>
+     <text x="95" y="196" text-anchor="middle" font-weight="600">WORKFLOW.md</text>
+     <text x="95" y="214" text-anchor="middle" font-size="11">YAML config + prompt</text>
+     <text x="320" y="44" text-anchor="middle" font-weight="600">Orchestrator (GenServer)</text>
+     <text x="320" y="66" text-anchor="middle" font-size="11">claimed · running · retry</text>
+     <text x="320" y="82" text-anchor="middle" font-size="11">blocked · token totals</text>
+     <text x="320" y="104" text-anchor="middle" font-size="11">tick: reconcile, then dispatch</text>
+     <text x="320" y="196" text-anchor="middle">Agent runner task</text>
+     <text x="320" y="214" text-anchor="middle" font-size="11">one per issue, Task.Supervisor</text>
+     <text x="320" y="296" text-anchor="middle">Workspace per issue</text>
+     <text x="320" y="314" text-anchor="middle" font-size="11">after_create · before_run hooks</text>
+     <text x="540" y="196" text-anchor="middle">codex app-server</text>
+     <text x="540" y="214" text-anchor="middle" font-size="11">one thread, many turns</text>
+     <text x="540" y="296" text-anchor="middle">Host-side tool</text>
+     <text x="540" y="314" text-anchor="middle" font-size="11">linear_graphql, github_api</text>
+     <text x="540" y="66" text-anchor="middle">Dashboard + JSON API</text>
+     <text x="540" y="84" text-anchor="middle" font-size="11">/api/v1/state (optional)</text>
+     <text x="178" y="34" font-size="11" fill="#ff4f00">poll</text>
+     <text x="176" y="88" font-size="11">refresh by id</text>
+     <text x="176" y="236" font-size="11">hot reload</text>
+     <text x="328" y="156" font-size="11" fill="#ff4f00">dispatch</text>
+     <text x="328" y="256" font-size="11" fill="#ff4f00">prepare</text>
+     <text x="426" y="194" font-size="11" fill="#ff4f00">stdio</text>
+     <text x="474" y="148" font-size="11">events, usage</text>
+     <text x="548" y="256" font-size="11">tool call</text>
+     <text x="320" y="394" font-size="11" fill="#ff4f00" text-anchor="middle">agent moves the ticket; tool runs with the host credential</text>
+    </g>
+    <g fill="none" stroke-width="1.5">
+     <path d="M170 55 L218 45" stroke="#ff4f00" marker-end="url(#sy-k)"/>
+     <path d="M218 112 L172 98" stroke="currentColor" marker-end="url(#sy-a)"/>
+     <path d="M170 215 L218 125" stroke="currentColor" marker-end="url(#sy-a)"/>
+     <path d="M320 130 L320 168" stroke="#ff4f00" marker-end="url(#sy-k)"/>
+     <path d="M320 230 L320 268" stroke="#ff4f00" marker-end="url(#sy-k)"/>
+     <path d="M420 200 L458 200" stroke="#ff4f00" marker-end="url(#sy-k)"/>
+     <path d="M470 170 L422 124" stroke="currentColor" marker-end="url(#sy-a)"/>
+     <path d="M540 230 L540 268" stroke="currentColor" marker-end="url(#sy-a)"/>
+     <path d="M420 70 L458 70" stroke="currentColor" marker-end="url(#sy-a)"/>
+     <path d="M540 330 L540 372 L10 372 L10 75 L18 75" stroke="#ff4f00" marker-end="url(#sy-k)"/>
+    </g>
+   </svg>
+   <figcaption>The orange loop is the whole product: the tracker says what is active, the orchestrator dispatches a Codex run per issue, and the agent moves the ticket through a host-side tool, which in turn changes what the next poll sees.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: one scheduler authority, one workspace and one Codex thread per issue</h2>
+ <p>OpenAI built Symphony because engineers could supervise only three to five Codex sessions before context switching hurt, and "the agents were fast, but we had a system bottleneck: human attention" (OpenAI, 27 Apr 2026). The answer was to manage tickets, not sessions. The repository is mostly a specification, <code>SPEC.md</code> (Draft v1, about 2,300 lines, RFC 2119 language), with an Elixir implementation the README calls "prototype software intended for evaluation only". OpenAI says it does not plan to maintain Symphony as a standalone product, and invites teams to have a coding agent build their own from the spec.</p>
+
+ <h3>Layers and components (from SPEC section 3)</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Layer</th><th>Component</th><th>Responsibility</th></tr></thead>
+  <tbody>
+   <tr><td>Policy</td><td><code>WORKFLOW.md</code> body</td><td>The per-issue prompt template and team rules for handling, validation and handoff. Versioned with the code.</td></tr>
+   <tr><td>Configuration</td><td>Workflow loader, config layer</td><td>Parses YAML front matter into typed settings, resolves <code>$VAR</code> secrets, validates before each dispatch, re-applies changes without restart.</td></tr>
+   <tr><td>Coordination</td><td>Orchestrator</td><td>Owns the poll tick and all scheduling state: <code>claimed</code>, <code>running</code>, retry timers, concurrency, reconciliation. It is the only component that mutates that state.</td></tr>
+   <tr><td>Execution</td><td>Workspace manager, agent runner</td><td>Maps each issue to a sanitized directory under the workspace root, runs lifecycle hooks, launches <code>codex app-server</code> with that directory as cwd and streams events back.</td></tr>
+   <tr><td>Integration</td><td>Tracker adapter</td><td>Two required reads (<code>fetch_issues_by_states</code>, <code>fetch_issues_by_ids</code>) plus optional provider-native agent tools.</td></tr>
+   <tr><td>Observability</td><td>Logs, optional dashboard and <code>/api/v1/*</code></td><td>Structured logs keyed by <code>issue_id</code>, <code>issue_identifier</code> and <code>session_id</code>; token and rate-limit totals.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Process model in the Elixir implementation</h3>
+ <p>The OTP application starts, under a <code>one_for_one</code> supervisor: Phoenix PubSub, <code>WorkflowStore</code> (watches and reloads <code>WORKFLOW.md</code>), <code>AgentRuntimeSupervisor</code>, an HTTP server and a terminal status dashboard. <code>AgentRuntimeSupervisor</code> pairs a <code>Task.Supervisor</code> with the <code>Orchestrator</code> GenServer under <code>one_for_all</code>, so if the scheduler crashes its workers are restarted with it and no orphaned run outlives its owner. Each issue run is a supervised task executing <code>AgentRunner.run/3</code>. It is shipped as self-contained Burrito binaries for macOS and Linux, which still need <code>codex</code>, <code>git</code> and tracker credentials on the host. An optional SSH extension runs workers on remote hosts while the orchestrator stays central.</p>
+
+ <h3>One tick, end to end</h3>
+ <ol>
+  <li><b>Reconcile first.</b> For each running issue, kill it if no Codex event arrived within <code>stall_timeout_ms</code> (default 5 min) and queue a retry. Then refresh running issues by id: terminal state stops the worker and deletes the workspace; non-active or unroutable state stops it but keeps the workspace.</li>
+  <li><b>Validate</b> the current config; if invalid, skip dispatch this tick but keep reconciling.</li>
+  <li><b>Fetch candidates</b> in <code>active_states</code>, filter by <code>dispatchable</code>, <code>required_labels</code>, claims and concurrency (global <code>max_concurrent_agents</code>, default 10, and per-state caps), and sort by priority, then age, then identifier.</li>
+  <li><b>Dispatch</b>: claim the issue and start a runner. The runner creates or reuses the workspace (running <code>after_create</code> only the first time), runs <code>before_run</code>, renders the prompt with strict Liquid (unknown variables fail), launches <code>bash -lc "codex app-server"</code>, starts a thread and the first turn.</li>
+  <li><b>Turn loop.</b> When a turn completes, the runner re-reads the issue. If it is still active, it starts a continuation turn on the same thread with short guidance rather than the full prompt, up to <code>max_turns</code> (default 20). <code>after_run</code> always runs.</li>
+  <li><b>Exit.</b> A clean exit schedules a 1 s continuation check. A failure schedules a retry with <code>min(10 s × 2^(attempt−1), 5 min)</code> backoff. A retry re-fetches the issue by id and either dispatches, requeues for lack of slots or releases the claim.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 640 275" role="img" aria-label="Symphony's internal claim states: Unclaimed to Running on dispatch, Running to RetryQueued on worker exit or stall, RetryQueued back to Running when the timer fires and the issue is still active, and any claimed state to Released when the issue becomes terminal, non-active or missing.">
+   <defs>
+    <marker id="sy-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="sy-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+   </defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="100" width="120" height="44" rx="22"/>
+    <rect x="200" y="20" width="240" height="200" rx="10" stroke-dasharray="5 4"/>
+    <rect x="230" y="60" width="180" height="44" rx="22" stroke="#ff4f00"/>
+    <rect x="230" y="150" width="180" height="44" rx="22"/>
+    <rect x="500" y="100" width="120" height="44" rx="22"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12" text-anchor="middle">
+    <text x="80" y="127">Unclaimed</text>
+    <text x="320" y="44" font-size="11">Claimed</text>
+    <text x="320" y="87" fill="#ff4f00">Running</text>
+    <text x="320" y="177">RetryQueued</text>
+    <text x="560" y="127">Released</text>
+   </g>
+   <g fill="none" stroke-width="1.5">
+    <path d="M140 112 L228 84" stroke="#ff4f00" marker-end="url(#sy-c)"/>
+    <path d="M300 104 L300 148" stroke="currentColor" marker-end="url(#sy-b)"/>
+    <path d="M340 148 L340 106" stroke="currentColor" marker-end="url(#sy-b)"/>
+    <path d="M440 120 L498 120" stroke="currentColor" marker-end="url(#sy-b)"/>
+    <path d="M560 144 L560 240 L80 240 L80 146" stroke="currentColor" stroke-dasharray="3 3" marker-end="url(#sy-b)"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="11">
+    <text x="150" y="88">dispatch</text>
+    <text x="294" y="130" text-anchor="end">exit, stall,</text>
+    <text x="294" y="143" text-anchor="end">failure</text>
+    <text x="346" y="130">timer: still</text>
+    <text x="346" y="143">active, slot free</text>
+    <text x="444" y="98">terminal,</text>
+    <text x="444" y="112">inactive</text>
+    <text x="320" y="262" text-anchor="middle">next poll may find it active again</text>
+   </g>
+  </svg>
+  <figcaption>These claim states exist only in the orchestrator's memory. After a restart every issue is Unclaimed again, and the tracker plus the preserved workspaces are what recover the work.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <p>The tracker holds the durable truth: which issues exist and which state each is in. The filesystem holds per-issue workspaces, which are kept after successful runs so a later attempt resumes from the same checkout. The Codex thread lives in the app-server subprocess and dies with it. The orchestrator's maps (claims, retries, blocked issues, token totals) are in memory only. SPEC section 14.3 is explicit: after a restart no retry timers are restored and no running session is assumed recoverable; the service cleans up terminal workspaces, polls and re-dispatches.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: ship a spec, make the tracker the database, keep the scheduler small</h2>
+ <div class="dec"><h3>A specification first, code second</h3><p>The README's first option is "Tell your favorite coding agent to build Symphony in a programming language of your choice". OpenAI also had Codex write versions in other languages to find ambiguities in the spec.</p><p class="why">Teams get a portable contract and can adapt it to their stack. The cost is that every port must earn conformance itself, and the reference code is a prototype with no product support; the repository saw no pushes after 15 Sep 2026.</p></div>
+ <div class="dec"><h3>The issue tracker is the control plane and the durable store</h3><p>Issue states drive dispatch, stopping and cleanup. There is no orchestrator database.</p><p class="why">Restarts are trivial and humans steer with a tool they already use. The cost is that retry timers, blocked issues and live sessions are lost on restart, every decision waits for the next poll (default 30 s), and throughput is bounded by tracker API limits.</p></div>
+ <div class="dec"><h3>One authority serializes all scheduling state</h3><p>Only the orchestrator mutates claims and the running set; workers report back as messages. Reconciliation always runs before dispatch.</p><p class="why">Duplicate dispatch is prevented without distributed locks. The cost is a single process on one node: no high availability and no horizontal scale beyond SSH workers.</p></div>
+ <div class="dec"><h3>Policy in the repository: <code>WORKFLOW.md</code></h3><p>YAML front matter for runtime settings, a strict Liquid template for the prompt, hot reload without restart.</p><p class="why">Prompt and settings are reviewed and versioned with the code. The cost is that hooks are arbitrary shell scripts treated as fully trusted, and a bad edit affects every future run at once.</p></div>
+ <div class="dec"><h3>Codex app-server is the only agent protocol</h3><p>The runner speaks the Codex app-server protocol over stdio; the spec defers to it for message shapes and only defines orchestration behaviour.</p><p class="why">Threads, turns, sandbox policy, approvals and token usage come for free. The cost is lock-in to one agent runtime; <code>codex.command</code> can point at any compatible app-server, but nothing else speaks that protocol by default.</p></div>
+ <div class="dec"><h3>Tracker writes through host-side dynamic tools, not MCP and not tokens</h3><p>Adapters advertise tools such as <code>linear_graphql</code>; Symphony executes them in its own process with the credential and strips declared secret variables from the child's environment.</p><p class="why">The agent never sees the tracker token. The cost is that each provider exposes its own raw API as a tool; the spec deliberately refuses a common CRUD layer, so prompts are provider-specific.</p></div>
+ <div class="dec"><h3>Humans gate at ticket states, not inside a run</h3><p>The spec says input requests must never stall a run; its high-trust example fails such turns. The Elixir version rejects sandbox, rules and MCP-elicitation approvals by default and marks input-required issues as blocked in memory.</p><p class="why">Runs never hang waiting for a person, and review happens at a handoff state such as "Human Review". The cost is no mid-run approval channel, and a restart clears the blocked list so those issues can be dispatched again.</p></div>
+ <div class="dec"><h3>OTP supervision instead of a workflow engine</h3><p>The authors chose Elixir for its "excellent primitives for orchestrating and supervising concurrent processes"; the runtime supervisor restarts scheduler and workers together.</p><p class="why">Crash handling and isolation are idiomatic and cheap. The cost is that supervision restarts processes, not work; nothing is replayed from history.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: excellent scheduling and observability for one agent runtime, little else</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Bound to the Codex app-server protocol. The model is whatever Codex is configured with (the sample workflow passes <code>model="gpt-5.5"</code>). Swapping in another agent means writing a compatible app-server.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>No concept of non-agent workers. Hooks can run scripts, but they cannot be the unit of work.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Recovery by design through tracker plus filesystem, with preserved workspaces, exponential backoff and stall detection. Scheduler state, retry timers and live threads are not persisted.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Humans steer by moving tickets (Rework, Human Review, Merging in the sample workflow). Mid-run approvals are rejected or the issue is marked blocked; there is no approval UI.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Many independent agents in parallel with global, per-state and per-host caps. No agent-to-agent messaging, roles or dependency handling beyond what the tracker exposes.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Adapter-owned dynamic tools for Linear, GitHub, Jira, GitLab and Asana, executed host-side. Unsupported tool calls return structured failures so sessions do not stall. MCP is whatever Codex itself is configured with.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Continuation turns reuse one thread; retries reuse the workspace and get an <code>attempt</code> number in the prompt. Nothing survives beyond the workspace and the ticket.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Logging rules require issue and session ids; token accounting distinguishes increments from cumulative totals; rate limits are tracked; Phoenix LiveView dashboard plus <code>GET /api/v1/state</code>, <code>/api/v1/&lt;identifier&gt;</code> and <code>POST /api/v1/refresh</code>.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No eval framework. "Proof of work" (CI status, review feedback, walkthrough videos) is produced by the workflow prompt and skills, not by Symphony. The spec ships a conformance test matrix for implementations.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>App-server events stream into the orchestrator and reset the turn's silence timeout; the dashboard updates live over PubSub.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Required path invariants (cwd is the issue workspace under the root), Codex <code>workspace-write</code> sandbox by default, secrets stripped from the child. OS or VM isolation is left to the deployer, and the README warns it is for trusted environments.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: a Markdown file is the whole user interface</h2>
+ <p>Core types in the spec: <code>Issue</code> (<code>id</code>, <code>native_ref</code>, <code>identifier</code>, <code>title</code>, <code>description</code>, <code>priority</code>, <code>state</code>, <code>labels</code>, <code>blocked_by</code>, <code>dispatchable</code> and more), <code>Workflow</code>, <code>Workspace</code>, <code>RunAttempt</code> (phases from <code>PreparingWorkspace</code> to <code>CanceledByReconciliation</code>), <code>LiveSession</code> (<code>session_id = thread_id-turn_id</code>, token counters), <code>RetryEntry</code> and the orchestrator state. Adapter hooks for tools are <code>agent_tool_specs()</code>, <code>secret_environment_names()</code> and <code>execute_agent_tool(name, arguments, context)</code>.</p>
+<pre><code>---
+tracker:
+  kind: linear
+  provider:
+    project_slug: "my-project-slug"
+  active_states: [Todo, In Progress, Merging, Rework]
+  terminal_states: [Closed, Cancelled, Duplicate, Done]
+polling:
+  interval_ms: 5000
+workspace:
+  root: ~/code/symphony-workspaces
+hooks:
+  after_create: |
+    git clone --depth 1 "$SOURCE_REPO_URL" .
+agent:
+  max_concurrent_agents: 10
+  max_turns: 20
+codex:
+  command: codex app-server
+  thread_sandbox: workspace-write
+  turn_sandbox_policy:
+    type: workspaceWrite
+    networkAccess: true
+---
+
+You are working on a Linear ticket `{{ issue.identifier }}`
+{% if attempt %}This is follow-up attempt #{{ attempt }}. Resume from the current workspace state.{% endif %}
+Title: {{ issue.title }}
+Description: {{ issue.description }}
+
+# run it
+./bin/symphony --port 4000 \
+  --i-understand-that-this-will-be-running-without-the-usual-guardrails \
+  ./WORKFLOW.md</code></pre>
+ <p class="meta">Condensed from <code>elixir/WORKFLOW.md</code>, <code>elixir/README.md</code> and <code>cli.ex</code> (Sep 2026). The CLI refuses to start without the acknowledgement flag, whose banner says "Codex will run without any guardrails". Field names and defaults are from SPEC.md section 5.3.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>A precise, testable spec: state machine, eligibility rules, backoff formula, failure classes and a conformance checklist.</li>
+  <li>Stateless restart: tracker and filesystem rebuild everything, with no database to migrate or corrupt.</li>
+  <li>Single scheduling authority and reconcile-before-dispatch prevent duplicate runs.</li>
+  <li>Credential isolation: tracker tokens stay in the host process; the agent only sees tool results.</li>
+  <li>Workflow policy is versioned in the repo and hot-reloaded.</li>
+  <li>Careful timeout design: read, turn-silence and stall timeouts are separate and each has a defined error.</li>
+  <li>Good operator telemetry: tokens, rate limits, per-issue sessions and a JSON API.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>Codex-only in practice, and the reference code is an unmaintained preview.</li>
+  <li>In-memory scheduler: retry timers, blocked issues and live threads vanish on restart.</li>
+  <li>Polling latency and tracker rate limits bound responsiveness and scale.</li>
+  <li>No mid-run human approval; input requests fail or block.</li>
+  <li>Hooks are trusted shell and the sample config uses <code>approval_policy: never</code> with network access: unsafe outside trusted settings.</li>
+  <li>Single-node orchestrator with no high availability.</li>
+  <li>Value depends on the repository already following OpenAI's "harness engineering" practices.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Backlog burn-down</h3><p>Label well-specified tickets; Symphony keeps up to N agents working them and parks each at Human Review.</p></div>
+  <div><h3>PR landing loop</h3><p>The sample workflow's Rework and Merging states let agents address review feedback and land PRs without a human driving each session.</p></div>
+  <div><h3>A blueprint for your own orchestrator</h3><p>Hand SPEC.md to a coding agent and generate a version in your stack with your tracker and sandbox.</p></div>
+  <div><h3>Fleet on remote hosts</h3><p>The SSH worker extension spreads runs over machines while one orchestrator keeps claims.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> teams already on Codex with a disciplined tracker and agent-ready repositories. &nbsp; <span class="nofit">Poor fit:</span> mixed-vendor agents, non-coding work, or anything that needs durable mid-run approvals.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Writing the harness contract as a language-neutral spec with RFC 2119 terms, explicit state machines and a conformance matrix. It makes a model-agnostic runtime testable and portable.</li>
+  <li><span class="tag">Adopt</span> One scheduling authority, reconcile-before-dispatch, and distinct terminal reasons per attempt (succeeded, failed, timed out, stalled, cancelled), because retry policy differs for each.</li>
+  <li><span class="tag">Adopt</span> Host-side tool execution with declared secret names stripped from the worker environment. It suits any backend, not only LLMs.</li>
+  <li><span class="tag">Adopt</span> Separate timeouts for request, silence and stall, and the backoff rule <code>min(base × 2^(n−1), cap)</code> with a short fixed delay for clean continuations.</li>
+  <li><span class="tag">Avoid</span> Keeping the scheduler and approvals in memory. That is mononest's third flaw again: blocked issues and retry timers vanish on restart. vian should persist claims, retries and pending approvals.</li>
+  <li><span class="tag">Avoid</span> Binding the runner to one vendor protocol, which is mononest's second flaw. Copy Symphony's split instead: an orchestration spec above a pluggable runner contract, with Codex app-server as one adapter among several, including non-LLM ones.</li>
+  <li><span class="tag">Consider</span> Treating an external system (tracker, queue) as the source of truth for what work exists, with vian as a rebuildable view, while still persisting vian's own execution state.</li>
+  <li><span class="tag">Consider</span> A versioned, hot-reloaded workflow file with strict templates, where unknown variables fail rendering instead of producing silent prompt bugs.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/openai/symphony">openai/symphony repository and README</a> (read 21 Dec 2026; stars from GitHub API the same day; last push 15 Sep 2026)</li>
+  <li><a href="https://github.com/openai/symphony/blob/main/SPEC.md">SPEC.md: Symphony Service Specification, Draft v1</a> (Sep 2026)</li>
+  <li><a href="https://github.com/openai/symphony/blob/main/elixir/README.md">elixir/README.md: reference implementation</a> (Sep 2026)</li>
+  <li><a href="https://github.com/openai/symphony/blob/main/elixir/WORKFLOW.md">elixir/WORKFLOW.md: sample workflow</a> (Sep 2026)</li>
+  <li><a href="https://github.com/openai/symphony/tree/main/elixir/lib/symphony_elixir">elixir/lib: Orchestrator, AgentRuntimeSupervisor, AgentRunner source</a> (Sep 2026)</li>
+  <li><a href="https://github.com/openai/symphony/releases/tag/v0.0.3">Release v0.0.3</a> (15 Sep 2026)</li>
+  <li><a href="https://openai.com/index/open-source-codex-orchestration-symphony/">OpenAI Engineering: Symphony announcement, open-source Codex orchestration</a> (Kotliarskyi, Zhu, Brock; 27 Apr 2026)</li>
+  <li><a href="https://www.helpnetsecurity.com/2026/04/28/openai-symphony-codex-orchestration-linear/">Help Net Security: OpenAI releases Symphony to automate Codex work through Linear</a> (28 Apr 2026)</li>
+  <li><a href="https://openai.com/index/harness-engineering/">OpenAI: Harness engineering</a> (prerequisite practices referenced by the README; date not checked)</li>
+  <li><a href="https://developers.openai.com/codex/app-server/">Codex app-server documentation</a> (protocol referenced by SPEC section 10; read Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. OpenAI's own figure of a 500% rise in landed PRs for some internal teams in three weeks is not independently verified and is not used above.</p>
+</div></section>
+
+</body>
+</html>

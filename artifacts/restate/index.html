@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restate dissected</title>
+<meta name="claude:search" content="An architecture teardown of Restate, the durable execution server written in Rust that journals every step to its own replicated log and pushes work to handlers. Covers Virtual Objects, the TypeScript agent harness, versioning, the BSL license, pros, cons, use cases and lessons for a model-agnostic AI harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>Restate</h1>
+   <p class="lede">A durable execution runtime shipped as a single Rust binary with its own replicated log and state store. Restate pushes calls to your handlers and journals every step, so they recover after a crash. Keyed <i>Virtual Objects</i> give each agent session a single writer. A 2026 TypeScript agent harness builds on the same primitives.</p>
+   <p class="verdict">Restate is the most agent-native of the durable engines. It ships a per-session lock, durable signals for steering and approval, pause-instead-of-fail, and low per-step latency. It is younger and smaller than Temporal, and its BSL license bars offering Restate itself as a public platform service.</p>
+   <div class="facts">
+    <div><b>4,850</b><span>GitHub stars, restatedev/restate (21 Dec 2026)</span></div>
+    <div><b>BSL 1.1</b><span>Server license (becomes Apache-2.0 four years after each release); TypeScript SDK and Harness MIT</span></div>
+    <div><b>Rust server</b><span>SDKs: TypeScript, Java/Kotlin, Python, Go, Rust, Ruby</span></div>
+    <div><b>Restate</b><span>Founders incl. Flink co-creator Stephan Ewen; $27M raised, incl. $20M Series A (30 Sep 2026)</span></div>
+    <div><b>v1.8.2</b><span>Server release (17 Dec 2026); Harness repo created 18 Sep 2026</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 720 400" role="img" aria-label="Restate architecture: callers reach the ingress of a single restate-server binary, which appends invocations to the replicated Bifrost log. A partition processor tails the log, keeps journals and key-value state in RocksDB, and pushes the journal to your service over a stream. Step results go back and are appended to the log before the handler continues.">
+    <defs>
+     <marker id="ra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+     <marker id="rb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+    </defs>
+    <g font-size="12" fill="currentColor">
+     <rect x="10" y="64" width="120" height="48" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="70" y="84" text-anchor="middle" font-weight="600">Callers</text>
+     <text x="70" y="100" text-anchor="middle" font-size="11">HTTP · Kafka · clients</text>
+     <line x1="130" y1="82" x2="164" y2="82" stroke="currentColor" stroke-width="1.5" marker-end="url(#ra)"/>
+
+     <rect x="150" y="30" width="300" height="300" rx="10" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+     <text x="160" y="50" font-size="11">restate-server (one binary; roles can be split)</text>
+
+     <rect x="166" y="64" width="268" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="300" y="87" text-anchor="middle"><tspan font-weight="600">Ingress</tspan> · routes by key to a partition</text>
+
+     <line x1="250" y1="100" x2="250" y2="128" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#rb)"/>
+     <text x="256" y="119" font-size="11" style="fill:var(--acc)">appends invocation</text>
+
+     <rect x="166" y="130" width="268" height="44" rx="6" fill="none" style="stroke:var(--acc)" stroke-width="2"/>
+     <text x="300" y="149" text-anchor="middle" font-weight="600">Bifrost log</text>
+     <text x="300" y="165" text-anchor="middle" font-size="11">replicated, committed on quorum</text>
+
+     <line x1="250" y1="174" x2="250" y2="202" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#rb)"/>
+     <text x="256" y="193" font-size="11" style="fill:var(--acc)">tails log</text>
+     <line x1="410" y1="202" x2="410" y2="176" stroke="currentColor" stroke-width="1.5" marker-end="url(#ra)"/>
+     <text x="404" y="193" font-size="11" text-anchor="end">appends steps</text>
+
+     <rect x="166" y="204" width="268" height="66" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="300" y="223" text-anchor="middle" font-weight="600">Partition processor (leader)</text>
+     <text x="300" y="240" text-anchor="middle" font-size="11">RocksDB: journals · K/V state</text>
+     <text x="300" y="255" text-anchor="middle" font-size="11">timers · idempotency · queues</text>
+
+     <rect x="166" y="282" width="126" height="36" rx="6" fill="none" stroke="currentColor"/>
+     <text x="229" y="304" text-anchor="middle" font-size="11">Metadata (Raft)</text>
+     <rect x="308" y="282" width="126" height="36" rx="6" fill="none" stroke="currentColor"/>
+     <text x="371" y="304" text-anchor="middle" font-size="11">Snapshots to S3</text>
+
+     <rect x="490" y="30" width="220" height="300" rx="10" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+     <text x="500" y="50" font-size="11">Your service deployment</text>
+     <text x="500" y="64" font-size="11">(container, Kubernetes, Lambda)</text>
+
+     <rect x="506" y="76" width="188" height="104" rx="6" fill="none" style="stroke:var(--acc)" stroke-width="2"/>
+     <text x="600" y="96" text-anchor="middle" font-weight="600">Handler / Virtual Object</text>
+     <text x="600" y="114" text-anchor="middle" font-size="11">agent loop (session = key)</text>
+     <text x="600" y="130" text-anchor="middle" font-size="11">ctx.run(model call)</text>
+     <text x="600" y="146" text-anchor="middle" font-size="11">ctx.run(tool call)</text>
+     <text x="600" y="162" text-anchor="middle" font-size="11">ctx.get / ctx.set state</text>
+
+     <polyline points="434,222 468,222 468,108 504,108" fill="none" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#rb)"/>
+     <text x="472" y="196" font-size="11" style="fill:var(--acc)">pushes</text>
+     <text x="472" y="209" font-size="11" style="fill:var(--acc)">journal</text>
+     <polyline points="504,160 480,160 480,252 436,252" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#ra)"/>
+     <text x="484" y="234" font-size="11">step</text>
+     <text x="484" y="247" font-size="11">results</text>
+
+     <rect x="506" y="232" width="188" height="56" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+     <text x="600" y="255" text-anchor="middle" font-weight="600">LLM APIs · tools · MCP</text>
+     <text x="600" y="272" text-anchor="middle" font-size="11">called inside ctx.run</text>
+     <line x1="640" y1="180" x2="640" y2="230" stroke="currentColor" stroke-width="1.5" marker-end="url(#ra)"/>
+     <text x="646" y="210" font-size="11">calls</text>
+
+     <text x="10" y="362" font-size="12">A step is durable once the log commits it; only then does the handler continue.</text>
+     <text x="10" y="380" font-size="12">On a crash or retry the server re-sends the journal, and completed steps return their recorded results.</text>
+    </g>
+   </svg>
+   <figcaption>Restate is log-first: every invocation, step result and state write goes through a replicated log before the partition processor acknowledges it. The server pushes work to your handlers; they do not poll.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a replicated log, partition processors that own keys, and handlers the server pushes to</h2>
+ <p>Restate puts the orchestrator, the durable log and the state store in one process, <code>restate-server</code>. A single node runs every role. A cluster assigns roles per node: <code>metadata-server</code>, <code>http-ingress</code>, <code>log-server</code> and <code>worker</code>. Your code runs elsewhere, as an ordinary HTTP service, a container or a Lambda function that you <i>register</i> with the server. The server calls it; it does not poll.</p>
+
+ <h3>Server components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Role</th><th>Detail</th></tr></thead>
+  <tbody>
+   <tr><td>Ingress</td><td>Accepts calls (HTTP, Kafka, SDK clients). Hashes the workflow ID, object key or idempotency key to a partition and forwards the call to that partition's leader.</td><td>Re-routes automatically after failover</td></tr>
+   <tr><td>Bifrost log</td><td>The source of truth. Each partition has one sequencer that orders events. An append commits when a quorum of log servers acknowledges it.</td><td>Segmented, so leadership changes seal a segment instead of copying data</td></tr>
+   <tr><td>Partition processor</td><td>The leader tails the log, invokes handlers, and materialises journals, K/V state, timers, idempotency records and queues into RocksDB. Followers apply the same log and can take over quickly.</td><td>Epoch fencing rejects writes from superseded leaders</td></tr>
+   <tr><td>Metadata store</td><td>Built-in Raft store for membership, partition placement, epochs and log segments. A cluster controller drives failover.</td><td>Low-volume by design</td></tr>
+   <tr><td>Snapshots</td><td>Processors upload RocksDB snapshots to S3. New or lagging replicas restore a snapshot and replay only the log tail. The log can then be trimmed.</td><td>Bounds recovery time</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>How one invocation flows</h3>
+ <ol>
+  <li><b>Enqueue.</b> Ingress hashes the key, chooses the partition and appends the invocation to that partition's log.</li>
+  <li><b>Claim.</b> The leader checks idempotency, marks the invocation running, opens a bidirectional stream to the registered service endpoint, and sends the journal so far.</li>
+  <li><b>Step.</b> The handler runs until a durable operation, such as <code>ctx.run</code> around a model call. It sends the result back, the result is appended to the log, and only after the quorum commit does the processor acknowledge it so the handler can continue.</li>
+  <li><b>Other actions</b> (state writes, timers, calls to other handlers, awakeables, signals) follow the same log-first path. Calls to other partitions are delivered exactly once through an internal shuffler with sequence-number deduplication.</li>
+  <li><b>Suspend.</b> While a handler waits on a timer, an awakeable, a signal or another call, Restate can end the request and re-invoke the handler with its journal when the result arrives. It works the same on AWS Lambda.</li>
+  <li><b>Complete.</b> A result event is logged and the result is stored, so a duplicate call with the same idempotency key gets it back without re-running anything.</li>
+ </ol>
+
+ <figure>
+  <svg viewBox="0 0 720 280" role="img" aria-label="Simplified Restate invocation lifecycle: enqueued per key, then running; running can suspend while awaiting a signal, timer or call and is re-invoked with its journal; on error it backs off and retries by replaying the journal; when retries are exhausted it pauses until an operator resumes it; on success the result is logged.">
+   <defs>
+    <marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="lb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff4f00"/></marker>
+   </defs>
+   <g font-size="12" fill="currentColor">
+    <rect x="10" y="108" width="130" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="75" y="127" text-anchor="middle" font-weight="600">Enqueued</text>
+    <text x="75" y="142" text-anchor="middle" font-size="11">per-key queue</text>
+
+    <rect x="230" y="108" width="120" height="44" rx="6" fill="none" style="stroke:var(--acc)" stroke-width="2"/>
+    <text x="290" y="135" text-anchor="middle" font-weight="600">Running</text>
+
+    <rect x="590" y="108" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="650" y="127" text-anchor="middle" font-weight="600">Completed</text>
+    <text x="650" y="142" text-anchor="middle" font-size="11">result kept</text>
+
+    <rect x="420" y="14" width="130" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="485" y="33" text-anchor="middle" font-weight="600">Suspended</text>
+    <text x="485" y="48" text-anchor="middle" font-size="11">no process held</text>
+
+    <rect x="420" y="200" width="130" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="485" y="219" text-anchor="middle" font-weight="600">Backing off</text>
+    <text x="485" y="234" text-anchor="middle" font-size="11">retry policy</text>
+
+    <rect x="590" y="200" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="650" y="219" text-anchor="middle" font-weight="600">Paused</text>
+    <text x="650" y="234" text-anchor="middle" font-size="11">resume via UI / CLI</text>
+
+    <line x1="140" y1="130" x2="228" y2="130" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#lb)"/>
+    <text x="184" y="122" text-anchor="middle" font-size="11">dispatched</text>
+
+    <line x1="350" y1="130" x2="588" y2="130" style="stroke:var(--acc)" stroke-width="2" marker-end="url(#lb)"/>
+    <text x="520" y="148" text-anchor="middle" font-size="11" style="fill:var(--acc)">result logged</text>
+
+    <polyline points="300,108 300,36 418,36" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#la)"/>
+    <text x="306" y="62" font-size="11">awaits signal,</text>
+    <text x="306" y="76" font-size="11">timer or call</text>
+    <polyline points="470,58 470,118 352,118" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#la)"/>
+    <text x="476" y="84" font-size="11">re-invoked with journal</text>
+
+    <polyline points="300,152 300,222 418,222" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#la)"/>
+    <text x="306" y="194" font-size="11">handler error</text>
+    <polyline points="470,200 470,142 352,142" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#la)"/>
+    <text x="476" y="176" font-size="11">retry: replay journal</text>
+
+    <line x1="550" y1="222" x2="588" y2="222" stroke="currentColor" stroke-width="1.5" marker-end="url(#la)"/>
+    <text x="569" y="266" text-anchor="middle" font-size="11">retries exhausted: pause, do not fail (since 1.5)</text>
+   </g>
+  </svg>
+  <figcaption>A simplified invocation lifecycle (state names are descriptive, not Restate's exact status strings). Two transitions matter for agents: waiting costs no process, and exhausted retries pause the run instead of killing it.</figcaption>
+ </figure>
+
+ <h3>Where state lives</h3>
+ <ul>
+  <li><b>The log</b> is the source of truth, replicated across log servers. <b>RocksDB</b> in each partition processor is a materialised view, snapshotted to S3. Restate uses no external database. Restate's founders built their own storage and replication (TechCrunch, Sep 2026).</li>
+  <li><b>Journals</b> hold each invocation's ordered steps. <b>K/V state</b> belongs to a Virtual Object key and lives in the same partition as that key's invocations. A state update and the step that produced it therefore commit through the same log, with no distributed transaction.</li>
+  <li><b>Code</b> lives in immutable, registered deployments. Each invocation stays on the deployment where it started, and retries go back to it.</li>
+ </ul>
+
+ <h3>The 2026 AI layer</h3>
+ <p>Restate offers three routes. (1) <b>Restate Harness</b> (TypeScript, MIT) runs the agent loop inside a handler. Each session is a Virtual Object. <code>ask</code>, <code>steer</code>, <code>approve</code> and <code>interrupt</code> handlers send durable signals into the running loop. Sub-agents share the parent's journal (<code>agentTool</code>) or run as durable RPCs (<code>serviceTool</code>). In "durable code mode" the model writes one JavaScript program, run in QuickJS, whose individual tool calls are each journaled and approval-gated. (2) <b>SDK integrations</b> for the Vercel AI SDK, OpenAI Agents SDK, Google ADK, Pydantic AI and LangChain wrap model calls and tool calls as journaled steps. (3) A <b>custom loop</b> in any Restate SDK.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: own the log, co-locate state with execution, push to code</h2>
+ <div class="dec"><h3>Build a replicated log and state store instead of using a database</h3><p>Bifrost (the log), RocksDB partitions, a Raft metadata store and S3 snapshots, all inside one Rust binary.</p><p class="why">Why: one fsync'd, quorum-replicated append per step gives low latency (Restate claims "milliseconds per step") and a single thing to deploy. It also lets state, timers and journals for a key commit atomically through one log. Founder Stephan Ewen co-created Apache Flink, which uses a similar log-plus-local-state design. Cost: you are trusting a new distributed storage system instead of Postgres. Backup, upgrade and debugging all follow Restate-specific procedures, and the ecosystem of tools around it is small.</p></div>
+ <div class="dec"><h3>Push invocations to registered endpoints</h3><p>The server opens a stream to your handler's endpoint (HTTP/2, or a Lambda invocation) and streams the journal to it.</p><p class="why">Why: handlers can be serverless functions that suspend while waiting. There is no worker fleet to size, and idle agents cost nothing. Cost: the server needs network access to your services, every deployment must be registered, and a service written for Restate cannot run without it.</p></div>
+ <div class="dec"><h3>Journal and re-execute; code between steps must be deterministic</h3><p>On retry, the handler re-runs from the top and recorded steps return their stored results. If the replayed code produces a different journal, the run fails with a mismatch error (RT0016).</p><p class="why">Why: the same model as Temporal, but the journal holds only the effects, not every scheduling event. Cost: randomness, time and I/O outside <code>ctx.run</code> break replay. Parallel tool calls needed care: the Vercel integration example disables them, while the Harness recovers each parallel branch separately.</p></div>
+ <div class="dec"><h3>Virtual Objects: keyed single-writer state</h3><p>Exclusive handlers on one key run one at a time, queued; shared handlers read concurrently. State is a per-key K/V map.</p><p class="why">Why: two messages racing on one conversation is a real class of agent bug, and per-key serialisation removes it by construction. Cost: head-of-line blocking. Restate's docs warn that awaiting an awakeable inside an exclusive handler queues every other call to that object. The Harness works around this by routing steer, approve and interrupt through signals to the running invocation.</p></div>
+ <div class="dec"><h3>Immutable deployments instead of patching</h3><p>New calls go to the newest registered deployment. In-flight calls finish on their own. A fix is applied by pausing the run, registering the fixed deployment and resuming the run on it (1.6, Feb 2026).</p><p class="why">Why: handlers need no version-check branches. Cost: old deployments must stay up until their invocations drain, so the docs advise against long-running handlers. Virtual Object state outlives deployments, so its schema must stay backward compatible.</p></div>
+ <div class="dec"><h3>Pause instead of fail</h3><p>Since 1.5 (Oct 2025), an invocation that exhausts its retries can be paused. Since 1.6, operators can resume it, restart it from any journal entry, or move it to another deployment.</p><p class="why">Why: for agents, a stuck step should become something an operator can see and fix, not a dead run that has already spent tokens. Cost: paused runs accumulate and need monitoring and a runbook.</p></div>
+ <div class="dec"><h3>Source-available server, permissive SDKs</h3><p>The server is BSL 1.1. Its Additional Use Grant allows any use except a "Public Restate Platform Service", and each release converts to Apache-2.0 after four years. The TypeScript SDK and the Harness are MIT.</p><p class="why">Why: it protects Restate Cloud from hosted clones while letting companies self-host in production. Cost: a vendor building a multi-tenant platform where third parties register their own endpoints on Restate needs legal review. Some organisations reject BSL dependencies outright.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strongest on sessions, steering and recovery; thin on evals and proven scale</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Harness takes any Vercel AI SDK model via <code>aiModel</code>, or a custom adapter (<code>journaledModel</code>). There are integrations for OpenAI Agents, ADK, Pydantic AI and LangChain. Prompt-cache marks are set for Anthropic and Bedrock.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Any code can run inside <code>ctx.run</code> or as a separate service, such as a Python service hosting a classifier. Every step's payload goes through the log, and steps are billed per started 64 KiB on Cloud, so heavy tensors belong in object storage. Restate has no hardware-aware routing.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Quorum-committed journal, exactly-once cross-partition messaging, end-to-end idempotency keys, pause and restart from any journal point. Recovery does not depend on any external database.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Awakeables, workflow promises and invocation signals suspend a handler for as long as needed, including on Lambda. The Harness adds <code>approve</code> for tool calls, <code>steer</code> for mid-run messages and <code>interrupt</code>, which cascades to sub-agents.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Durable RPC between agents (recorded on both sides, never sent twice). In the Harness: <code>agentTool</code>, <code>forkAgentTool</code> and <code>handoff</code>. Each session is its own object.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Every tool call is a journaled step. The Harness supports MCP tools, tool search, guardrails, limits (<code>maxSteps</code>, <code>maxToolCalls</code>) and a durable code mode in which a model-written program's tool calls are each journaled.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Conversation state lives in the session object's K/V store and persists across requests. The Harness provides compaction. Restate has no semantic or long-term memory store.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>The UI shows each run's journal (model and tool calls live) and can cancel, pause, resume or restart it. The CLI and SQL introspection cover queues. The Harness accepts an OpenTelemetry tracer and reports usage totals.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>None native. Journals are a useful record for offline evaluation, but Restate offers no tooling for it.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>The Harness emits progress events and supports AG-UI clients. I found no primary documentation of token-level streaming of journaled model calls, so treat that as unverified.</p></div>
+ <div class="cap"><b>Concurrency &amp; scaling</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Partitioned by key, with per-key queues. Virtual Queues (on by default since 1.8.0, 14 Oct 2026) power flow control. Concurrency limits cap model spend. Fewer public large-scale references than Temporal.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: three service types and a context object that journals everything</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Abstraction</th><th>What it is</th><th>Agent mapping</th></tr></thead>
+  <tbody>
+   <tr><td>Service</td><td>Stateless handlers; run in parallel</td><td>One-shot agent tasks, tools as services</td></tr>
+   <tr><td>Virtual Object</td><td>Keyed; exclusive handlers serialised per key; K/V state via <code>ctx.get</code>/<code>ctx.set</code></td><td>A chat session or a long-lived agent</td></tr>
+   <tr><td>Workflow</td><td><code>run</code> executes once per ID; shared handlers resolve durable promises</td><td>An agent task with approvals</td></tr>
+   <tr><td><code>ctx.run</code></td><td>A journaled side-effecting step</td><td>One model call, one tool call</td></tr>
+   <tr><td>Awakeable / signal / promise</td><td>Durable external completion; the handler suspends while waiting</td><td>Approval, steering, webhook reply</td></tr>
+   <tr><td>Durable coroutines</td><td>Handlers written as generators that compose concurrent durable tasks</td><td>The Harness's loop and parallel tool branches</td></tr>
+  </tbody>
+ </table></div>
+ <p>A session object that runs a Vercel AI SDK agent with journaled model calls, then waits for a human before acting. Composed from Restate's Vercel AI SDK and external-events docs.</p>
+<pre><code>import * as restate from "@restatedev/restate-sdk";
+import { durableCalls } from "@restatedev/vercel-ai-middleware";
+import { openai } from "@ai-sdk/openai";
+import { generateText, stepCountIs, tool, wrapLanguageModel } from "ai";
+import { z } from "zod";
+
+const session = restate.object({
+  name: "session",                       // key = session id; one writer at a time
+  handlers: {
+    refund: async (ctx: restate.ObjectContext, prompt: string) =&gt; {
+      const model = wrapLanguageModel({
+        model: openai("gpt-5.4"),
+        middleware: durableCalls(ctx, { maxRetryAttempts: 3 }),  // journal each response
+      });
+      const { text } = await generateText({
+        model, prompt,
+        tools: {
+          lookupOrder: tool({
+            description: "Fetch an order by id.",
+            inputSchema: z.object({ id: z.string() }),
+            execute: async ({ id }) =&gt; ctx.run(`order ${id}`, () =&gt; fetchOrder(id)),
+          }),
+        },
+        stopWhen: [stepCountIs(5)],
+      });
+
+      const { id, promise } = ctx.awakeable&lt;boolean&gt;();
+      await ctx.run("ask human", () =&gt; requestApproval(ctx.key, text, id));
+      if (!(await promise)) return "rejected";   // suspends; survives restarts
+      await ctx.run("refund", () =&gt; issueRefund(ctx.key, text));
+      ctx.set("lastRefund", text);
+      return "done";
+    },
+  },
+});
+
+restate.serve({ services: [session] });
+// approver's service, later: ctx.resolveAwakeable(id, true);</code></pre>
+ <p>The same task with Restate Harness (verbatim from its README). The harness supplies the loop, session, approvals and signals:</p>
+<pre><code>import * as restate from "@restatedev/restate-sdk-gen";
+import {agent} from "@restatedev/harness";
+import {openai} from "@ai-sdk/openai";
+import {aiModel} from "@restatedev/harness/provider";
+
+const assistant = agent({model: aiModel({model: openai("gpt-5.6-luna")})});
+
+export const hello = restate.service({
+  name: "Hello",
+  handlers: {
+    *ask(question: string) {
+      const result = yield* assistant.run(question);
+      return result.status === "completed" ? result.output : (result.output ?? result.reason);
+    },
+  },
+});</code></pre>
+ <p class="meta">Caveat: in the first sample the exclusive <code>refund</code> handler holds the session's lock while it waits for approval. Restate's docs note that other calls to that key queue meanwhile. For chat sessions, prefer the Harness's signal-based approval.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>One binary, no external database. It is easy to run locally, and a cluster is the same binary with roles split out.</li>
+  <li>Per-key single-writer Virtual Objects remove conversation race conditions by construction.</li>
+  <li>Push and suspend model. Handlers can be Lambda or other FaaS functions that hold no compute while an agent waits for a human.</li>
+  <li>Agent-native controls: steer, approve and interrupt as durable signals, interrupts that cascade to sub-agents, and pause, resume or restart from any journal entry.</li>
+  <li>Immutable deployments pin in-flight runs to their code without patch branches.</li>
+  <li>A small MIT Harness that is meant to be copied ("adapt it, or reuse its patterns"), plus integrations for the main TS and Python frameworks.</li>
+  <li>Six SDK languages, and an exactly-once, deduplicated messaging model between services and agents.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>BSL server license. It forbids running a public Restate platform service and is a blocker for some legal teams.</li>
+  <li>A young, custom storage layer. Hotfix releases in Nov 2026 (1.8.1-hotfix.2 and .3) and a string of Virtual Queue fixes in 1.7.x show the scheduler is still settling.</li>
+  <li>Small ecosystem. It has 4,850 stars against Temporal's 25,185, the Harness had 38 stars and no tagged release on 21 Dec 2026, and few public large-scale references (Replit is named).</li>
+  <li>Deterministic replay still applies. Code outside <code>ctx.run</code> must be stable, and in-place edits break in-flight runs (RT0016).</li>
+  <li>Exclusive handlers serialise a key. A long wait inside one blocks every other message to that session.</li>
+  <li>Long-running handlers keep old deployments alive, and the docs push you to split work into delayed calls.</li>
+  <li>Cloud pricing beyond the free tier (100k actions a month) is not published. Every <code>ctx.get</code>, <code>ctx.set</code> and step counts as an action.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Chat agents with live steering</h3><p>One Virtual Object per session. Users can add messages or interrupt mid-run, and two messages never interleave on one conversation.</p></div>
+  <div><h3>Serverless agents that wait on people</h3><p>Handlers on Lambda suspend for hours awaiting approval at no compute cost, then resume with the full journal.</p></div>
+  <div><h3>Always-on agent fleets</h3><p>Schedules and webhooks trigger agents, and concurrency limits cap spend. Aient reportedly runs about 87 controller loops and services on Restate (Restate case study).</p></div>
+  <div><h3>Agent + transactional backend</h3><p>The same runtime handles sagas, payments and per-entity state alongside the agent, so there is one durability layer instead of two.</p></div>
+  <div><h3>Reference for a custom harness</h3><p>The Harness's small codebase shows how to map a loop, approvals, sub-agents and code mode onto journal primitives.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> TypeScript or polyglot teams building session-based, interactive agents that want low per-step latency and little infrastructure. &nbsp; <span class="nofit">Poor fit:</span> vendors reselling a hosted Restate platform, organisations that require OSI licenses or Postgres as the system of record, and workloads that need Temporal-scale public references.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Session-as-keyed-object. Give every vian session a single-writer queue with co-located state, so concurrent messages cannot corrupt a conversation. A home-built journal needs this explicitly, as a per-session lock or queue.</li>
+  <li><span class="tag">Adopt</span> Durable signals into a running loop for <i>approve</i>, <i>steer</i> and <i>interrupt</i>, with interrupt cascading to children. This is the direct fix for mononest's approvals that could not resume: the approval is a journaled event, not an in-memory callback.</li>
+  <li><span class="tag">Adopt</span> Pause instead of fail, and restart from journal entry N. Make "stuck" an operator-visible state with resume and restart tools, so a failure late in a run does not throw away the tokens already spent.</li>
+  <li><span class="tag">Adopt</span> Journal individual tool calls even inside model-written programs (durable code mode). If vian lets models emit code or plans, each effect inside them still goes through the journal and the approval gate.</li>
+  <li><span class="tag">Avoid</span> Holding a session lock across a human wait. Restate's own docs flag this. Keep vian's approvals out-of-band (signals) so the session stays responsive.</li>
+  <li><span class="tag">Avoid</span> Making the BSL server a hard dependency if vian may become a hosted multi-tenant platform. Keep Restate behind an adapter, which also avoids repeating mononest's single-vendor runtime.</li>
+  <li><span class="tag">Consider</span> Restate as a backend adapter for TypeScript and serverless deployments. Its push-and-suspend model and journal primitives (step, state, signal, awakeable, durable RPC) map cleanly onto a <code>DurableContext</code> seam. For non-LLM models, keep large inputs in object storage and journal only references.</li>
+  <li><span class="tag">Consider</span> Immutable, registered deployments as vian's versioning story: record the deployment or catalogue ID per run and route retries back to it. That is simpler than patch branches.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://docs.restate.dev/references/architecture">Restate server architecture</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/concepts/services">Services, Virtual Objects and Workflows</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/develop/ts/external-events">External events: awakeables and signals (TypeScript)</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/services/versioning">Versioning and deployments</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/ai">Restate for AI agents</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/ai/sdk-integrations/vercel-ai-sdk">Vercel AI SDK integration</a> (docs, accessed 21 Dec 2026)</li>
+  <li><a href="https://github.com/restatedev/harness">restatedev/harness README</a> (GitHub, created 18 Sep 2026; 38 stars, MIT, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/restatedev/restate/blob/main/LICENSE">Restate LICENSE (BSL 1.1 with Additional Use Grant)</a> (read 21 Dec 2026)</li>
+  <li><a href="https://github.com/restatedev/restate">restatedev/restate</a> (GitHub API: 4,850 stars, Rust; release v1.8.2 on 17 Dec 2026; read 21 Dec 2026)</li>
+  <li><a href="https://docs.restate.dev/changelog/">Restate changelog</a> (v1.8.0, 14 Oct 2026; v1.8.1-hotfix.3, 20 Nov 2026)</li>
+  <li><a href="https://www.restate.dev/blog/announcing-restate-1-5">Announcing Restate 1.5</a> (1 Oct 2025) and <a href="https://restate.dev/blog/announcing-restate-1-6">Restate 1.6</a> (11 Feb 2026)</li>
+  <li><a href="https://restate.dev/blog/durable-ai-loops-fault-tolerance-across-frameworks-and-without-handcuffs">Durable AI loops</a> (Restate blog, Jun 2025)</li>
+  <li><a href="https://restate.dev/pricing">Restate Cloud pricing</a> (accessed 21 Dec 2026)</li>
+  <li><a href="https://techcrunch.com/2026/09/30/restate-lands-20m-as-the-need-for-durable-infrastructure-increases-with-ai-agents/">Restate lands $20M</a> (TechCrunch, 30 Sep 2026)</li>
+  <li><a href="https://techcrunch.com/2024/06/12/restate-raises-7m-for-its-lightweight-workflows-as-code-platform">Restate raises $7M</a> (TechCrunch, 12 Jun 2024)</li>
+  <li><a href="https://restate.dev/use-cases/aient">Aient case study</a> (Restate, 2026; via search summary)</li>
+  <li><a href="https://www.thoughtworks.com/en-in/radar/techniques/ignoring-durability-in-agent-workflows">Thoughtworks Radar: ignoring durability in agent workflows</a> (15 Apr 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

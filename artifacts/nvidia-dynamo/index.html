@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NVIDIA Dynamo dissected</title>
+<meta name="claude:search" content="An architecture teardown of NVIDIA Dynamo, the distributed inference serving framework, and Triton Inference Server, which Dynamo absorbed (ensembles, Business Logic Scripting, backends). Covers the Rust distributed runtime, KV-aware routing, disaggregated serving, request migration, design decisions, capability ratings, pros and cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>NVIDIA Dynamo</h1>
+   <p class="lede">NVIDIA's open-source framework for serving inference across a GPU cluster. A Rust frontend and runtime sit above existing engines (vLLM, SGLang, TensorRT-LLM) and route each request by load and reusable KV cache. Triton Inference Server, NVIDIA's general tensor model server, now runs inside Dynamo as one more runtime.</p>
+   <p class="verdict">Dynamo is an LLM data plane first. It routes, splits, scales and recovers token streams very well. Tensor models enter through the Triton runtime, but the docs say KV routing and disaggregation are "not applicable" to them. Its request migration, which resumes a stream from the tokens already produced, is the idea most worth copying.</p>
+   <div class="facts">
+    <div><b>8.7k</b><span>GitHub stars, ai-dynamo/dynamo (21 Dec 2026); Triton server: 11.2k</span></div>
+    <div><b>Apache-2.0</b><span>Dynamo license; Triton is BSD-3-Clause</span></div>
+    <div><b>Rust + Python</b><span>Rust runtime and frontend; Python workers; Go operator; Triton in C++</span></div>
+    <div><b>NVIDIA</b><span>Announced 18 Mar 2025 (v0.1.0)</span></div>
+    <div><b>v1.8.0</b><span>Latest release (18 Dec 2026); 1.0 on 13 Mar 2026; Triton 2.75.0 (17 Nov 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 440" role="img" aria-label="Dynamo architecture: a Rust frontend tokenizes and routes requests through a KV-aware router to prefill and decode workers, which exchange KV blocks over NIXL and offload to KVBM tiers. A Triton runtime serves tensor models by name. A planner and operator scale workers. Discovery, request and event planes connect everything.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+     <rect x="10" y="190" width="80" height="50" rx="6"/>
+     <rect x="105" y="150" width="140" height="120" rx="6"/>
+     <rect x="275" y="178" width="100" height="70" rx="6"/>
+     <rect x="405" y="108" width="125" height="52" rx="5"/>
+     <rect x="405" y="200" width="125" height="52" rx="5"/>
+     <rect x="405" y="300" width="125" height="52" rx="5"/>
+     <rect x="550" y="108" width="80" height="144" rx="5"/>
+     <rect x="225" y="18" width="150" height="50" rx="6"/>
+     <rect x="420" y="18" width="210" height="50" rx="6"/>
+     <rect x="105" y="388" width="525" height="44" rx="6" stroke-dasharray="5 4"/>
+     <path d="M467 160 V196"/><path d="M463 192 L467 196 L471 192"/>
+     <path d="M530 134 H546"/><path d="M542 130 L546 134 L542 138"/>
+     <path d="M530 226 H546"/><path d="M542 222 L546 226 L542 230"/>
+     <path d="M200 270 V326 H401"/><path d="M397 322 L401 326 L397 330"/>
+     <path d="M405 244 C380 268 345 268 335 252" stroke-dasharray="4 3"/><path d="M332 257 L335 252 L340 255"/>
+     <path d="M375 43 H416"/><path d="M412 39 L416 43 L412 47"/>
+     <path d="M520 68 V104" stroke-dasharray="4 3"/><path d="M516 100 L520 104 L524 100"/>
+     <path d="M405 120 C340 120 300 100 300 72" stroke-dasharray="4 3"/><path d="M296 76 L300 72 L304 76"/>
+     <path d="M150 270 V384" stroke-dasharray="3 3"/><path d="M146 380 L150 384 L154 380"/>
+     <path d="M467 352 V384" stroke-dasharray="3 3"/><path d="M463 380 L467 384 L471 380"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+     <path d="M90 215 H101"/><path d="M97 211 L101 215 L97 219"/>
+     <path d="M245 213 H271"/><path d="M267 209 L271 213 L267 217"/>
+     <path d="M375 200 L401 140"/><path d="M396 142 L401 140 L402 145"/>
+     <path d="M375 220 L401 226"/><path d="M396 222 L401 226 L396 229"/>
+    </g>
+    <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+     <text x="22" y="212">Client</text>
+     <text x="22" y="228" font-size="11">agent, app</text>
+     <text x="115" y="170" font-weight="600">Frontend (Rust)</text>
+     <text x="115" y="188" font-size="11">OpenAI, Anthropic,</text>
+     <text x="115" y="202" font-size="11">KServe gRPC APIs</text>
+     <text x="115" y="220" font-size="11">tokenize, template,</text>
+     <text x="115" y="234" font-size="11">parse tools / reasoning</text>
+     <text x="115" y="252" font-size="11" fill="var(--acc)">migrate on failure</text>
+     <text x="285" y="200" font-weight="600">KV router</text>
+     <text x="285" y="217" font-size="11">cost = prefix</text>
+     <text x="285" y="231" font-size="11">overlap + load</text>
+     <text x="415" y="128">Prefill workers</text>
+     <text x="415" y="146" font-size="11">compute KV cache</text>
+     <text x="415" y="220">Decode workers</text>
+     <text x="415" y="238" font-size="11">stream tokens back</text>
+     <text x="473" y="183" font-size="11">KV via NIXL</text>
+     <text x="415" y="320">Triton runtime</text>
+     <text x="415" y="338" font-size="11">tensor models</text>
+     <text x="210" y="318" font-size="11">tensor task, routed by model name</text>
+     <text x="558" y="128" font-weight="600">KVBM</text>
+     <text x="558" y="148" font-size="11">GPU HBM</text>
+     <text x="558" y="166" font-size="11">host RAM</text>
+     <text x="558" y="184" font-size="11">local SSD</text>
+     <text x="558" y="202" font-size="11">remote</text>
+     <text x="558" y="226" font-size="11">offload /</text>
+     <text x="558" y="240" font-size="11">recall</text>
+     <text x="340" y="282" font-size="11">KV events (ZMQ)</text>
+     <text x="235" y="38" font-weight="600">Planner</text>
+     <text x="235" y="56" font-size="11">scales to TTFT / ITL SLA</text>
+     <text x="430" y="38" font-weight="600">Operator + Grove (K8s)</text>
+     <text x="430" y="56" font-size="11">DynamoGraphDeployment</text>
+     <text x="526" y="90" font-size="11">creates pods</text>
+     <text x="322" y="98" font-size="11">load metrics</text>
+     <text x="115" y="406" font-weight="600">Distributed runtime planes</text>
+     <text x="115" y="423" font-size="11">discovery: K8s or etcd · requests: TCP + msgpack · events: ZMQ · NATS optional</text>
+     <text x="156" y="350" font-size="11">register / watch</text>
+    </g>
+   </svg>
+   <figcaption>The accent path is the LLM hot path: tokenize once, score workers by cached prefix and load, split prefill from decode, then stream back from the engine workers (vLLM, SGLang or TensorRT-LLM). Tensor models take the side path through Triton, which skips the KV machinery.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design & API</a><a href="#pros-cons">Pros & cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a Rust distributed runtime that turns separate engine processes into one cache-aware serving graph</h2>
+ <p>Dynamo does not run models itself. It wraps inference engines and adds what one engine process lacks: cluster-wide routing, separate pools for prefill and decode, shared KV cache, SLA-driven scaling and failure handling. The Dynamo overview lists the layers as Frontend, Router, Planner and Profiler, KV cache management, NIXL, model loading, Grove orchestration, the DynoSim simulator, and fault tolerance plus observability. Most parts can also be used on their own.</p>
+
+ <h3>Components</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Component</th><th>Job</th><th>Notes</th></tr></thead>
+  <tbody>
+   <tr><td>Frontend</td><td>The HTTP and gRPC entry point. It serves OpenAI-compatible endpoints, the Anthropic Messages API and KServe gRPC. It runs preprocessing: chat template, tokenization, and tool-call and reasoning parsing.</td><td>Rust. The parsers are also published as standalone crates (Apr 2026 blog). It hosts the Migrator.</td></tr>
+   <tr><td>Router</td><td>Picks a worker for each request by cost: KV prefix overlap plus load. It also supports random, round-robin and direct modes.</td><td>Builds an index of which worker holds which blocks from KV events. Without events, it predicts cache state from its own decisions.</td></tr>
+   <tr><td>Workers</td><td>Engine processes (vLLM, SGLang, TensorRT-LLM, custom, or Triton) that register endpoints and serve <code>generate</code>.</td><td>Run in-process or as a sidecar. Prefill and decode can be separate components.</td></tr>
+   <tr><td>NIXL</td><td>A transfer library that moves KV blocks and other data between workers.</td><td>This is the backbone of disaggregation. KServe's llm-d path uses it too.</td></tr>
+   <tr><td>KV cache management (KVBM)</td><td>Reuses, evicts, offloads and recalls KV blocks across GPU, host, storage and other workers.</td><td>Turns KV cache from a per-GPU scratchpad into a tiered cache.</td></tr>
+   <tr><td>Planner + Profiler</td><td>Profile engine performance, then scale prefill and decode workers to meet TTFT and ITL targets.</td><td>Read forward-pass metrics from the event plane.</td></tr>
+   <tr><td>Operator + Grove</td><td>Kubernetes deployment. The CRDs include <code>DynamoGraphDeployment</code> and <code>DynamoGraphDeploymentRequest</code>; a request takes a model, workload and latency targets and generates the deployment. Grove places multi-pod groups as one unit.</td><td>Go operator. The operator sets <code>DYN_DISCOVERY_BACKEND=kubernetes</code>.</td></tr>
+  </tbody>
+ </table></div>
+
+ <h3>Three independent planes</h3>
+ <p>Every process creates a <code>DistributedRuntime</code>. Services are addressed as <code>namespace.component.endpoint</code>: a pipeline (usually one model), a load-balanced role such as <code>prefill</code> or <code>decode</code>, and an operation such as <code>generate</code>. Each running process is an <em>instance</em> with its own id. Traffic moves on three planes, and each plane's transport can be chosen separately:</p>
+ <ul>
+  <li><b>Discovery</b>: Kubernetes resources (EndpointSlices, <code>DynamoWorkerMetadata</code>) when the operator is present, otherwise etcd with leases. File and memory backends exist for development.</li>
+  <li><b>Request</b>: direct TCP by default, encoded with msgpack. NATS is an alternative.</li>
+  <li><b>Event</b>: ZMQ by default, carrying KV events and forward-pass metrics. NATS is an alternative.</li>
+ </ul>
+ <p>The docs state that a deployment can run with "no NATS server". The runtime connects to NATS only when a plane is set to use it.</p>
+
+ <h3>A request, end to end, including a worker failure</h3>
+ <figure>
+  <svg viewBox="0 0 640 330" role="img" aria-label="Sequence of a request with migration: the frontend preprocesses and routes to worker A, which streams three tokens and then dies. The migrator appends the streamed tokens to the prompt and re-issues the request through the router to worker B, which continues the stream, so the client sees one uninterrupted stream.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="10" y="10" width="90" height="34" rx="5"/>
+    <rect x="135" y="10" width="120" height="34" rx="5"/>
+    <rect x="290" y="10" width="90" height="34" rx="5"/>
+    <rect x="410" y="10" width="90" height="34" rx="5"/>
+    <rect x="530" y="10" width="100" height="34" rx="5"/>
+    <path d="M55 44 V320" stroke-dasharray="2 4"/>
+    <path d="M195 44 V320" stroke-dasharray="2 4"/>
+    <path d="M335 44 V320" stroke-dasharray="2 4"/>
+    <path d="M455 44 V170" stroke-dasharray="2 4"/>
+    <path d="M580 44 V320" stroke-dasharray="2 4"/>
+    <path d="M195 82 H331"/><path d="M327 78 L331 82 L327 86"/>
+    <path d="M335 100 H451"/><path d="M447 96 L451 100 L447 104"/>
+    <path d="M455 124 H59" stroke-dasharray="5 3"/><path d="M63 120 L59 124 L63 128"/>
+    <path d="M445 162 L465 182 M465 162 L445 182" stroke-width="2"/>
+    <path d="M195 228 H331"/><path d="M327 224 L331 228 L327 232"/>
+    <path d="M335 246 H576"/><path d="M572 242 L576 246 L572 250"/>
+    <path d="M580 276 H59" stroke-dasharray="5 3"/><path d="M63 272 L59 276 L63 280"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M55 64 H191"/><path d="M187 60 L191 64 L187 68"/>
+    <rect x="150" y="188" width="90" height="26" rx="4"/>
+   </g>
+   <g fill="currentColor" font-family="Geist, system-ui, sans-serif" font-size="12">
+    <text x="32" y="31">Client</text>
+    <text x="145" y="31">Frontend+Migrator</text>
+    <text x="313" y="31">Router</text>
+    <text x="425" y="31">Worker A</text>
+    <text x="551" y="31">Worker B</text>
+    <text x="64" y="58" font-size="11">1 chat request</text>
+    <text x="203" y="76" font-size="11">2 tokens + params</text>
+    <text x="343" y="94" font-size="11">3 best cost</text>
+    <text x="250" y="118" font-size="11">4 stream t1 t2 t3 (tracked)</text>
+    <text x="473" y="176" font-size="11">5 worker dies</text>
+    <text x="158" y="205" font-size="11">6 prompt+t1..t3</text>
+    <text x="203" y="222" font-size="11">7 re-issue</text>
+    <text x="343" y="240" font-size="11">8 another instance</text>
+    <text x="250" y="270" font-size="11">9 stream t4 t5 ... (same SSE stream)</text>
+    <text x="64" y="304" font-size="11">Client sees one continuous stream. Token budget and stop conditions are carried over.</text>
+   </g>
+  </svg>
+  <figcaption>Request migration (off by default) keeps the partial token sequence in the frontend. On a migratable error it re-issues prompt plus generated tokens to a healthy worker. That worker recomputes prefill and continues generating.</figcaption>
+ </figure>
+ <p>Each step of the normal path: the frontend applies the chat template and tokenizes. The router finds the worker with the best mix of cached prefix and low load. In disaggregated mode, a prefill worker computes the KV cache and NIXL moves it to a decode worker. The decode worker streams tokens back over the request plane, and the frontend detokenizes them and parses tool calls. A client disconnect cancels work on the frontend and the workers (always on). The other fault mechanisms are HTTP 529 rejection when every worker is busy, admission control, graceful shutdown (on by default) and an experimental standby "shadow engine" on the same GPUs.</p>
+
+ <h3>Triton inside Dynamo</h3>
+ <p>Triton keeps its own architecture. It has a model repository, a scheduler per model (dynamic and sequence batching), C-API backends (TensorRT, ONNX Runtime, PyTorch, Python, DALI) and two composition primitives. <b>Ensembles</b> are declarative DAGs (<code>platform: "ensemble"</code>) that route tensors between models. <b>Business Logic Scripting (BLS)</b> runs inside a Python model's <code>execute()</code> and can loop, branch and call other models, sync or async. The Dynamo Triton runtime wraps an unmodified Triton image (tag 26.11-py3 in the v1.8 docs) and registers its models in Dynamo discovery. Clients reach it through the frontend over KServe gRPC (<code>--task tensor</code>), or through task-shaped endpoints. <code>--task classify</code> serves <code>POST /v1/classify</code> and <code>--task embeddings</code> serves <code>/v1/embeddings</code>; both need a model with one STRING input and one FP32 output. The documented limits: no model-version selection, no shared-memory tensor I/O, and disaggregation does not apply.</p>
+
+ <h3>Where state lives</h3>
+ <p>Membership lives in etcd or Kubernetes. The KV block map lives in the router's memory and is rebuilt from events. KV blocks live in GPU memory and the KVBM tiers. The partial generation of each inflight request lives in the frontend's Migrator. Nothing about a request is written to durable storage. If the frontend fails, the stream is lost.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: treat KV cache as the scarce resource and build everything around moving and reusing it</h2>
+ <div class="dec"><h3>Wrap engines instead of building one</h3><p>vLLM, SGLang and TensorRT-LLM plug in as workers. Dynamo owns everything between the user and the engine.</p><p class="why">Why: engines move fast, and users already have favorites. Cost: features depend on each engine's support, and Dynamo must normalize per backend. Priority, for example, "may be interpreted differently" by each engine.</p></div>
+ <div class="dec"><h3>Disaggregated prefill and decode as a first-class mode</h3><p>Prefill (compute-bound) and decode (memory-bandwidth-bound) run in separate pools that scale independently. KV moves between them over NIXL.</p><p class="why">Why: each phase gets the hardware and parallelism it needs, and the Planner can scale them to separate TTFT and ITL targets. Cost: every request pays a KV transfer, and the setup needs a fast interconnect and more operational tuning.</p></div>
+ <div class="dec"><h3>Route on KV state, not just load</h3><p>The router subscribes to KV events and scores workers by cached prefix overlap and load.</p><p class="why">Why: agent and chat traffic re-sends long, stable prefixes. NVIDIA measured an 11.7x cache read/write ratio over a 42-call Claude Code session (Mar 2026 blog). Cost: the router holds state, and that state is eventually consistent. Without events it falls back to predicting the cache.</p></div>
+ <div class="dec"><h3>A Rust core with pluggable planes</h3><p>Runtime, frontend and router are Rust. Discovery, requests and events each have a selectable transport.</p><p class="why">Why: frontends must handle tokenization and parsing at high request rates, and swappable planes let small deployments skip a broker. Cost: there are two languages to contribute in, plus a long list of environment-variable configuration (<code>DYN_*</code>).</p></div>
+ <div class="dec"><h3>Recover streams at the token level</h3><p>The Migrator records generated tokens and, after a failure, re-issues prompt plus output to another worker.</p><p class="why">Why: it is cheap and works with any engine, with no engine checkpointing. Cost: it is off by default, and its limit is global per frontend. The KV cache is not migrated, so the new worker recomputes prefill. The state is only in frontend memory.</p></div>
+ <div class="dec"><h3>Absorb Triton as a runtime rather than port its features</h3><p>Triton was renamed "Dynamo Triton" in March 2025, and in Dynamo it runs as one runtime packaged like the LLM ones.</p><p class="why">Why: it keeps a large backend ecosystem without rewriting it. Cost: tensor models get discovery and the frontend, but none of the LLM optimizations, and they lose versions and shared memory I/O. NVIDIA's own pages disagree on whether Dynamo "succeeds" Triton or builds on it.</p></div>
+ <div class="dec"><h3>Let the harness talk to the scheduler (<code>nvext.agent_hints</code>)</h3><p>Requests can carry <code>priority</code>, an expected output length (<code>osl</code>) and <code>speculative_prefill</code>.</p><p class="why">Why: harnesses know which agent is blocked, which turn is short, and when a tool result will return. The servers did not. Cost: these are NVIDIA-specific extensions. TTL-style cache pinning is explicitly not supported yet.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: deep on LLM serving and recovery, thin for tensor models and absent above the request</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>It is agnostic across engines and open-weight models, plus Triton backends. It serves self-hosted models only, so it cannot front hosted APIs. It is built for NVIDIA GPUs.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Triton alone would score 5. Inside Dynamo, tensor models are a side path: KServe gRPC or classify and embeddings tasks, with no versions, no shared memory, and no KV or disaggregation features.</p></div>
+ <div class="cap"><b>Composition</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Triton ensembles (declarative DAG) and BLS (loops, conditionals, async calls in Python). Dynamo graphs compose LLM roles: prefill, decode and draft model.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Request migration, cancellation, graceful shutdown, health-based removal and shadow-engine failover (experimental). All of it is in memory, and nothing persists across a frontend restart.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>Out of scope.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>It does not orchestrate agents. It does schedule for them: <code>agent_hints.priority</code> reorders router queues, and NeMo Agent Toolkit built a session-aware router on these APIs.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Model-specific tool-call and reasoning parsers, plus <code>--enable-streaming-tool-dispatch</code> to emit complete tool calls early. No MCP surface was found in the docs.</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Inference-level context reuse is strong: KV-aware routing and multi-tier KVBM, with prefetch hooks under development. There is no semantic or conversational memory.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>A documented metrics catalog (<code>dynamo_*</code>, with Triton's <code>nv_*</code> on the same endpoint), migration metrics, health checks, logs and traces.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Performance only: the Profiler and the DynoSim simulator sweep configurations without GPUs. There are no quality evals.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>Token streams end to end, with reasoning and tool-call events segmented as they decode. Triton supports decoupled, multi-response models.</p></div>
+ <div class="cap"><b>Scaling</b><span class="meter" aria-label="5 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><p>The SLA Planner, gang placement with Grove, multi-node engines and independent prefill/decode pools.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: register an endpoint, yield responses, let the runtime route</h2>
+ <p>The core abstractions are <code>DistributedRuntime</code>, the <code>namespace.component.endpoint</code> address, <code>register_model(model_input, model_type, endpoint, model_path)</code>, and an async generator handler. <code>ModelInput.Tokens</code> means Dynamo tokenizes for you, and <code>ModelInput.Text</code> means the engine does it. <code>ModelType.Chat</code> or <code>Completions</code> decides which OpenAI surface is exposed. This lower-level path comes from the "Writing Python Workers" guide. For new engines, NVIDIA points to its "unified backends" API instead.</p>
+<pre><code>from dynamo.llm import ModelInput, ModelType, register_model
+from dynamo.runtime import DistributedRuntime, dynamo_worker
+
+@dynamo_worker()
+async def worker(runtime: DistributedRuntime):
+    endpoint = runtime.endpoint("qwen3.backend.generate")
+    await register_model(ModelInput.Tokens, ModelType.Chat,
+                         endpoint, "Qwen/Qwen3-0.6B")
+    engine = MyEngine()
+    await endpoint.serve_endpoint(Handler(engine).generate)
+
+class Handler:
+    def __init__(self, engine): self.engine = engine
+    async def generate(self, request):        # token ids in
+        async for out in self.engine.run(request):
+            yield out                          # response dicts streamed out</code></pre>
+ <p>A harness can pass scheduling hints with an ordinary chat request:</p>
+<pre><code>{"model": "MiniMaxAI/MiniMax-M2.5",
+ "messages": [...], "tools": [...],
+ "nvext": {"agent_hints": {"priority": 10, "osl": 256,
+                           "speculative_prefill": true}}}</code></pre>
+ <p>On the Triton side, BLS is how imperative composition looks. It is a Python model that calls another model mid-<code>execute()</code>:</p>
+<pre><code>import triton_python_backend_utils as pb_utils
+
+class TritonPythonModel:
+    def execute(self, requests):
+        ...
+        req = pb_utils.InferenceRequest(
+            model_name="fraud_xgb",
+            requested_output_names=["SCORE"],
+            inputs=[features_tensor])
+        resp = req.exec()                      # or await req.async_exec()
+        if resp.has_error():
+            raise pb_utils.TritonModelException(resp.error().message())
+        score = pb_utils.get_output_tensor_by_name(resp, "SCORE")
+        ...</code></pre>
+ <p>The BLS docs warn about one failure mode: a model that calls itself with no free instances will block forever.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>KV-aware routing and disaggregated serving are first-class, documented and measurable. Few open systems go this deep.</li>
+  <li>Token-level request migration hides worker crashes from streaming clients without engine checkpoints.</li>
+  <li>It is engine-agnostic across vLLM, SGLang and TensorRT-LLM, so teams can change engines without changing the serving plane.</li>
+  <li>Small deployments can avoid a broker: TCP and ZMQ by default, with Kubernetes-native discovery.</li>
+  <li>It accepts agent-aware scheduling hints and streams tool calls early, which fits harness workloads.</li>
+  <li>Triton brings mature tensor serving with dynamic batching, many backends, ensembles and BLS.</li>
+  <li>Releases are frequent (1.0 in Mar 2026 to 1.8 in Dec 2026). The Apache-2.0 core has many components usable on their own.</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>It is LLM-first. Tensor models through the Triton runtime get none of the LLM features and lose model versions and shared-memory I/O.</li>
+  <li>It targets NVIDIA GPUs and self-hosted weights. It does not abstract hosted model APIs.</li>
+  <li>Recovery state is only in memory. A frontend failure loses inflight streams, and migration is off by default.</li>
+  <li>It has many moving parts: operator, Grove, Planner, KVBM, NIXL, many <code>DYN_*</code> settings and per-engine flags.</li>
+  <li>The API surface changes fast. The low-level Python worker path is already secondary to "unified backends".</li>
+  <li>Agent hints are vendor extensions (<code>nvext</code>), not a standard. Cache-retention controls are future work.</li>
+  <li>The branding is confusing. NVIDIA pages disagree on whether Dynamo succeeds Triton or builds on it.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Large self-hosted LLM fleets</h3><p>Many GPUs, long prompts and strict TTFT/ITL targets. Disaggregation plus the SLA Planner pays off here.</p></div>
+  <div><h3>Coding and agent backends</h3><p>Repeated long prefixes and tool loops benefit from KV routing, priority hints and streaming tool dispatch.</p></div>
+  <div><h3>Mixed LLM + embeddings + classifiers</h3><p>One frontend for chat, <code>/v1/embeddings</code> and <code>/v1/classify</code>, with Triton ensembles doing tokenizer plus TensorRT inside.</p></div>
+  <div><h3>Tensor pipelines on GPU</h3><p>Triton ensembles or BLS for preprocess, model and postprocess chains, used standalone or in Dynamo.</p></div>
+  <div><h3>Crash-tolerant streaming</h3><p>Services where a dropped stream is costly. Request migration continues it on another worker.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> platform teams running open-weight LLMs on NVIDIA clusters at scale. &nbsp; <span class="nofit">Poor fit:</span> teams that call hosted APIs, CPU-only classic ML, or anyone needing workflow-level durability or orchestration.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> token-level resume for LLM calls. Journal streamed output per call. After a crash or provider failure, re-issue prompt plus partial output (with the remaining token budget and stop conditions) to the same or another provider. Unlike Dynamo, write the journal durably. This fixes mononest's loss of state on restart.</li>
+  <li><span class="tag">Adopt</span> task-typed endpoints (<code>classify</code>, <code>embed</code>, <code>generate</code>, <code>score</code>) as vian's middle ground between raw tensors and chat. They are typed enough for non-LLM models and simple enough for agents to call.</li>
+  <li><span class="tag">Adopt</span> harness-to-server hints. vian knows priority, expected output length and when a tool result will return. Pass them through a provider-neutral field that maps to <code>nvext.agent_hints</code> on Dynamo and is dropped elsewhere.</li>
+  <li><span class="tag">Adopt</span> the <code>namespace.component.endpoint</code> plus instance model, with leased discovery, for vian's own model and tool workers.</li>
+  <li><span class="tag">Avoid</span> relying on the serving layer for durability or multi-vendor abstraction. Dynamo is a self-hosted, NVIDIA-centric backend that vian should call through an adapter, not build on.</li>
+  <li><span class="tag">Consider</span> putting fixed tensor pipelines in Triton ensembles or BLS next to the models, and keeping vian's agent loop for decisions. Composition belongs as close to the tensors as possible.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/ai-dynamo/dynamo">ai-dynamo/dynamo on GitHub</a> (stars and releases read 21 Dec 2026)</li>
+  <li><a href="https://docs.nvidia.com/dynamo/knowledge-base/overview">Dynamo docs: Overview</a> (v1.8.0, accessed Dec 2026)</li>
+  <li><a href="https://docs.nvidia.com/dynamo/knowledge-base/concepts/architecture.md">Dynamo docs: Architecture, distributed runtime and planes</a> (v1.8.0, accessed Dec 2026)</li>
+  <li><a href="https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/developer-guide/knowledge-base/concepts/fault-tolerance/overview.md">Dynamo docs: Fault tolerance overview</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/developer-guide/knowledge-base/concepts/fault-tolerance/request-migration-architecture.md">Dynamo docs: Request migration architecture</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/developer-guide/advanced-customizations/writing-custom-backends/writing-python-workers.md">Dynamo docs: Writing Python workers</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://docs.nvidia.com/dynamo/knowledge-base/modular-components/backends/triton/overview">Dynamo docs: Triton backend overview</a> (v1.8.0, accessed Dec 2026)</li>
+  <li><a href="https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/blog/2026/agentic-inference-optimizations.mdx">Dynamo blog: Full-stack optimizations for agentic inference</a> (Mar 2026, updated 2 Oct 2026)</li>
+  <li><a href="https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/blog/2026/agentic-harness-support.mdx">Dynamo blog: Multi-turn agentic harness support</a> (30 Apr 2026)</li>
+  <li><a href="https://github.com/triton-inference-server/server">triton-inference-server/server on GitHub</a> (stars and v2.75.0 release read 21 Dec 2026)</li>
+  <li><a href="https://github.com/triton-inference-server/server/blob/main/docs/user_guide/architecture.md">Triton docs: Architecture</a> (repo, read 21 Dec 2026)</li>
+  <li><a href="https://github.com/triton-inference-server/python_backend">Triton python_backend README: Business Logic Scripting</a> (read 21 Dec 2026)</li>
+  <li><a href="https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/tutorials/Conceptual_Guide/Part_5-Model_Ensembles/README.html">Triton tutorial: Model ensembles</a> (accessed Dec 2026)</li>
+  <li><a href="https://developer.nvidia.com/dynamo-triton">NVIDIA: Dynamo-Triton</a> and <a href="https://developer.nvidia.com/dynamo">NVIDIA: Dynamo</a> (product pages, accessed Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known.</p>
+</div></section>
+
+</body>
+</html>

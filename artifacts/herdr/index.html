@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>herdr dissected</title>
+<meta name="claude:search" content="An architecture teardown of herdr, the open-source Rust runtime that supervises coding-agent CLIs in server-owned terminals (TUI, herdr-core and desktop app). Covers its server/client split, socket API, OSC 7501 status and resume flow, plus pros, cons, use cases and lessons for the vian harness.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#0b0c0d,#ececee);--mute:light-dark(#55585e,#a3a6ad);--rule:light-dark(#c9cbcf,#2c2f34);--acc:#ff4f00;--good:light-dark(#0b6b3a,#5fd39a);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0 0 16px;letter-spacing:-.01em}
+h3{font-weight:600;font-size:18px;margin:20px 0 6px}
+p,li{max-width:72ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.5 "Geist Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--rule);padding:14px 16px;border-radius:8px;font:13.5px/1.55 "Geist Mono",ui-monospace,monospace}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--ink);max-width:62ch}
+.meta{color:var(--mute);font-size:14px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px max(5vw,16px);display:flex;gap:18px;overflow-x:auto;white-space:nowrap;font-size:14px}
+.nav a{flex:none;text-decoration:none;color:var(--mute)}.nav a:hover,.nav a:focus-visible{color:var(--ink)}
+@media(max-width:900px){.nav{position:static}}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:20px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+.facts span{color:var(--mute);font-size:13px}
+.verdict{border-left:4px solid var(--acc);padding:4px 0 4px 16px;margin:18px 0 0;font-size:17px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.dec{border-top:1px solid var(--rule);padding:14px 0}
+.dec h3{margin:0 0 4px}
+.dec p{margin:4px 0}
+.dec .why{color:var(--mute)}
+.cap{display:grid;grid-template-columns:minmax(120px,200px) 110px minmax(0,1fr);gap:4px 16px;border-top:1px solid var(--rule);padding:10px 0;align-items:baseline}
+@media(max-width:640px){.cap{grid-template-columns:minmax(0,1fr) auto}.cap p{grid-column:1/-1}}
+.cap b{font-weight:600}
+.meter{display:flex;gap:3px}.meter i{width:16px;height:8px;background:var(--rule);border-radius:2px}.meter i.on{background:var(--acc)}
+.cap p{margin:0;color:var(--ink)}
+ul.pros li::marker{content:"+  ";color:var(--good);font-weight:700}
+ul.cons li::marker{content:"−  ";color:var(--bad);font-weight:700}
+ul.pros,ul.cons{padding-left:22px}
+.uc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.uc div{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.uc h3{margin:0 0 6px}
+.uc p{margin:0;color:var(--mute)}
+.fit{color:var(--good);font-weight:600}.nofit{color:var(--bad);font-weight:600}
+.vian{background:var(--ink);color:var(--bg)}
+.vian h2{color:var(--bg)}
+.vian li{margin:6px 0}
+.vian .tag{color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+.src{font-size:14px;color:var(--mute)}.src li{margin:4px 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>herdr</h1>
+   <p class="lede">An open-source Rust &#8220;runtime your coding agents live on&#8221;: a background server that owns real terminals, tells you which agent is working, blocked or idle, and lets scripts and agents drive other agents through a socket API. It ships as a TUI (<code>herdr</code>), a headless core (<code>hc</code>) and a GPUI desktop app.</p>
+   <p class="verdict">herdr supervises agents; it does not run models. Everything it knows about an agent comes from three sources ranked by trust: the agent&#8217;s own report, an installed hook, and, as a fallback, reading the bottom of the screen. Its durability is honest: layout and a resume command survive a restart, the process does not.</p>
+   <div class="facts">
+    <div><b>56,030</b><span>GitHub stars, herdrdev/herdr (21 Dec 2026)</span></div>
+    <div><b>Apache-2.0</b><span>License (TUI, core and app)</span></div>
+    <div><b>Rust</b><span>Language; libghostty-vt vendored for emulation</span></div>
+    <div><b>herdrdev</b><span>Maker; one main maintainer (ogulcancelik, 1,322 commits)</span></div>
+    <div><b>v0.9.5</b><span>Last stable TUI (14 Oct 2026); previews to 5 Dec 2026</span></div>
+    <div><b>core 0.1.23 · app 0.1.21</b><span>herdr-core and herdr-app crate versions (Dec 2026)</span></div>
+   </div>
+  </div>
+  <figure>
+   <svg viewBox="0 0 640 420" role="img" aria-label="The herdr server owns every pane's PTY and terminal emulator; TUI clients attach over a private binary socket, scripts and agents over a public JSON socket, and agent state flows from the agent's own report into the server's wait and event machinery.">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="20" width="180" height="44" rx="6"/>
+     <rect x="230" y="20" width="180" height="44" rx="6"/>
+     <rect x="440" y="20" width="180" height="44" rx="6" stroke="var(--acc)"/>
+     <rect x="20" y="120" width="600" height="160" rx="8"/>
+     <rect x="40" y="155" width="260" height="40" rx="5"/>
+     <rect x="320" y="155" width="280" height="40" rx="5" stroke="var(--acc)"/>
+     <rect x="40" y="215" width="260" height="44" rx="5" stroke="var(--acc)"/>
+     <rect x="320" y="215" width="130" height="44" rx="5"/>
+     <rect x="470" y="215" width="130" height="44" rx="5"/>
+     <rect x="40" y="320" width="120" height="44" rx="5"/>
+     <rect x="180" y="320" width="120" height="44" rx="5"/>
+     <rect x="320" y="320" width="130" height="44" rx="5"/>
+     <path d="M470 320h130v44h-130z" stroke-dasharray="4 3"/>
+     <path d="M110 64v52M104 108l6 8 6-8"/>
+     <path d="M320 64v52M314 108l6 8 6-8"/>
+     <path d="M385 259v57M379 308l6 8 6-8"/>
+     <path d="M535 259v57M529 308l6 8 6-8"/>
+     <path d="M240 259v57M234 308l6 8 6-8"/>
+     <path d="M318 237h-16M308 231l-8 6 8 6"/>
+    </g>
+    <g fill="none" stroke="var(--acc)" stroke-width="2">
+     <path d="M100 320v-57M94 271l6-8 6 8"/>
+     <path d="M530 64v87M524 143l6 8 6-8M540 72l-6-8-6 8"/>
+    </g>
+    <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+     <text x="110" y="47" text-anchor="middle">TUI client (local)</text>
+     <text x="320" y="47" text-anchor="middle">TUI client over SSH</text>
+     <text x="530" y="40" text-anchor="middle">CLI · agents · plugins</text>
+     <text x="530" y="56" text-anchor="middle" font-size="11">HERDR_SOCKET_PATH</text>
+     <text x="118" y="88" font-size="11">bincode frames</text>
+     <text x="118" y="102" font-size="11">herdr-client.sock</text>
+     <text x="328" y="88" font-size="11">same protocol,</text>
+     <text x="328" y="102" font-size="11">tunnelled by ssh</text>
+     <text x="538" y="96" font-size="11">NDJSON</text>
+     <text x="538" y="110" font-size="11">herdr.sock</text>
+     <text x="36" y="142" font-size="13" font-weight="600">herdr server: one background process per session</text>
+     <text x="170" y="180" text-anchor="middle">AppState: workspaces, tabs, panes</text>
+     <text x="460" y="180" text-anchor="middle">API: agent.wait, prompt, events</text>
+     <text x="170" y="234" text-anchor="middle">agent state arbitration</text>
+     <text x="170" y="250" text-anchor="middle" font-size="11">self-report › hook › screen manifest</text>
+     <text x="385" y="234" text-anchor="middle">ghostty-vt</text>
+     <text x="385" y="250" text-anchor="middle" font-size="11">emulator per pane</text>
+     <text x="535" y="234" text-anchor="middle">persist</text>
+     <text x="535" y="250" text-anchor="middle" font-size="11">writer thread</text>
+     <text x="100" y="347" text-anchor="middle">PTY: claude</text>
+     <text x="240" y="347" text-anchor="middle">PTY: codex</text>
+     <text x="385" y="347" text-anchor="middle">PTY: shell, tests</text>
+     <text x="535" y="340" text-anchor="middle">session.json</text>
+     <text x="535" y="355" text-anchor="middle" font-size="11">layout + resume argv</text>
+     <text x="108" y="292" font-size="11">OSC 7501 /</text>
+     <text x="108" y="306" font-size="11">report-agent</text>
+     <text x="248" y="292" font-size="11">owns PTY</text>
+     <text x="393" y="292" font-size="11">raw bytes</text>
+     <text x="543" y="292" font-size="11">saves</text>
+     <text x="20" y="396" font-size="12">Server restart: processes end; layout returns; agent panes re-run their resume argv.</text>
+    </g>
+   </svg>
+   <figcaption>The server, not the client, owns every PTY and emulator; agent state enters through the agent&#8217;s own report (orange path) and leaves through <code>agent.wait</code> on the public socket.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#capabilities">AI capabilities</a><a href="#design">Design &amp; API</a><a href="#pros-cons">Pros &amp; cons</a><a href="#use-cases">Use cases</a><a href="#vian">For vian</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="architecture"><div class="wrap">
+ <h2>Architecture: a PTY-owning server, disposable clients, and a status channel the agent writes into</h2>
+ <p>herdr is three repositories that share one idea. The <strong>TUI</strong> (<code>herdrdev/herdr</code>) is the original product. <strong>herdr-core</strong> (<code>hc</code>) is a newer headless runtime that &#8220;draws nothing&#8221;. <strong>herdr-app</strong> is a desktop client for herdr-core, built on Zed&#8217;s GPUI. The TUI and the app keep separate sessions: the TUI has its own server, the app talks only to herdr-core.</p>
+
+ <h3>The TUI server (herdr)</h3>
+ <ul>
+  <li><strong>Process model.</strong> Running <code>herdr</code> starts or attaches to a background server for the session. Each named session is a separate server with its own sockets and state. On Linux and macOS the server ignores <code>SIGHUP</code>, so closing the launching shell does not kill panes.</li>
+  <li><strong>Two sockets.</strong> <code>herdr.sock</code> carries the public API: newline-delimited JSON <code>{id, method, params}</code>. <code>herdr-client.sock</code> carries a private binary protocol (bincode, u32 length prefix, 2 MB frame cap, <code>PROTOCOL_VERSION</code> 22) for TUI clients. Both sockets are mode 0600. There is no other authentication.</li>
+  <li><strong>Emulation lives in the server.</strong> Each pane has a vendored libghostty-vt emulator in the server. Clients receive either semantic cell frames (local default) or pre-diffed ANSI (<code>RenderEncoding::TerminalAnsi</code>). An optional sparse <code>surface_delta</code> codec sends only changed rows.</li>
+  <li><strong>State is separated from runtime.</strong> The project rules say <code>AppState</code> is pure data, testable without PTYs; <code>PaneState</code> is separate from <code>PaneRuntime</code>; rendering never mutates state. The maintainers are moving toward a server-owned runtime protocol with the TUI as just one client.</li>
+  <li><strong>Remote.</strong> <code>herdr --remote host</code> runs the server on the remote machine and draws the UI locally over SSH. herdr installs or copies a matching binary on the remote if needed. Saved SSH machines appear in one sidebar with independent reconnects.</li>
+ </ul>
+
+ <h3>How agent state is decided</h3>
+ <p>An &#8220;agent&#8221; is the recognised foreground process in a pane. herdr ranks evidence:</p>
+ <ol>
+  <li><strong>Self-report.</strong> The agent prints OSC 7501 (<code>ESC ] 7501 ; state=working:app=pi ST</code>) or calls <code>herdr pane report-agent --source … --state … --seq N</code>. Reports with a <code>seq</code> no higher than the last accepted one are dropped.</li>
+  <li><strong>Integration.</strong> <code>herdr integration install claude</code> writes a hook into the agent&#8217;s config. Most hooks report only the session id for resume; Pi, OMP, Kimi, OpenCode, Kilo and MastraCode hooks also report state.</li>
+  <li><strong>Screen manifest.</strong> 22 TOML manifests (<code>src/detect/manifests/</code>) match the live bottom of the buffer, never the scrolled viewport. <code>blocked</code> is set only when a known approval or question UI matches; anything else falls back to <code>idle</code>.</li>
+ </ol>
+ <p>The TUI&#8217;s OSC 7501 parser is narrower than the spec. It accepts only root records: a report with a non-empty <code>id</code> is ignored. It folds <code>done</code> and <code>error</code> into idle. It answers the <code>?</code> query with <code>states=idle,working,done,blocked,error:kinds=permission,question,auth</code>. The API exposes <code>blocked</code>, <code>working</code>, <code>done</code> (idle and not yet seen), <code>idle</code> and <code>unknown</code>.</p>
+
+ <h3>herdr-core: a holder process under the core</h3>
+ <figure style="max-width:640px;margin:16px 0">
+  <svg viewBox="0 0 640 380" role="img" aria-label="herdr-core splits into a core that speaks JSON-RPC to viewers and a holder that owns every PTY, keeps a 1 MB tail per terminal and restarts a crashed core.">
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="20" width="140" height="44" rx="6"/>
+    <rect x="175" y="20" width="140" height="44" rx="6"/>
+    <rect x="330" y="20" width="140" height="44" rx="6"/>
+    <rect x="485" y="20" width="135" height="44" rx="6"/>
+    <rect x="20" y="110" width="600" height="80" rx="8"/>
+    <rect x="20" y="230" width="600" height="60" rx="8"/>
+    <rect x="20" y="320" width="180" height="40" rx="5"/>
+    <rect x="230" y="320" width="180" height="40" rx="5"/>
+    <rect x="440" y="320" width="180" height="40" rx="5"/>
+    <path d="M90 64v42M84 98l6 8 6-8"/>
+    <path d="M245 64v42M239 98l6 8 6-8"/>
+    <path d="M400 64v42M394 98l6 8 6-8"/>
+    <path d="M552 64v42M546 98l6 8 6-8"/>
+    <path d="M110 290v26M104 308l6 8 6-8"/>
+    <path d="M320 290v26M314 308l6 8 6-8"/>
+    <path d="M530 290v26M524 308l6 8 6-8"/>
+   </g>
+   <g fill="none" stroke="var(--acc)" stroke-width="2">
+    <path d="M420 230v-36M414 202l6-8 6 8"/>
+   </g>
+   <g fill="currentColor" font-size="12" font-family="Geist, system-ui, sans-serif">
+    <text x="90" y="47" text-anchor="middle">herdr-app (GPUI)</text>
+    <text x="245" y="47" text-anchor="middle">hc CLI</text>
+    <text x="400" y="47" text-anchor="middle">agents (hc --skill)</text>
+    <text x="552" y="47" text-anchor="middle">remote core</text>
+    <text x="98" y="90" font-size="11">JSON-RPC 2.0 lines;</text>
+    <text x="253" y="90" font-size="11">framed mode: raw</text>
+    <text x="408" y="90" font-size="11">bytes + credits</text>
+    <text x="560" y="90" font-size="11">hc connect / ssh</text>
+    <text x="36" y="134" font-size="13" font-weight="600">core: policy, API, viewers</text>
+    <text x="36" y="156">status records (OSC 7501, as reported) · resume records (OSC 7577, verified)</text>
+    <text x="36" y="176">parent/child terminals · notes · draft wait · machines · OpenRPC schema</text>
+    <text x="36" y="254" font-size="13" font-weight="600">holder: owns every PTY, parent of every program</text>
+    <text x="36" y="276">spawn, pump, resize, signal, reap · 1 MB tail per terminal · restarts a crashed core</text>
+    <text x="428" y="216" font-size="11">[kind][terminal][len] frames</text>
+    <text x="110" y="345" text-anchor="middle">claude</text>
+    <text x="320" y="345" text-anchor="middle">codex</text>
+    <text x="530" y="345" text-anchor="middle">bun dev</text>
+   </g>
+  </svg>
+  <figcaption>herdr-core puts the PTYs in a small &#8220;no parsing, no policy&#8221; holder process, so the core can crash, restart or update while programs keep running.</figcaption>
+ </figure>
+ <p>herdr-core changes several TUI decisions. Status comes <em>only</em> from OSC 7501: core &#8220;does not guess from screen text or recognize agent brands&#8221;. It keeps the spec&#8217;s full record tree (up to 256 records, root and child ids, <code>kind</code>, <code>progress</code>, <code>msg</code>). Viewers get the program&#8217;s raw output plus a first paint, not server-rendered cells. Resume uses OSC 7577: core puts a random <code>OSC7577_TOKEN</code> in the first process&#8217;s environment. A program reports <code>pid:time:argv:cwd</code> plus <code>mac</code>, which is SHA-256 over the body, <code>:</code> and the token. Core accepts the report only within &#177;60 s of its own clock. <code>hc run --keep</code> recovers a lost terminal with that command or with a fresh shell, and &#8220;never reruns the task&#8221;.</p>
+
+ <h3>One run, end to end (TUI)</h3>
+ <ol>
+  <li>A script or parent agent calls <code>workspace.create</code> and reads the returned root pane id (<code>w1:p1</code>).</li>
+  <li><code>agent.start --kind codex</code> types the canonical executable into an idle shell pane. It returns only when detection sees the agent ready, or <code>agent_not_ready</code> if it starts blocked.</li>
+  <li><code>agent.prompt</code> with <code>wait</code> writes the text and a delayed Enter as one ordered submission, honouring bracketed paste. It refuses with <code>agent_blocked</code> if an approval dialog is open.</li>
+  <li>The server waits up to 5 s to see <code>working</code> or <code>blocked</code>, otherwise <code>agent_prompt_stalled</code>, then waits for the requested settled state. The wait is pinned to the pane&#8217;s current occupant, so a replacement process cannot satisfy it.</li>
+  <li>Meanwhile the Claude hook reports the session id, and the server writes <code>session.json</code> with layout, cwd and resume argv.</li>
+  <li>If the server stops, the next start restores the layout. It types <code>claude --resume &lt;id&gt;</code> into a fresh shell in the saved directory, or leaves a plain shell when the reference is missing or stale.</li>
+ </ol>
+
+ <h3>Where state lives, and what survives</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Event</th><th>Processes</th><th>Layout</th><th>Screen</th><th>Conversation</th></tr></thead>
+  <tbody>
+   <tr><td>Client detach</td><td>Keep running</td><td>Yes</td><td>Live</td><td>Process never stopped</td></tr>
+   <tr><td>Server restart (TUI)</td><td>End</td><td>From <code>session.json</code></td><td>Only with opt-in pane history</td><td>Only via reported resume argv</td></tr>
+   <tr><td><code>herdr update --handoff</code></td><td>Best effort: PTY fds passed over <code>SCM_RIGHTS</code> in batches of 64</td><td>Yes</td><td>Live</td><td>Process kept; in-flight waits and subscriptions dropped</td></tr>
+   <tr><td>herdr-core restart or update</td><td>Keep running in the holder</td><td>Yes</td><td>Holder tail</td><td>Process kept</td></tr>
+   <tr><td>Reboot (core)</td><td>End</td><td>Kept panes return</td><td>Optional <code>restore_screen</code></td><td>Via OSC 7577 argv, else a shell</td></tr>
+  </tbody>
+ </table></div>
+ <p><code>session.json</code> is backed by up to 48 snapshots, taken at most every 15 minutes, plus 3 recovery copies of unreadable files. None of these is restored automatically. Pane history is off by default because terminal output can hold secrets. The API event history is a 512-entry in-memory ring; a slow subscriber gets <code>events_lost</code> and must reconcile through <code>session.snapshot</code>.</p>
+</div></section>
+
+<section class="band" id="decisions"><div class="wrap">
+ <h2>Architectural decisions: own the terminal, trust the agent&#8217;s word, never rerun work</h2>
+ <div class="dec"><h3>Own the PTY, not the agent</h3><p>herdr runs agent CLIs unmodified in real terminals and does not wrap their model calls or replace their UI.</p><p class="why">Why: any of 24 agent kinds works on day one, and the user keeps the vendor&#8217;s own TUI and subscription. Cost: herdr sees only bytes and process trees, so it cannot know cost, tools or intent, and it cannot stop an agent from doing anything its user account can do.</p></div>
+ <div class="dec"><h3>Rank state evidence: self-report over hook over screen scraping</h3><p>Self-reports (OSC 7501 or <code>report-agent</code>) win, hooks come next, and screen manifests are the fallback. herdr-core drops screen reading entirely.</p><p class="why">Why: screen manifests break whenever an agent redesigns its UI, and a wrong <code>idle</code> can let automation type into an approval dialog. Cost: agents that do not report get no status in herdr-core, and the TUI must keep 22 manifests current.</p></div>
+ <div class="dec"><h3>Strict &#8220;blocked&#8221;</h3><p><code>blocked</code> is set only on a positive match of known approval or question UI; unknown screens fall back to <code>idle</code>.</p><p class="why">Why: false alarms train users to ignore the sidebar. Cost: a new prompt shape shows as idle until a manifest learns it, and the docs warn that idle &#8220;is not authorization to approve an action&#8221;.</p></div>
+ <div class="dec"><h3>Resume by command reference, never by replaying work</h3><p>Persist a validated resume argv (bare command name, at most 64 args and 8 KiB, no apostrophes or control characters). Type it into a fresh shell in the saved directory. Otherwise restore a plain shell.</p><p class="why">Why: the conversation is durable in the agent&#8217;s own transcript, so herdr only needs a pointer to it, and blindly re-running non-idempotent commands is dangerous. Cost: anything without a resume command loses its process, and resumed agents start with a new environment.</p></div>
+ <div class="dec"><h3>Two sockets with different contracts</h3><p>A private bincode protocol serves TUI clients, and a public NDJSON API with a bundled JSON Schema serves everything else. Generation-1 client codecs are frozen: new fields must be optional, and changes need a new codec name.</p><p class="why">Why: the TUI needs compact frames, while scripts need a stable, language-neutral contract that tolerates version skew between local and remote. Cost: two protocols to maintain, and the rules say new shared behaviour must not land only on the private socket.</p></div>
+ <div class="dec"><h3>Split the holder from the core (herdr-core)</h3><p>A tiny holder process owns every PTY and keeps a 1 MB output tail. The core, which holds policy and the API, can crash, restart or update without killing programs.</p><p class="why">Why: the TUI server restart kills every process, and its <code>--handoff</code> fd passing is experimental. Cost: one more process and wire protocol, and holder bugs are now the single point of failure.</p></div>
+ <div class="dec"><h3>Race-safe waits instead of polling</h3><p><code>agent.wait</code> is server-side and event-driven and pinned to the pane occupant. <code>agent.prompt</code> can submit and wait in one request. Reports carry a monotonic <code>seq</code>.</p><p class="why">Why: agents that orchestrate other agents hit races between &#8220;send&#8221; and &#8220;wait&#8221;, and between a dying process and its replacement. Cost: waits and subscriptions are in-memory, so a handoff or restart interrupts them and clients must retry.</p></div>
+ <div class="dec"><h3>Bounded, non-durable events</h3><p>Events go to a 512-entry ring. Loss is signalled explicitly (<code>events_lost</code>), and the client re-bootstraps from <code>session.snapshot</code>.</p><p class="why">Why: a slow subscriber can never stall the server. Cost: herdr is not an event log, so there is no audit trail or replay of what agents did.</p></div>
+</div></section>
+
+<section class="band" id="capabilities"><div class="wrap">
+ <h2>AI capabilities: strong supervision and multi-agent plumbing, almost nothing model-level</h2>
+ <div class="cap"><b>Model-agnostic</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Agent-agnostic rather than model-agnostic: it supervises 24 named agent CLIs and any terminal program, and never calls a model itself.</p></div>
+ <div class="cap"><b>Non-LLM models</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>Any process (a classifier server, an RL loop) can live in a pane and report OSC 7501, but herdr has no concept of models, inputs or outputs.</p></div>
+ <div class="cap"><b>Durability &amp; recovery</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Survives client loss. Layout, snapshots and resume argv survive a server restart; processes do not, except via experimental handoff or the herdr-core holder. A documented survival matrix covers each case.</p></div>
+ <div class="cap"><b>Human in the loop</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Attention routing: a blocked state, notifications, attach and type, take over, and mobile replies. herdr-core holds sends while a human draft is open. There are no structured approval objects: the human answers in the agent&#8217;s own UI.</p></div>
+ <div class="cap"><b>Multi-agent</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p><code>agent.start</code>, <code>prompt --wait</code>, named agents, worktree methods; in core, child terminals, <code>hc wait --children all</code> and notes back to the parent. Coordination is text typed into terminals.</p></div>
+ <div class="cap"><b>Tools &amp; MCP</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>No MCP server. Agents use herdr as a tool through its CLI and a one-read skill (<code>herdr</code> skill, <code>hc --skill</code>).</p></div>
+ <div class="cap"><b>Memory &amp; context</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>None of its own. Conversation memory stays in each agent; herdr stores only a pointer (session id or argv) and optional screen history.</p></div>
+ <div class="cap"><b>Observability</b><span class="meter" aria-label="2 of 5"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><p>Live screens, state events, <code>agent.explain</code> for detection reasoning, pane reads and logs. No traces, token or cost data, or OTel export.</p></div>
+ <div class="cap"><b>Evals</b><span class="meter" aria-label="0 of 5"><i></i><i></i><i></i><i></i><i></i></span><p>None for agent output.</p></div>
+ <div class="cap"><b>Streaming</b><span class="meter" aria-label="4 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><p>Live terminal frames, <code>events.subscribe</code>, read-only observers and a writable controller session (NDJSON frames). Core has credit-based flow control.</p></div>
+ <div class="cap"><b>Sandboxing</b><span class="meter" aria-label="1 of 5"><i class="on"></i><i></i><i></i><i></i><i></i></span><p>None. Programs run as your user; plugins and app mods are unsandboxed. Isolation means worktrees, SSH machines or a wrapper such as <code>fence</code>, hinted with <code>HERDR_AGENT</code>.</p></div>
+ <div class="cap"><b>Remote &amp; scale-out</b><span class="meter" aria-label="3 of 5"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><p>Many SSH machines in one sidebar; core relays to remote cores over <code>hc connect</code>. Each machine is a separate server, and there is no scheduler.</p></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+ <h2>Design &amp; API: three primitives (layout, pane, agent) behind one JSON socket</h2>
+ <ul>
+  <li><strong>Workspace / tab / pane</strong>: layout. Pane ids look like <code>w1:p2</code> and change when a pane moves workspace; the old <code>HERDR_PANE_ID</code> stays as an alias.</li>
+  <li><strong>Agent</strong>: the recognised process now in a pane, addressable by pane id or a unique live name (<code>[a-z][a-z0-9_-]{0,31}</code>). The name is cleared when the agent exits.</li>
+  <li><strong>Agent state</strong>: <code>working | blocked | done | idle | unknown</code>, plus <code>state_change_seq</code> and <code>completion_seq</code> to tell a finished turn from a restored or idle one.</li>
+  <li><strong>Report</strong>: <code>{source, agent, state, seq, agent_session_id?, resume_argv?}</code>, with authority per source and release on exit.</li>
+  <li><strong>Session</strong>: a server namespace with its own sockets and <code>session.json</code>.</li>
+ </ul>
+ <p>Orchestrating a reviewer from a script, using only commands shown in herdr&#8217;s docs:</p>
+<pre><code># create a workspace and a second pane, capturing ids from JSON
+created=$(herdr workspace create --cwd ~/project --label api --no-focus)
+pane=$(printf '%s\n' "$created" | jq -r '.result.root_pane.pane_id')
+split=$(herdr pane split "$pane" --direction right --no-focus)
+review=$(printf '%s\n' "$split" | jq -r '.result.pane.pane_id')
+
+# start a supported agent; returns once herdr sees it ready
+herdr agent start reviewer --kind codex --pane "$review" -- -m gpt-5.4
+
+# submit and wait in one request (refuses if an approval dialog is open)
+herdr agent prompt reviewer "Review the current diff" --wait --timeout 120000
+herdr agent read reviewer --lines 100
+
+# your own agent reports state and how to resume itself
+"$HERDR_BIN_PATH" pane report-agent "$HERDR_PANE_ID" \
+  --source my-agent --agent my-agent --state idle --seq "$(date +%s)" \
+  --agent-session-id "$SESSION_ID" -- my-agent --resume "$SESSION_ID"
+
+# or, with no CLI at all, the escape sequence
+printf '\033]7501;state=working:app=my-agent\033\\'</code></pre>
+ <p>The same operations are raw socket calls, one JSON object per line, for example <code>{"id":"1","method":"agent.wait","params":{…}}</code>. <code>herdr api schema --json</code> prints the full JSON Schema for requests, responses and events.</p>
+</div></section>
+
+<section class="band" id="pros-cons"><div class="wrap two">
+ <div><h2>Pros</h2><ul class="pros">
+  <li>Works with any terminal agent unchanged, so there is no vendor lock-in and users keep their own subscriptions.</li>
+  <li>The survival matrix is published and honest: detach, restart, update and handoff each say exactly what returns.</li>
+  <li>The agent API is race-aware: occupant-pinned waits, atomic prompt-and-wait, monotonic report <code>seq</code>, and explicit <code>events_lost</code>.</li>
+  <li>Open, tiny protocols for status (OSC 7501) and resume (OSC 7577) are shared with Rex, so one integration lights up in both tools.</li>
+  <li>Input safety: refuses to prompt a blocked agent, and core holds sends while a human draft is open.</li>
+  <li>The herdr-core holder/core split lets the control plane restart without killing work.</li>
+  <li>Apache-2.0, a single static binary per component, and strong compatibility discipline (frozen codecs, OpenRPC schema checked against the last release).</li>
+ </ul></div>
+ <div><h2>Cons</h2><ul class="cons">
+  <li>A TUI server restart kills every process; anything without a resume command comes back as a bare shell.</li>
+  <li>There are two runtimes (TUI server and herdr-core) with separate sessions and different status rules, and the product line is in transition.</li>
+  <li>No isolation or permission model: socket access, plugins and app mods all run with full user rights.</li>
+  <li>Screen-manifest detection in the TUI is brittle and can misreport a new approval UI as idle.</li>
+  <li>The TUI&#8217;s OSC 7501 support is partial (no child records; <code>done</code> and <code>error</code> collapse to idle).</li>
+  <li>No structured traces, costs or audit log; events are a 512-entry in-memory ring.</li>
+  <li>Bus factor: one maintainer wrote the large majority of commits. The desktop app sends usage telemetry by default.</li>
+ </ul></div>
+</div></section>
+
+<section class="band" id="use-cases"><div class="wrap">
+ <h2>Use cases</h2>
+ <div class="uc">
+  <div><h3>Many coding agents on one laptop</h3><p>The sidebar shows which of ten panes is blocked, so you stop polling terminals.</p></div>
+  <div><h3>Long runs on a remote box</h3><p>Agents keep working on a VPS after SSH drops; reattach from the laptop or phone.</p></div>
+  <div><h3>Agent-driven delegation</h3><p>A lead agent starts a reviewer with <code>agent start</code>, prompts it with <code>--wait</code>, and reads the result.</p></div>
+  <div><h3>Status for your own agent</h3><p>An agent author emits OSC 7501 and reports a resume argv to get sidebar state and restart recovery without a herdr PR.</p></div>
+  <div><h3>A runtime under your own UI</h3><p>herdr-core&#8217;s OpenRPC API and raw streams let you build a custom client or bridge.</p></div>
+ </div>
+ <p><span class="fit">Good fit:</span> supervising interactive CLI agents across machines, where you can see their screens. &nbsp; <span class="nofit">Poor fit:</span> headless, audited, multi-tenant or non-terminal AI workloads that need isolation, structured I/O or a durable event history.</p>
+</div></section>
+
+<section class="band vian" id="vian"><div class="wrap">
+ <h2>What vian should take from it</h2>
+ <ul>
+  <li><span class="tag">Adopt</span> Separate the process holder from the control plane, as herdr-core does. This directly fixes mononest&#8217;s &#8220;no durability&#8221; flaw: an approval or a running model call should survive a restart or update of vian&#8217;s policy layer.</li>
+  <li><span class="tag">Adopt</span> A small, backend-neutral lifecycle (<code>idle | working | blocked{permission, question, auth} | done | error</code>) that every backend reports, whether LLM, classifier or rules engine. Emit OSC 7501 when vian runs in a terminal so vian runs show up in herdr and Rex for free.</li>
+  <li><span class="tag">Adopt</span> Resume by verifiable reference: store a resume token or command plus cwd, never re-execute non-idempotent work, and publish a survival matrix for each failure.</li>
+  <li><span class="tag">Adopt</span> Race-safe orchestration primitives: waits pinned to run identity, atomic submit-and-wait, monotonic report sequence numbers, and loss-signalled events with snapshot reconcile.</li>
+  <li><span class="tag">Avoid</span> Inferring state by scraping output. It is the herdr TUI&#8217;s most brittle layer, and herdr-core removed it.</li>
+  <li><span class="tag">Avoid</span> Shipping two runtimes with separate sessions. Give vian one durable core with many clients from the start.</li>
+  <li><span class="tag">Consider</span> A frozen-codec and &#8220;API only grows&#8221; policy (OpenRPC diffed against the last release) for vian&#8217;s model interface, so new model kinds add optional fields instead of breaking an LLM-shaped schema.</li>
+  <li><span class="tag">Consider</span> Treat agent CLIs as one more backend type. Because herdr is model-agnostic by not touching models, vian can supervise Claude Code or Codex next to its own native models, which avoids single-vendor lock-in.</li>
+ </ul>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+ <h2>Sources</h2>
+ <ol class="src">
+  <li><a href="https://github.com/herdrdev/herdr">herdrdev/herdr repository and README</a> (source read at commit fc0f99a, 5 Dec 2026; metrics via GitHub API, 21 Dec 2026)</li>
+  <li><a href="https://github.com/herdrdev/herdr/blob/master/AGENTS.md">herdr AGENTS.md: principles, runtime/client boundary, frozen endpoint contract</a> (Dec 2026)</li>
+  <li><a href="https://github.com/herdrdev/herdr/blob/master/src/pane/osc.rs">herdr src/pane/osc.rs: OSC 7501 parser</a>; <a href="https://github.com/herdrdev/herdr/blob/master/src/protocol/wire.rs">src/protocol/wire.rs</a>; <a href="https://github.com/herdrdev/herdr/blob/master/src/server/handoff.rs">src/server/handoff.rs</a>; <a href="https://github.com/herdrdev/herdr/blob/master/src/api/event_hub.rs">src/api/event_hub.rs</a>; <a href="https://github.com/herdrdev/herdr/blob/master/src/agent_resume.rs">src/agent_resume.rs</a> (5 Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/concepts/">herdr docs: Concepts</a> (Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/session-state/">herdr docs: Session state and restore</a> (Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/socket-api/">herdr docs: Socket API</a> (Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/agents/">herdr docs: Agents</a> and <a href="https://herdr.dev/tui/docs/integrations/">Integrations</a> (Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/add-herdr-support/">herdr docs: Add Herdr support to your agent</a> (Dec 2026)</li>
+  <li><a href="https://herdr.dev/tui/docs/agent-automation/">herdr docs: Agent automation</a> and <a href="https://herdr.dev/tui/docs/plugins/">Plugins (trust and security)</a> (Dec 2026)</li>
+  <li><a href="https://github.com/herdrdev/herdr-core">herdrdev/herdr-core README</a>, <a href="https://github.com/herdrdev/herdr-core/blob/master/schema/README.md">API README</a>, <a href="https://github.com/herdrdev/herdr-core/blob/master/docs/security.md">security</a>, and source (<code>holder.rs</code>, <code>holder_proto.rs</code>, <code>status.rs</code>, <code>resume/protocol.rs</code>) (read 21 Dec 2026, last commit 18 Dec 2026)</li>
+  <li><a href="https://github.com/herdrdev/herdr-app">herdrdev/herdr-app README</a> and <a href="https://github.com/herdrdev/herdr-app/blob/master/docs/security.md">security and telemetry</a> (last commit 16 Dec 2026)</li>
+  <li><a href="https://herdr.dev/">herdr.dev</a> (accessed Dec 2026)</li>
+  <li><a href="https://www.heise.de/en/news/Herdr-desktop-app-A-hub-for-AI-coding-agents-11508175.html">heise: Herdr desktop app, a hub for AI coding agents</a> (2 Nov 2026)</li>
+  <li><a href="https://www.superlogical.com/rex/docs/build/program-status">OSC 7501 Program Status Protocol, rev 0.4</a> (10 Oct 2026) and <a href="https://www.superlogical.com/rex/docs/build/program-resume">OSC 7577 Program Resume Protocol</a> (accessed 21 Dec 2026)</li>
+ </ol>
+ <p class="meta">Researched December 2026 for the vian project. Figures are dated where known. The maintainer&#8217;s legal entity is not confirmed by a primary source.</p>
+</div></section>
+
+</body>
+</html>
