@@ -26,7 +26,7 @@ Build a **really robust, ambitious AI harness** that is **model-agnostic**.
 1. **Model-agnostic.** The harness must not be tied to any one model or provider.
 2. **Supports many kinds of AI architecture**, not only LLMs:
    - LLMs (large language models)
-   - Decision models
+   - Decision models (removed from the loop design, 2026-12-31)
    - Any other kind of AI architecture
 3. **Robust.** Reliability is a first-class goal.
 
@@ -176,6 +176,92 @@ diagram its beautiful") and asked for a running TRD built around it.
   renamed to Deciders and Guards was added. These are assumptions the user
   can reverse.
 
+### Loop architecture (2026-12-30)
+
+The user wants solid architecture docs (what and why) **before any code**, and
+chose to start with the loop, kept as a running artifact.
+
+- Running doc: `artifacts/loop-architecture/index.html`, published as a private
+  artifact (link in `ARTIFACTS.md`). Everything in it is a proposal unless
+  marked Decided.
+- Diagram of all the core parts (proposed): `docs/architecture/core.svg`.
+- Comparison with Claude Code, Codex, LangGraph, OpenHands and goose (2026-12-31):
+  `artifacts/loop-comparison/index.html`. Its borrow list is suggestions, not
+  decisions.
+- 2026-12-31: the user asked for shrinking long history, parallel actions and
+  helper agents to be designed, and for the five decision-model rules to be
+  added. All are in v0.3 of the running doc **as proposals**. Core rule within
+  one run: many can read at once, only one can change things. The journal never shrinks, only the
+  decider's view. A helper is another run paid from the main run's budget.
+- Journal design: `artifacts/journal/index.html`. The user asked for it in detail,
+  and for it to say that other agents also use plain text files. SQLite and
+  J1 to J3 are decided; the rest is proposed. The user asked that restoring an old
+  backup must not repeat actions. Proposed answer: a separate receipts file,
+  checked at every start and before every action that changes something.
+- Decision models were removed from the loop design on 2026-12-31, with L8,
+  handovers and silent trials. Rules engines and RL policies were not mentioned
+  and stay for now.
+- L1 to L7 are all decided. Known gap from L7: nothing stops two helpers from
+  clashing or sending the same thing twice, beyond advice to the AI.
+- Implementation plan: `artifacts/implementation/index.html`. The user asked for
+  it, with limits such as the step count configurable. Settings live in
+  `~/.vian/config.toml`. Everything beyond the decided items is proposed:
+  setting names and most defaults, the tool description
+  fields, the build order and the command names.
+- Python for the proof of concept, then a port to another language (user,
+  2026-12-31). Proposed: the proof of concept is build steps 1 to 4; language-
+  neutral files in `spec/` carry over; Go for the port. `apsw` instead of
+  Python's own `sqlite3`, because the system SQLite is too old.
+- **Built 2026-12-31** (user set the goal: the loop end to end, ready to test):
+  plan steps 1 to 4 in `src/vian`, with `spec/` for the port and `tests/`.
+  Reads side by side are included. Start with `README.md` and `vian demo`.
+  Not built: long history, helpers, backup and restore commands, tracing.
+  Not tested: real AI services (needs the user's go-ahead to spend) and a real
+  power cut. What building changed is listed in the implementation plan.
+- Built-in tools, added so there is something real to try: list, read and write
+  text files in one folder. Hidden files are off limits; writes ask first.
+- **Debugging UI** (user, 2026-12-31): "just a debugging UI that I will test this
+  with, make it rustic and hacker like". Colours changed
+  the same day: "hacker green and black", "I hate the brown". Red is kept for
+  errors. Conway's Game of Life moves behind the chat (user asked for
+  "really nice animations"); it is faster while vian works, and can be turned off.
+  `vian ui` serves one local page
+  (`src/vian/ui.py`, `ui.html`). It isn't meant as a product UI. It never writes
+  to the journal: it uses the inbox and starts ordinary vian processes.
+- **Open to anything** (user, 2026-12-31): "I need the loop fully open to anything
+  please I dont want these hardcoded flows". The pretend flows are gone from the
+  page and remain for tests and `vian demo`. Built for it, details proposed by Claude:
+  - Chats. An answer opens a `reply` wait, which never expires. A turn that gets
+    stuck or hits its steps or time also hands back instead of ending the run.
+    Steps and time start again with each reply. Money covers the whole chat.
+    This narrows L5 for chats: there, only money, a cancel or a history that is
+    too long ends the run.
+  - `run_command` runs any shell command, and asks every time.
+  - Local models through Ollama, and any service with OpenAI's Responses API.
+  - Real AI runs so far: `gpt-6-luna` on OpenAI (two short runs by the user in the
+    terminal) and `gemma4:26b` on Ollama (a chat, with a kill and resume). Claude is
+    still untested for real.
+  - The page starts on a model that has a key, OpenAI first. Ollama only without one
+    (user: "Why ollama when I have chatgpt").
+- **Monitor in the page** (user, 2026-12-31): "a monitoring tool for this that I can see within the UI on what's
+  happening in this turn", then "more info per turn". `src/vian/monitor.py` works out a turn from the journal and
+  never writes. What the AI was sent is built again and compared with the saved fingerprint. Token counts are now
+  saved with each answer. Proposed next: the AI's words and a command's output appearing live.
+- **Chat boxes and markdown** (user, 2026-12-31): "proper chat boxes" and "render the md format that llms return",
+  in the whole journal too. Only an AI's own words are read as markdown, by `src/vian/vendor/marked.js` (MIT, 18.4.5),
+  which only splits the text up. The page never treats it as HTML, and pictures become links.
+  Browser tests: `uv run --with playwright pytest tests/test_page.py`.
+- The user asked about a mobile app and Go or Rust for the port (2026-12-31). Not decided. Suggested: Go, with the
+  phone as a remote control; Rust if vian must run on the phone itself.
+- **Tool time limit** (user, 2026-12-31): the default is 5 minutes, up from 2. It covers `run_command` and MCP
+  tools. The built-in file tools stay at 30 seconds.
+- The user wants a plan before code for new features ("dont start editing code directly", 2026-12-31).
+- **Tool parity** (user, 2026-12-31): add the tools the other agents have and vian lacks, ordered by effort and
+  difficulty: editing part of a file, searching files, a to-do list, web pages, web search, images, background
+  commands, helpers. Planned first, then built as pull requests stacked on PR 1.
+- Waiting on the user: whether to ask when two helpers try the
+  exact same change (in the plan as a setting, on by default).
+
 ## Open questions
 
 These have not been discussed yet. Answer them as the design takes shape.
@@ -201,9 +287,20 @@ These have not been discussed yet. Answer them as the design takes shape.
 | 2026-12-16 | `SESSION.md` is the working memory and session context.|
 | 2026-12-16 | `SESSION.md` holds intent and decisions, not a message log; no `CLAUDE.md` for now. |
 | 2026-12-24 | Architecture follows the user's layered diagram (Harness over Runtime, Identity, Observability, Evaluations & Optimization). `TRD.md` is the running TRD. |
+| 2026-12-30 | Architecture docs come before any code. Start with the loop, as a running artifact. |
+| 2026-12-31 | vian must ship without making people install Postgres, so the journal can't need a database server. SQLite in one local file was proposed in its place. |
+| 2026-12-31 | L1 decided: vian keeps its own journal in one SQLite file, `~/.vian/vian.db`. |
+| 2026-12-31 | J1: keep finished runs until deleted, auto-delete as a setting. J2: no encryption in version 1. J3: save the recipe of what the AI saw, full text as a debug setting. |
+| 2026-12-31 | L2: after approval, run exactly what was approved. L4: reads run together, changes run alone. L6: vian writes history summaries, using a model the user chooses. |
+| 2026-12-31 | L3: if an action's result stays unknown after the automatic checks, pause for a person. L5: at the step limit, pause if a person is there, otherwise end, with an optional last wrap-up call from money set aside at the start. Money and time limits always end the run. |
+| 2026-12-31 | Decision models are removed from the loop design. |
+| 2026-12-31 | The proof of concept is written in Python, then ported to the final language, which is still to be chosen. |
+| 2026-12-31 | Loop limits, such as the number of steps, are configurable settings. |
+| 2026-12-31 | L7: helpers work as in Codex. They get the main run's permissions (never more) and can make changes side by side. |
+| 2026-12-31 | Restoring an old backup must not repeat actions that were already done. |
 
 ## Repo state
 
-- Remote: `origin` → `github.com/tarungka/vian` (public, empty, not a fork).
-- Local: branch `main`, no commits yet.
+- Remote: `origin` → `github.com/tarungka/vian` (public, not a fork).
+- Local: branch `main`. Docs plus the Python proof of concept, on branch `feat/loop-poc`.
 

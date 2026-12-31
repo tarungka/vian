@@ -1,0 +1,264 @@
+# Every vian setting: its default, allowed values and meaning.
+# The Python proof of concept and any later port both read this file.
+# project = "no" (a project file cannot set it), "lower" (only a lower value) or "stricter".
+# later = true means this version accepts the setting but does not use it yet.
+
+[limits.steps]
+default = 50
+type = "int"
+min = 1
+max = 10000
+project = "lower"
+help = "Trips around the loop before it stops or asks"
+
+[limits.money_usd]
+required = true
+type = "money"
+min = 0.01
+max = 100000
+project = "lower"
+help = "The most one run may spend, helpers included. You must set this."
+
+[limits.time]
+required = true
+type = "time"
+project = "lower"
+help = "The longest a run may work, not counting waiting for a person. You must set this."
+
+[limits.actions_per_decision]
+default = 10
+type = "int"
+min = 1
+max = 100
+project = "lower"
+help = "Actions the AI may ask for at once"
+
+[limits.failures_in_a_row]
+default = 5
+type = "int"
+min = 1
+max = 100
+project = "lower"
+help = "Failed actions in a row before the run ends as stuck"
+
+[limits.unreadable_answers]
+default = 3
+type = "int"
+min = 1
+max = 20
+project = "lower"
+help = "Broken AI answers in a row before the run ends"
+
+[limits.fallbacks_per_step]
+default = 2
+type = "int"
+min = 0
+max = 10
+project = "lower"
+help = "Backup deciders to try when one is unsure"
+
+[repeats.note_at]
+default = 2
+type = "int"
+min = 2
+max = 50
+project = "lower"
+help = "Same action this many times: tell the AI"
+
+[repeats.block_at]
+default = 3
+type = "int"
+min = 2
+max = 50
+project = "lower"
+help = "Same action this many times: block it"
+
+[repeats.stop_at]
+default = 6
+type = "int"
+min = 3
+max = 100
+project = "lower"
+help = "Same action this many times: end the run"
+
+[step_limit.person_present]
+default = "pause"
+type = "choice"
+choices = ["pause", "end"]
+project = "no"
+help = "At the step limit, when someone is there"
+
+[step_limit.continue_adds]
+default = 50
+type = "int"
+min = 1
+max = 10000
+project = "lower"
+help = "Extra steps when you choose to continue"
+
+[step_limit.wrap_up_call]
+default = false
+type = "bool"
+project = "no"
+help = "When nobody is there, allow one last answer with no actions"
+
+[step_limit.wrap_up_usd]
+default = 0.1
+type = "money"
+min = 0.01
+max = 100
+project = "lower"
+help = "Money set aside at the start for that last answer"
+
+[parallel.reads_at_once]
+default = 5
+type = "int"
+min = 1
+max = 50
+project = "lower"
+help = "Reads that run side by side. 1 means one by one."
+
+[helpers.enabled]
+default = true
+type = "bool"
+project = "stricter"
+later = true
+help = "Allow the AI to start helpers"
+
+[helpers.at_once]
+default = 3
+type = "int"
+min = 1
+max = 20
+project = "lower"
+later = true
+help = "Helpers working at the same time"
+
+[helpers.per_run]
+default = 10
+type = "int"
+min = 1
+max = 200
+project = "lower"
+later = true
+help = "Helpers one run may start in total"
+
+[helpers.steps]
+default = 30
+type = "int"
+min = 1
+max = 10000
+project = "lower"
+later = true
+help = "Step limit for each helper"
+
+[helpers.money_share]
+default = 0.2
+type = "share"
+min = 0.01
+max = 1
+project = "lower"
+later = true
+help = "The most of the run’s money one helper may get. 0.20 is 20%."
+
+[helpers.permissions]
+default = "same"
+type = "choice"
+choices = ["same", "read_only"]
+project = "stricter"
+later = true
+help = "Same as the main run, or reading only"
+
+[helpers.ask_on_same_change]
+default = true
+type = "bool"
+project = "no"
+later = true
+help = "Stop and ask if two helpers try the exact same change"
+
+[history.shrink_at]
+default = 0.8
+type = "share"
+min = 0.3
+max = 0.95
+project = "no"
+later = true
+help = "How full the AI’s view gets before shrinking"
+
+[history.shrink_to]
+default = 0.5
+type = "share"
+min = 0.1
+max = 0.9
+project = "no"
+later = true
+help = "How full it should be afterwards"
+
+[history.keep_steps]
+default = 5
+type = "int"
+min = 1
+max = 100
+project = "no"
+later = true
+help = "Latest steps always kept word for word"
+
+[history.big_result_chars]
+default = 8000
+type = "int"
+min = 1000
+max = 200000
+project = "no"
+help = "Longer results are stored apart, with a preview for the AI"
+
+[history.preview_chars]
+default = 500
+type = "int"
+min = 100
+max = 10000
+project = "no"
+help = "Length of that preview"
+
+[history.summary_model]
+default = ""
+type = "text"
+project = "no"
+later = true
+help = "Model that writes summaries. Empty means the run’s own model."
+
+[approvals.expire_after]
+default = "24h"
+type = "time"
+project = "no"
+help = "How long an approval request stays open"
+
+[approvals.ask_after_idle]
+default = "24h"
+type = "time"
+project = "no"
+help = "Ask before the next change if a run sat still this long"
+
+[actions.time_limit]
+default = "5m"
+type = "time"
+project = "lower"
+help = "For tools that don’t state their own"
+
+[storage.receipts_file]
+default = ""
+type = "text"
+project = "no"
+help = "Where receipts go. Empty means the normal app folder."
+
+[storage.delete_finished_after]
+default = "never"
+type = "timenever"
+project = "no"
+later = true
+help = "Remove finished runs automatically, for example 90d"
+
+[storage.save_full_view]
+default = false
+type = "bool"
+project = "no"
+help = "Save everything the AI saw, for debugging. Uses a lot of space."

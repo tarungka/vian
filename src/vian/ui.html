@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vian</title>
+<style nonce="NONCE">
+:root {
+  --soot: #000; --plank: #000; --tape: #020a05; --seam: #14572b;
+  --bone: #b8ffc9; --ash: #55a56f; --lamp: #00ff55; --rust: #ff6a5c; --moss: #1aa84a;
+  --screen: "JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --typed: "Courier Prime", "American Typewriter", FreeMono, "Courier New", Courier, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--soot); color: var(--bone); font: 13px/1.55 var(--screen); }
+main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; height: 100vh; isolation: isolate; }
+main > * { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-color: var(--seam) transparent; }
+main.blank { grid-template-columns: 250px minmax(0, 1fr); }
+h1, h2 { font-family: var(--typed); font-weight: 700; margin: 0; }
+h1 { font-size: 30px; line-height: 1; }
+h2 { font-size: 19px; line-height: 1.3; overflow-wrap: anywhere; }
+p { margin: 0; overflow-wrap: anywhere; }
+::placeholder { color: var(--ash); opacity: 1; }
+.dim { color: var(--ash); }
+.lamp { color: var(--lamp); } .rust { color: var(--rust); } .moss { color: var(--moss); }
+
+button { font: inherit; color: var(--bone); background: none; border: 0; padding: 4px 2px; cursor: pointer; text-align: left; }
+button.act::before { content: "[ "; color: var(--ash); }
+button.act::after { content: " ]"; color: var(--ash); }
+button.act:hover:not(:disabled) { background: var(--bone); color: var(--soot); }
+button:disabled { color: var(--ash); opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+input, select { font: inherit; color: var(--bone); background: var(--soot); border: 0; border-bottom: 1px solid var(--ash); padding: 5px 4px; width: 100%; min-width: 0; border-radius: 0; }
+
+/* Runs, on the left */
+#runs { background: var(--plank); border-right: 3px double var(--seam); padding: 20px 0; }
+#runs header { padding: 0 16px 14px; }
+#runs header .act { margin-top: 12px; }
+.run { display: block; width: 100%; padding: 8px 16px; border-left: 4px solid transparent; }
+.run:hover { background: rgb(0 255 85 / .09); }
+.run[aria-current=true] { background: var(--soot); border-left-color: var(--lamp); }
+.run b { display: block; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The tape: the journal as one strip, ripped where a process died */
+#mid { padding: 0 26px; display: flex; flex-direction: column; scroll-padding-top: 110px; }
+#top { position: sticky; top: 0; z-index: 1; flex: none; margin: 0 -26px 12px; padding: 20px 26px 0; background: var(--soot); border-bottom: 1px solid var(--seam); }
+#head { display: flex; gap: 6px 20px; align-items: baseline; flex-wrap: wrap; margin-bottom: 14px; }
+#head h2 { flex: 1 1 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tape { flex: 1 0 auto; padding-bottom: 20px; }
+.strip { background: var(--tape); padding: 6px 0; border-inline: 1px dotted var(--seam); }
+.strip.torn-end { padding-bottom: 20px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), 96% 100%, 91% calc(100% - 12px), 87% calc(100% - 3px), 81% calc(100% - 13px), 76% calc(100% - 5px), 69% calc(100% - 11px), 63% 100%, 58% calc(100% - 9px), 50% calc(100% - 2px), 45% calc(100% - 13px), 38% calc(100% - 4px), 32% calc(100% - 10px), 25% 100%, 19% calc(100% - 12px), 12% calc(100% - 3px), 7% calc(100% - 11px), 0 calc(100% - 2px)); }
+.strip.torn-start { padding-top: 20px; margin-top: -3px; }
+.strip.torn-start:not(.torn-end) { clip-path: polygon(0 11px, 7% 2px, 12% 10px, 19% 1px, 25% 13px, 32% 3px, 38% 9px, 45% 0, 50% 11px, 58% 4px, 63% 13px, 69% 2px, 76% 8px, 81% 0, 87% 10px, 91% 1px, 96% 13px, 100% 4px, 100% 100%, 0 100%); }
+.rip { color: var(--rust); padding: 7px 14px; font: 700 15px/1.35 var(--typed); }
+.row { display: grid; grid-template-columns: 4ch 8ch minmax(0, 1fr); gap: 0 14px; width: 100%; padding: 2px 14px; font: inherit; }
+.row:hover, .row[aria-expanded=true] { background: rgb(0 255 85 / .09); }
+.row span:nth-child(-n+2) { color: var(--ash); }
+.row span:last-child { overflow-wrap: anywhere; }
+.raw { margin: 0; padding: 8px 14px 12px; background: var(--soot); color: var(--ash); max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.result { margin: 10px 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 700 17px/1.5 var(--typed); max-width: 72ch; }
+.said { color: var(--lamp); }
+.tail p { padding: 8px 14px; }
+
+/* Boxes: what was said, in the chat and in the journal. The coloured edge says who. */
+.box { width: fit-content; max-width: min(84%, 86ch); min-width: 180px; margin: 14px 0; padding: 9px 14px 11px; background: var(--tape); border: 1px solid var(--seam); border-left: 4px solid var(--lamp); }
+.box.you { margin-left: auto; color: var(--bone); background: #04190b; border-left: 1px solid var(--seam); border-right: 4px solid var(--bone); }
+.box.ai { color: var(--bone); }
+.box.tool { color: var(--bone); border-left-color: var(--moss); }
+.box.wait { border: 2px solid var(--lamp); }
+.box.bad { border-left-color: var(--rust); }
+.box.pending { opacity: .6; }
+.box > header { display: flex; gap: 16px; align-items: baseline; color: var(--ash); font-size: 12px; margin-bottom: 4px; }
+.box > header span:nth-child(2) { margin-left: auto; }
+.box > header button, .code button { color: var(--ash); padding: 0; }
+.box > header button:hover, .code button:hover { color: var(--lamp); }
+.plain { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.box.tool .plain, .box.wait .plain { max-height: 260px; overflow: auto; font-size: 12px; }
+.strip .box { margin-inline: 14px; background: var(--soot); }
+.strip .box.you { margin-left: auto; background: #04190b; }
+#chat { flex: 1 0 auto; padding-bottom: 20px; }
+.work { display: block; color: var(--ash); padding: 3px 0; }
+.work::before { content: "+ "; }
+.work:hover { color: var(--lamp); }
+.note { padding: 3px 0; }
+#live { padding: 8px 0; }
+#live:empty { display: none; }
+
+/* Conway's Game of Life, behind the chat only. The side panels, header and message box are solid and cover it. */
+#life { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+main:not(:has(#chat:not([hidden]))) :is(#life, #life-switch) { display: none; }
+#life-switch { margin-left: auto; color: var(--ash); }
+.work, #chat .note, #live { width: fit-content; background: var(--soot); padding-inline: 6px; }
+
+/* Markdown, inside a box */
+.md { overflow-wrap: anywhere; }
+.md > * { margin: 0 0 10px; }
+.md > :last-child { margin-bottom: 0; }
+.md h3, .md h4, .md h5 { font-family: var(--typed); font-weight: 700; line-height: 1.3; margin-top: 16px; }
+.md > :first-child { margin-top: 0; }
+.md h3 { font-size: 20px; } .md h4 { font-size: 17px; } .md h5 { font-size: 15px; }
+.md ul, .md ol { padding-left: 3ch; }
+.md li > ul, .md li > ol { margin: 0; }
+.md li > p { margin: 0 0 6px; }
+.md li::marker { color: var(--lamp); }
+.md a { color: var(--lamp); }
+.md blockquote { margin-inline: 0; padding-left: 14px; border-left: 2px solid var(--ash); color: var(--ash); }
+.md hr { border: 0; border-top: 1px dashed var(--seam); }
+.md code { background: rgb(0 255 85 / .08); padding: 1px 4px; font: inherit; }
+.md .code { background: var(--soot); border: 1px dotted var(--seam); }
+.strip .md .code { background: var(--tape); }
+.md .code header { display: flex; justify-content: space-between; gap: 16px; color: var(--ash); font-size: 12px; padding: 4px 10px 0; }
+.md .code pre { margin: 0; padding: 4px 10px 9px; overflow-x: auto; font: 12px/1.55 var(--screen); }
+.md .code code { background: none; padding: 0; overflow-wrap: normal; }
+.md .wide { overflow-x: auto; }
+.md table { border-collapse: collapse; }
+.md th, .md td { border: 1px solid var(--seam); padding: 4px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.md th { color: var(--lamp); font-weight: 400; }
+.md .right { text-align: right; } .md .center { text-align: center; }
+
+/* The monitor: one turn, with everyone who was busy drawn on the same clock */
+#tabs { display: flex; gap: 4px 22px; align-items: baseline; flex-wrap: wrap; padding-bottom: 8px; }
+#tabs button { color: var(--ash); }
+#tabs button[aria-pressed=true] { color: var(--lamp); border-bottom: 2px solid var(--lamp); }
+#tabs #pick { margin-left: auto; }
+#turn { flex: 1 0 auto; padding-bottom: 24px; }
+#turn > .result { margin-inline: 0; }
+#now { font: 700 19px/1.4 var(--typed); padding: 10px 0 4px; }
+#sums { display: flex; flex-wrap: wrap; gap: 2px 22px; padding-bottom: 12px; }
+#sums .who::before { content: "■ "; }
+.step, #clock { display: grid; grid-template-columns: 4ch minmax(0, 5fr) minmax(0, 6fr) 7ch; gap: 0 14px; width: 100%; padding: 4px 14px; align-items: center; }
+#clock { padding-block: 8px; border-bottom: 1px dotted var(--seam); color: var(--ash); }
+.step:hover, .step[aria-expanded=true] { background: rgb(0 255 85 / .09); }
+.step .took { color: var(--ash); }
+.took { text-align: right; white-space: nowrap; }
+.step .what { min-width: 0; }
+.step .what b, .step .what small { display: block; font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .what small { color: var(--ash); font-size: 12px; }
+.step .what small.rust { color: var(--rust); }
+.step .what small.got { color: var(--bone); }
+.step .what b::before { content: "+ "; color: var(--ash); }
+.step[aria-expanded=true] .what b::before { content: "- "; }
+#t-said:empty, #t-answer:empty, .step small:empty { display: none; }
+#codes { padding-bottom: 10px; }
+#hint { display: flex; gap: 4px 22px; flex-wrap: wrap; align-items: baseline; padding: 8px 0; }
+.lane { position: relative; height: 14px; background: rgb(0 255 85 / .08); overflow: hidden; }
+.bar { position: absolute; top: 0; bottom: 0; min-width: 3px; background: currentColor; }
+.ai { color: var(--lamp); } .tool { color: var(--moss); } .you { color: var(--bone); } .vian { color: var(--seam); } .stopped { color: var(--rust); }
+#sums .vian { color: var(--ash); }
+.bar.stopped { background: repeating-linear-gradient(120deg, var(--rust) 0 3px, transparent 3px 7px); }
+.bar.bad { box-shadow: inset 0 -5px var(--rust); }
+.bar.open { animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .bar.open { animation: none; } }
+.behind { background: var(--soot); padding: 8px 14px 14px; }
+.behind details { margin-top: 6px; }
+.behind summary { color: var(--ash); }
+.behind summary.rust { color: var(--rust); }
+.behind pre { margin: 2px 0 0; padding-left: 14px; border-left: 2px solid var(--seam); max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--screen); }
+
+#desk { position: sticky; bottom: 0; background: var(--soot); margin-inline: -26px; padding: 10px 26px 16px; border-top: 3px double var(--seam); }
+#ask { border: 2px solid var(--lamp); padding: 12px 14px; margin-bottom: 12px; }
+#ask h3 { margin: 0 0 6px; font: 700 15px/1.3 var(--typed); color: var(--lamp); }
+#ask pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 34vh; overflow: auto; font: inherit; }
+.line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.line input { flex: 1 1 160px; width: auto; }
+#say { align-items: flex-end; }
+#say .prompt { padding-bottom: 7px; }
+#text { flex: 1 1 160px; width: auto; margin: 0; padding: 7px 8px; resize: none; max-height: 30vh; font: inherit; border: 1px solid var(--seam); }
+.prompt { color: var(--lamp); }
+#error { color: var(--rust); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 0; }
+
+/* What the loop knows, on the right */
+#facts { background: var(--plank); border-left: 3px double var(--seam); padding: 20px 16px; }
+#facts dl { margin: 0; }
+#facts dt { color: var(--ash); margin-top: 11px; }
+#facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#facts details { margin-top: 14px; }
+#facts summary { cursor: pointer; color: var(--ash); }
+#facts .raw { margin-top: 6px; padding: 8px; }
+
+/* New run */
+#new { max-width: 760px; display: grid; gap: 18px; padding: 20px 0 40px; justify-items: start; }
+#new > * { width: 100%; }
+#new > button { width: auto; font-size: 16px; }
+label { display: block; color: var(--ash); }
+.big { font: 700 24px/1.4 var(--typed); color: var(--bone); }
+textarea { display: block; width: 100%; margin-top: 10px; padding: 12px; resize: vertical; font: 15px/1.55 var(--screen); color: var(--bone); background: var(--tape); border: 1px dotted var(--ash); border-radius: 0; }
+#models { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: -10px; }
+#models button { color: var(--ash); }
+#models button:hover, #models button[aria-pressed=true] { color: var(--lamp); }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; }
+summary { cursor: pointer; }
+details label { margin-top: 10px; }
+
+@media (max-width: 1080px) {
+  main, main.blank { grid-template-columns: 220px minmax(0, 1fr); }
+  #facts { grid-column: 2; border-left: 0; border-top: 3px double var(--seam); }
+  main:not(.blank) { grid-template-rows: minmax(0, 1fr) 210px; }
+  #runs { grid-row: 1 / -1; }
+}
+@media (max-width: 720px) {
+  main, main.blank, main:not(.blank) { display: block; height: auto; }
+  main > * { overflow: visible; }
+  #runs { border-right: 0; border-bottom: 3px double var(--seam); }
+  #list { max-height: 190px; overflow-y: auto; }
+  #mid { padding-inline: 14px; }
+  #top { margin-inline: -14px; padding: 12px 14px 0; }
+  #facts { border-top: 3px double var(--seam); }
+  #desk { position: static; margin-inline: -14px; padding-inline: 14px; }
+  .grid { grid-template-columns: 1fr; }
+  .box { max-width: 94%; }
+  .step, #clock { grid-template-columns: 4ch minmax(0, 1fr) 6ch; padding-inline: 8px; }
+  .step .lane, #clock .lane { grid-column: 1 / -1; grid-row: 2; }
+}
+</style>
+</head>
+<body>
+<main class="blank">
+  <canvas id="life" aria-hidden="true"></canvas>
+  <nav id="runs" aria-label="Runs">
+    <header>
+      <h1>vian</h1>
+      <p class="dim" id="home"></p>
+      <button class="act" id="to-new">new run</button>
+    </header>
+    <div id="list"></div>
+  </nav>
+
+  <section id="mid">
+    <form id="new">
+      <label class="big">What should it do?<textarea name="task" rows="4" autofocus></textarea></label>
+      <label>Model<input name="model" autocomplete="off" spellcheck="false"></label>
+      <div id="models"></div>
+      <p id="cost" class="lamp" hidden>This one costs real money, and what it reads is sent to its provider.</p>
+      <label>Folder it works in<input name="folder" autocomplete="off" spellcheck="false"></label>
+      <div class="grid">
+        <label>Most money, in dollars<input name="money" value="0.50" inputmode="decimal" autocomplete="off"></label>
+        <label>Most time per reply<input name="time" value="10m" autocomplete="off"></label>
+        <label>Most steps per reply<input name="steps" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <details><summary class="dim">Kill it on purpose</summary>
+        <label>Kill at<input name="kill" list="kills" placeholder="nowhere. Try after_act, or 7 for the 7th place" autocomplete="off" spellcheck="false"></label>
+        <datalist id="kills"></datalist>
+      </details>
+      <button class="act" type="submit">start</button>
+      <p class="dim">It reads files freely. It asks you before it writes a file or runs a command.</p>
+    </form>
+
+    <div id="top" hidden>
+    <div id="head"><h2 id="task"></h2><span id="status"></span></div>
+    <div id="tabs" hidden>
+      <button id="see-chat">chat</button>
+      <button id="see-turn">this turn</button>
+      <button id="see-tape">whole journal</button>
+      <span id="pick"><button class="act" id="older" aria-label="Earlier turn">&lt;</button> <span id="which"></span> <button class="act" id="newer" aria-label="Later turn">&gt;</button></span>
+    </div>
+    </div>
+    <div id="chat" hidden><div id="talk"></div><div id="pending"></div><p id="live" role="status"></p></div>
+    <div id="turn" hidden>
+      <div id="t-said"></div>
+      <p id="now"></p>
+      <div id="sums"></div>
+      <div class="strip">
+        <div id="clock"><span></span><span>who was busy</span><div class="lane" id="lane"></div><span class="took" id="t-long"></span></div>
+        <div id="steps"></div>
+      </div>
+      <div id="hint"><button class="act" id="all">open every step</button><span class="dim">or click one to see all of it</span></div>
+      <p class="dim" id="squeezed" hidden>Time spent waiting for you, or with no process, is drawn shorter than it was.</p>
+      <div id="t-answer"></div>
+    </div>
+    <p class="dim" id="codes" hidden>D1 is the AI's 1st decision, A1 the 1st action (a tool), W1 the 1st time vian waited for you.</p>
+    <div id="tape" hidden></div>
+    <p id="error" role="alert" hidden></p>
+    <div id="desk" hidden>
+      <div id="ask" hidden>
+        <h3>vian needs you</h3>
+        <pre id="question"></pre>
+        <div class="line"><button class="act" id="yes"></button><button class="act" id="no"></button><input id="note" aria-label="Note to go with your answer" placeholder="note (optional)"></div>
+      </div>
+      <form class="line" id="say"><span class="prompt" aria-hidden="true">&gt;</span><textarea id="text" rows="1" aria-label="Message to the run" placeholder="type a message" title="Enter sends. Shift+Enter starts a new line." autocomplete="off"></textarea><button class="act" type="submit">send</button></form>
+      <div class="line">
+        <button class="act" id="resume">resume</button>
+        <button class="act" id="kill">kill -9</button>
+        <button class="act" id="close">end chat</button>
+        <button class="act" id="cancel">cancel run</button>
+        <button class="act" id="delete">delete</button>
+        <button class="act" id="life-switch"></button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="facts" aria-label="What the loop knows" hidden></aside>
+</main>
+
+<script nonce="NONCE" src="/marked.js"></script>
+<script nonce="NONCE">
+"use strict";
+const $ = id => document.getElementById(id);
+const key = location.hash.slice(1);
+let run = null, seen = 0, rows = [], busy = false, lastFacts = "";
+let picked = 0, shownTurn = "", steps = new Map(), view = "chat", openAll = false;   // picked 0 is always the latest turn
+let work = null, jump = true;   // the line of work being added to in the chat; go to the newest line on the next draw
+try { view = localStorage.vianTab || view; } catch {}
+
+// Everything from a run is put on the page as text, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+// Characters you can't see could disguise what a tool or an AI wrote, so spell them out.
+const hiddenShown = t => visible(String(t).replace(/[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+  c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
+const plain = v => hiddenShown(JSON.stringify(v, null, 2));
+const visible = t => String(t).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+const clock = ms => new Date(ms).toLocaleTimeString("en-GB");
+const usd = m => "$" + (m / 1e6).toFixed(4).replace(/\.?0+$/, "");
+const span = ms => ms < 60000 ? (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + "s" : Math.round(ms / 60000) + "m";
+const long = ms => ms < 1000 ? Math.round(ms) + "ms" : ms < 60000 ? (ms / 1000).toFixed(1) + "s" : `${Math.floor(ms / 60000)}m ${Math.floor(ms / 1000) % 60}s`;
+const pid = worker => worker.split(":").slice(-2)[0];
+
+async function call(path, body) {
+  let r;
+  try {
+    r = await fetch("/api/" + path, {method: body ? "POST" : "GET", headers: {"X-Vian-Key": key}, body: body && JSON.stringify(body)});
+  } catch { throw Error("vian ui has stopped. Start it again with: uv run vian ui"); }
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error);
+  return data;
+}
+function complain(text) { $("error").textContent = text || ""; $("error").hidden = !text; }
+
+async function act(name, body = {}) {
+  if (busy) return;
+  busy = true; complain("");
+  try {
+    const got = await call(name, {run_id: run, ...body});
+    if (got.run_id) open(got.run_id);
+    return true;
+  } catch (e) { complain(e.message); } finally { busy = false; tick(); }
+}
+
+function open(id) {
+  run = id; seen = 0; rows = []; lastFacts = ""; work = null; jump = true; unsure(); pickTurn(0);
+  complain(""); $("tape").replaceChildren(); $("talk").replaceChildren(); $("pending").replaceChildren(); $("live").textContent = ""; $("facts").replaceChildren(); $("text").value = $("note").value = ""; grow();
+  $("ask").dataset.wait = "";
+  for (const i of ["top", "tabs", "chat", "turn", "tape", "codes", "desk", "facts"]) $(i).hidden = true;
+  $("new").hidden = !!id;
+  document.querySelector("main").classList.toggle("blank", !id);
+  if (!id) $("new").task.focus();
+  tick();
+}
+
+function status(r) {
+  if (r.status === "ended") return [r.outcome === "finished" ? "moss" : "rust", r.outcome.replace("_", " ") + ": " + r.reason];
+  if (r.status === "paused") return ["lamp", "waiting for you"];
+  return r.pid ? ["moss", "running, pid " + r.pid] : ["rust", "stopped partway"];
+}
+
+function drawRuns(runs) {
+  const focused = document.activeElement?.dataset?.run;
+  $("list").replaceChildren(...runs.map(r => {
+    const b = el("button", "run"), [cls, text] = status(r);
+    b.dataset.run = r.run_id;
+    b.setAttribute("aria-current", r.run_id === run);
+    b.append(el("b", "", visible(r.title)), el("span", cls, text), el("span", "dim", "  " + r.spent));
+    b.title = r.run_id;
+    b.onclick = () => open(r.run_id);
+    return b;
+  }));
+  if (!runs.length) $("list").append(el("p", "run dim", "No runs yet."));
+  if (focused) $("list").querySelector(`[data-run="${CSS.escape(focused)}"]`)?.focus();
+}
+
+function colour(e) {
+  const d = e.data;
+  if (e.type === "wait.opened" || d.verdict === "ask") return "lamp";
+  if (d.verdict === "blocked" || d.verdict === "stop" || d.effect === "not_done" || d.effect === "unknown" ||
+      ["lost", "unreadable", "provider_error", "unsure"].includes(d.kind)) return "rust";
+  if (d.effect === "done") return "moss";
+  if (e.type === "run.ended") return d.outcome === "finished" ? "moss" : "rust";
+  return e.type === "check.finished" ? "dim" : "";
+}
+
+function drawRow(e) {
+  const box = el("div"), b = el("button", "row");
+  b.append(el("span", "", e.seq), el("span", "", clock(e.time)), el("span", colour(e), e.text));
+  b.setAttribute("aria-expanded", "false");
+  b.onclick = () => {
+    const shown = box.querySelector(".raw");
+    if (shown) shown.remove(); else { const {text, ...raw} = e; box.append(el("pre", "raw", plain(raw))); }
+    b.setAttribute("aria-expanded", String(!shown));
+  };
+  box.append(b);
+  const said = boxFor(e);
+  if (said) box.append(said);
+  return box;
+}
+
+function drawTape(r) {
+  const tape = $("tape");
+  tape.querySelector(".tail")?.remove();
+  let strip = tape.querySelector(".strip:last-of-type");
+  for (const e of r.entries) {
+    if (e.seq <= seen) continue;
+    const before = rows.at(-1);
+    // A new process right after a question is the normal way to carry on. Anywhere else, the old one died.
+    const died = before && before.worker !== e.worker && !["wait.opened", "wait.closed"].includes(before.type);
+    if (!strip || died) {
+      if (died) {
+        strip.classList.add("torn-end");
+        tape.append(el("p", "rip", `Process ${pid(before.worker)} stopped here. Process ${pid(e.worker)} picked it up ${span(e.time - before.time)} later.`));
+      }
+      strip = el("div", "strip" + (died ? " torn-start" : ""));
+      tape.append(strip);
+    }
+    rows.push(e); seen = e.seq;
+    strip.append(drawRow(e));
+    drawTalk(e);
+  }
+  const dead = r.status === "running" && !r.pid && !r.mine;
+  strip?.classList.toggle("torn-end", dead);
+  const tail = el("div", "tail");
+  if (dead) tail.append(el("p", "rip", `Process ${pid(rows.at(-1).worker)} stopped here. Nothing is lost. Resume to carry on.`));
+  const last = rows.at(-1);
+  if (r.pid && last && ["decide.started", "action.started"].includes(last.type))
+    tail.append(el("p", "lamp", `Waiting for ${visible(last.type === "decide.started" ? last.data.name : last.data.tool)}, ${span(Math.max(0, Date.now() - last.time))}`));
+  if (tail.childNodes.length) tape.append(tail);
+}
+
+// Boxes. Only an AI's own words are read as markdown. Everything else is shown exactly as it is.
+function copier(text) {
+  const b = el("button", "", "copy");
+  b.type = "button";
+  b.onclick = () => navigator.clipboard.writeText(text).then(() => "copied", () => "could not copy")
+    .then(t => { b.textContent = t; setTimeout(() => { b.textContent = "copy"; }, 1500); });
+  return b;
+}
+function box(cls, name, body, time, copy) {
+  const b = el("article", "box " + cls), h = el("header");
+  h.append(el("span", "", visible(name)), el("span", "", time ? clock(time) : ""));
+  if (copy) h.append(copier(copy));
+  b.append(h, body);
+  return b;
+}
+const plainText = t => el("pre", "plain", hiddenShown(t));
+const yours = (text, time, cls = "") => box("you " + cls, "you", plainText(text), time);
+const answered = (text, name, time) => box("ai", name, markdown(text), time, text);
+
+const modelAt = seq => rows.findLast(e => e.type === "decide.started" && e.seq <= seq)?.data.name || "AI";
+function asked(ref) {   // the tool and inputs the AI asked for
+  for (const e of rows) if (e.type === "decide.finished") for (const a of e.data.actions || []) if (a.ref === ref) return a;
+  return {tool: ref, inputs: null};
+}
+const WAITS = {approval: "Can it do this?", unknown_result: "Did this happen?", step_limit: "It ran out of steps. Allow more?"};
+
+// The box an entry gets in the journal, if it has one.
+function boxFor(e) {
+  const d = e.data;
+  if (e.type === "run.started") return yours(d.task, e.time);
+  if (e.type === "input.received" && d.text) return yours(d.text, e.time);
+  if (e.type === "decide.finished" && d.kind === "act" && d.say?.trim()) return answered(d.say, modelAt(e.seq), e.time);
+  if (e.type === "wait.opened" && d.kind === "reply") return d.result ? answered(d.result, modelAt(e.seq), e.time) : null;
+  if (e.type === "wait.opened") return box("wait", WAITS[d.kind], plainText(d.tool ? `${d.tool}\n${JSON.stringify(d.inputs, null, 2)}` : d.reason), e.time);
+  if (e.type === "action.finished" && d.result) return box("tool" + (d.effect === "done" ? "" : " bad"), asked(e.ref).tool, plainText(d.result), e.time);
+  if (e.type === "run.ended" && d.result && !rows.some(x => x.type === "wait.opened" && x.data.kind === "reply")) return answered(d.result, modelAt(e.seq), e.time);
+  return null;
+}
+
+// The chat: the same boxes, with everything in between squeezed into one line that opens the turn.
+function drawTalk(e) {
+  const d = e.data, talk = $("talk"), put = x => { work = null; talk.append(x); };
+  if (["run.started", "input.received", "run.ended"].includes(e.type) || e.type === "wait.opened" && d.kind === "reply" || e.type === "decide.finished" && d.kind === "act") {
+    addWork(e);
+    const b = boxFor(e);
+    if (b) put(b);
+    if (d.kind === "cancel") put(el("p", "note dim", "You asked to cancel."));
+    if (d.kind === "reply" && !d.result) put(el("p", "note rust", visible(`This turn stopped early: ${d.detail || d.reason}. You can still reply.`)));
+    if (e.type === "run.ended") put(el("p", "note " + (d.outcome === "finished" ? "moss" : "rust"), visible(e.text)));
+  } else if (e.type === "wait.closed") {
+    const w = rows.findLast(x => x.type === "wait.opened" && x.ref === e.ref)?.data;
+    if (w && w.kind !== "reply") {
+      const what = w.tool ? `${w.tool} ${JSON.stringify(w.inputs)}` : "more steps";
+      const did = {approved: "You approved", rejected: "You rejected", done: "You said this happened:", not_done: "You said this didn't happen:"}[d.answer] || d.answer.replaceAll("_", " ") + ":";
+      put(el("p", "note " + (d.answer === "rejected" ? "rust" : "moss"), hiddenShown(`${did} ${what}${d.note ? `. ${d.note}` : ""}`)));
+    }
+  } else {
+    addWork(e);
+    if (e.type === "decide.finished" && d.why) put(el("p", "note rust", visible(e.text.replace(/^D\d+ /, "The AI "))));
+  }
+}
+function addWork(e) {
+  const d = e.data;
+  if (e.type === "decide.started" || e.type === "action.started" && d.try === 1) {
+    if (!work) {
+      const line = el("button", "work"), turn = e.turn;
+      line.onclick = () => { pickTurn(turn); show("turn"); };
+      work = {line, calls: 0, tools: [], start: e.time};
+      $("talk").append(line);
+    }
+    if (e.type === "decide.started") work.calls++; else work.tools.push([e.ref, d.tool]);
+  }
+  if (!work) return;
+  if (e.type === "action.finished" && d.effect !== "done") for (const t of work.tools) if (t[0] === e.ref) t[1] += " (failed)";
+  const calls = work.calls ? [`${work.calls} AI call${work.calls === 1 ? "" : "s"}`] : [];
+  work.line.textContent = visible([...calls, ...work.tools.map(t => t[1]), long(e.time - work.start)].join(", "));
+}
+function drawLive(r) {
+  const t = r.turn, waiting = r.inbox.filter(m => m.type === "message");
+  $("pending").replaceChildren(...waiting.map(m => yours(m.text, 0, "pending")));
+  const [cls, text] = t.over || t.who === "you" ? ["", ""] : nowLine(t, r.now);
+  $("live").className = cls;
+  if ($("live").textContent !== text) $("live").textContent = visible(text);
+}
+
+// Markdown to page elements. `marked` only splits the text up. Nothing is ever read as HTML, so an AI can't run code
+// here, and pictures become links, because loading one would tell a stranger's server what was in the address.
+function decoded(t) {   // &amp; and friends
+  return /&[#\w]+;/.test(t) ? new DOMParser().parseFromString(t.replace(/</g, "&lt;"), "text/html").documentElement.textContent : t;
+}
+function markdown(text) {
+  const out = el("div", "md");
+  try {
+    if (text.length > 200000) throw Error("too long to format");
+    for (const t of marked.lexer(text, {gfm: true, breaks: true})) out.append(...blocks(t));
+  } catch { out.replaceChildren(el("pre", "plain", visible(text))); }
+  return out;
+}
+const inside = (e, tokens, make) => { for (const t of tokens || []) e.append(...make(t)); return e; };
+function blocks(t) {
+  switch (t.type) {
+    case "space": case "def": return [];
+    case "heading": return [inside(el("h" + Math.min(5, t.depth + 2)), t.tokens, inline)];
+    case "paragraph": return [inside(el("p"), t.tokens, inline)];
+    case "text": case "checkbox": return inline(t);
+    case "hr": return [el("hr")];
+    case "blockquote": return [inside(el("blockquote"), t.tokens, blocks)];
+    case "code": {
+      const e = el("div", "code"), h = el("header"), pre = el("pre");
+      h.append(el("span", "", visible(t.lang || "")), copier(t.text)); pre.append(el("code", "", visible(t.text)));
+      e.append(h, pre);
+      return [e];
+    }
+    case "list": {
+      const e = el(t.ordered ? "ol" : "ul");
+      if (t.ordered && t.start !== 1) e.start = t.start;
+      for (const i of t.items) e.append(inside(el("li"), i.tokens, blocks));
+      return [e];
+    }
+    case "table": {
+      const wide = el("div", "wide"), e = el("table"), row = (cells, tag) => {
+        const tr = el("tr");
+        for (const c of cells) tr.append(inside(el(tag, c.align || ""), c.tokens, inline));
+        return tr;
+      };
+      e.append(row(t.header, "th"), ...t.rows.map(r => row(r, "td"))); wide.append(e);
+      return [wide];
+    }
+    default: return [el("p", "", visible(t.raw))];   // HTML included: shown as it was written
+  }
+}
+function inline(t) {
+  switch (t.type) {
+    case "strong": case "em": case "del": return [inside(el(t.type), t.tokens, inline)];
+    case "codespan": return [el("code", "", visible(t.text))];
+    case "br": return [el("br")];
+    case "checkbox": return [t.checked ? "[x] " : "[ ] "];
+    case "escape": return [visible(t.text)];
+    case "text": return t.tokens ? t.tokens.flatMap(inline) : [visible(decoded(t.text))];
+    case "link": case "image": {
+      const name = t.type === "image" ? [visible(decoded(t.text) || "picture")] : t.tokens.flatMap(inline);
+      let to; try { to = new URL(decoded(t.href)); } catch {}
+      if (!to || !["http:", "https:", "mailto:"].includes(to.protocol)) return [...name, ` (${visible(t.href)})`];
+      const a = el("a");
+      a.href = to.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = to.href; a.append(...name);
+      const host = to.host || to.pathname;   // say where it goes, unless the text already does
+      return [a, a.textContent.includes(host) ? "" : ` (${host})`];
+    }
+    default: return /^<br\s*\/?>$/i.test(t.raw) ? [el("br")] : [visible(t.raw)];
+  }
+}
+function setBox(id, text, make) {   // built again only when it changes, so text on the page can be selected
+  if ($(id).dataset.text === text) return;
+  $(id).dataset.text = text; $(id).replaceChildren(...text ? [make(text)] : []);
+}
+
+function pickTurn(n) { picked = n; shownTurn = ""; steps = new Map(); $("steps").replaceChildren(); }
+
+// Time to a place on the bar. Waiting could be hours, so it never takes more than about a third of the width.
+function scale(parts) {
+  const idle = p => p.who === "you" || p.who === "stopped", size = p => p.end - p.start;
+  const work = parts.filter(p => !idle(p)).reduce((n, p) => n + size(p), 0), idles = parts.filter(idle).length;
+  const most = Math.max(work, 1000) / 2 / (idles || 1);
+  let at = 0, squeezed = false;
+  const marks = parts.map(p => {
+    const w = idle(p) && size(p) > most ? (squeezed = true, most) : size(p);
+    return {p, from: at, to: at += w};
+  });
+  const all = at || 1;
+  return {squeezed, place: t => {
+    const m = marks.find(m => t <= m.p.end) || marks.at(-1);
+    if (!m) return 0;
+    const share = Math.min(1, Math.max(0, (t - m.p.start) / (size(m.p) || 1)));
+    return 100 * (m.from + share * (m.to - m.from)) / all;
+  }};
+}
+function setBar(bar, place, start, end) {
+  const left = Math.min(place(start), 99.4);
+  bar.style.left = left + "%"; bar.style.width = Math.max(0, place(end) - left) + "%";
+}
+
+const NAMES = {ai: "AI", tool: "tools", you: "waiting for you", vian: "vian itself", stopped: "no process"};
+
+function nowLine(t, now) {
+  if (t.over) return t.why ? ["rust", `This turn stopped early after ${long(t.end - t.start)}. ${t.why}`] : ["moss", `Done in ${long(t.end - t.start)}`];
+  const open = t.steps.filter(s => s.state === "open"), s = open.find(s => s.who === t.who);
+  const names = open.filter(s => s.who === "tool").map(s => s.name).join(", "), took = s && long(Math.max(0, now - s.start));
+  if (t.who === "stopped") return ["rust", "No process is working on this. Resume to carry on."];
+  if (t.who === "you") return ["lamp", `Waiting for you, ${took}: ${s.name}`];
+  if (t.who === "ai") return ["lamp", `${s.name} is thinking, ${took}`];
+  if (t.who === "tool") return ["moss", `Running ${names}, ${took}` + (s.limit_ms ? ` of ${long(s.limit_ms)} at most` : "")];
+  return ["dim", `vian is getting the next step ready, ${long(Math.max(0, now - t.since))}`];
+}
+
+function everyStep() {
+  openAll = !openAll;
+  $("all").textContent = openAll ? "close every step" : "open every step";
+  for (const [ref, x] of steps) if (!!x.box.querySelector(".behind") !== openAll) openStep(ref, x.box, x.box.querySelector(".step"));
+}
+async function openStep(s, box, b) {
+  const old = box.querySelector(".behind");
+  if (old) { old.remove(); b.setAttribute("aria-expanded", "false"); return; }
+  b.setAttribute("aria-expanded", "true");
+  const into = el("div", "behind");
+  box.append(into);
+  await fillStep(s, into);
+}
+async function fillStep(ref, into) {
+  let got;
+  try { got = await call(`behind?run=${run}&ref=${ref}`); } catch (e) { into.replaceChildren(el("p", "rust", e.message)); return; }
+  const before = new Map([...into.querySelectorAll("details")].map(d => [d.dataset.name, d.open]));
+  into.replaceChildren(...got.parts.map(p => {
+    const d = el("details");
+    d.dataset.name = p.name; d.open = before.get(p.name) ?? !!p.open;
+    d.append(el("summary", p.bad ? "rust" : "", p.name), el("pre", "", hiddenShown(p.text)));
+    return d;
+  }));
+  if (!got.parts.length) into.append(el("p", "dim", "Nothing more is known about this step."));
+}
+
+function drawTurn(r) {
+  const t = r.turn;
+  if (!t) return;
+  $("which").textContent = `turn ${t.n} of ${t.of}`;
+  $("see-turn").textContent = t.n === t.of ? "this turn" : "turn " + t.n;
+  $("older").disabled = t.n === 1; $("newer").disabled = t.n === t.of;
+  $("older").onclick = () => { pickTurn(t.n - 1); tick(); };
+  $("newer").onclick = () => { pickTurn(t.n + 1 >= t.of ? 0 : t.n + 1); tick(); };
+  if (shownTurn !== r.run_id + t.n) { pickTurn(picked); shownTurn = r.run_id + t.n; }
+  const [cls, text] = nowLine(t, r.now);
+  $("now").className = cls; $("now").textContent = visible(text);
+  setBox("t-said", t.said === r.task ? "" : t.said, x => yours(x, t.start));   // the first message is already the title
+  setBox("t-answer", t.answer || "", x => answered(x, t.steps.findLast(s => s.who === "ai")?.name || "AI", t.end));
+  $("t-long").textContent = long(t.end - t.start);
+
+  const sums = Object.keys(NAMES).filter(w => t.totals[w]).map(w => el("span", "who " + w, `${NAMES[w]} ${long(t.totals[w])}`));
+  const k = n => n < 10000 ? String(n) : (n / 1000).toFixed(1) + "k";
+  sums.push(el("span", "dim", `${t.calls} AI call${t.calls === 1 ? "" : "s"}, ${usd(t.cost)}`));
+  if (t.tokens) sums.push(el("span", "dim", `${k(t.tokens.in)} tokens in (${k(t.tokens.cached)} cached), ${k(t.tokens.out)} out`));
+  $("sums").replaceChildren(...sums);
+
+  const {place, squeezed} = scale(t.parts);
+  $("squeezed").hidden = !squeezed;
+  $("lane").replaceChildren(...t.parts.map(p => { const b = el("div", "bar " + p.who); setBar(b, place, p.start, p.end); b.title = `${NAMES[p.who]}, ${long(p.end - p.start)}`; return b; }));
+
+  let at = 0;
+  for (const s of t.steps) {
+    let x = steps.get(s.ref);
+    if (!x) {   // each step keeps its place on the page, so an open one can be read while the turn goes on
+      const box = el("div"), b = el("button", "step"), lane = el("div", "lane"), what = el("span", "what");
+      x = {box, bar: el("div"), name: el("b"), note: el("small"), used: el("small"), got: el("small", "got"), took: el("span", "took"), was: ""};
+      what.append(x.name, x.note, x.used, x.got); lane.append(x.bar);
+      b.append(el("span", s.who, {ai: "AI", tool: "tool", you: "you"}[s.who]), what, lane, x.took);
+      b.title = s.ref[0] === "M" ? "" : `${s.ref} in the whole journal`;
+      b.setAttribute("aria-expanded", "false");
+      b.onclick = () => openStep(s.ref, box, b);
+      box.append(b); steps.set(s.ref, x);
+      if (openAll) openStep(s.ref, box, b);
+    }
+    // An approval comes before the action that waited for it, so a step can move down.
+    if ($("steps").children[at] !== x.box) $("steps").insertBefore(x.box, $("steps").children[at] || null);
+    at++;
+    const end = s.end ?? t.end;
+    x.bar.className = `bar ${s.who} ${s.state}`;
+    x.bar.hidden = s.start === null;
+    if (s.start !== null) setBar(x.bar, place, s.start, end);
+    x.took.textContent = s.start === null ? (s.state === "queued" ? "queued" : "not run") : s.start === end ? "" : long(end - s.start);
+    const now = JSON.stringify([s.state, s.note, s.end]);
+    if (now !== x.was) {
+      x.was = now;
+      x.name.textContent = visible(s.name); x.note.textContent = visible(s.note); x.note.className = s.state === "bad" ? "rust" : "";
+      x.used.textContent = s.tokens ? `${k(s.tokens.in)} tokens in, ${k(s.tokens.out)} out, ${usd(s.cost)}` : "";
+      x.got.textContent = s.got ? "got back: " + visible(s.got) : "";
+      const into = x.box.querySelector(".behind");
+      if (into) fillStep(s.ref, into);
+    }
+  }
+}
+
+function show(which) {
+  view = which; jump = true;
+  try { localStorage.vianTab = which; } catch {}
+  tick();
+}
+
+function gauge(used, most) {
+  const n = Math.min(20, Math.round(20 * used / (most || 1)));
+  return "█".repeat(n) + "░".repeat(20 - n);
+}
+
+function drawFacts(r) {
+  const now = JSON.stringify([r, 0], (k, v) => k === "entries" ? undefined : v);
+  if (now === lastFacts) return;
+  lastFacts = now;
+  const opened = [...$("facts").querySelectorAll("details[open]")].map(d => d.dataset.name);
+  const dl = el("dl"), add = (name, value, cls) => dl.append(el("dt", "", name), el("dd", cls, visible(value)));
+  const {do: next, ...rest} = r.next;
+  const waiting = r.pid && {count_lost_answer: "waiting for the AI", settle: "waiting for the action"}[next];
+  add(waiting ? "Right now" : "Next, the loop will", waiting || next.replaceAll("_", " ") + (rest.wait ? " for you" : rest.actions ? " " + rest.actions.map(a => r.turn?.steps.find(s => s.ref === a)?.name || a).join(", ") : rest.reason ? ": " + rest.reason : ""), "lamp");
+  add("Process", r.pid ? `${r.pid}${r.mine ? "" : ", started elsewhere"}` : "none", r.pid ? "moss" : "");
+  add(`Steps, ${r.step} of ${r.steps}`, gauge(r.step, r.steps));
+  add(`Money, ${usd(r.spent)} of ${usd(r.money)}` + (r.set_aside ? `, ${usd(r.set_aside)} set aside` : ""), gauge(r.spent + r.set_aside, r.money));
+  add(`Working time, ${span(r.worked_ms)} of ${span(r.time_ms)}`, gauge(r.worked_ms, r.time_ms));
+  if (r.failures) add("Failures in a row", r.failures, "rust");
+  if (r.refunds !== null) add("Refunds the pretend service saw", r.refunds, r.refunds > 1 ? "rust" : "");
+  if (r.inbox.length) add("Not read yet" + (r.pid ? "" : ". Resume to deliver"), r.inbox.map(m => `${m.type} ${m.text}`).join("\n"), "lamp");
+  add("Model", r.deciders.join("\nthen "));
+  add("Folder", r.folder);
+  add("Run", r.run_id);
+  const parts = [dl];
+  for (const [name, text] of [["Next step, raw", plain(r.next)], ["What the process printed", visible(r.output)]]) {
+    if (!text) continue;
+    const d = el("details");
+    d.dataset.name = name; d.open = opened.includes(name);
+    d.append(el("summary", "", name), el("pre", "raw", text));
+    parts.push(d);
+  }
+  $("facts").replaceChildren(...parts);
+}
+
+function drawDesk(r) {
+  const w = r.wait, ask = $("ask");
+  const turn = w?.kind === "reply";
+  ask.hidden = !w || turn;
+  $("close").hidden = !turn;
+  if (turn) $("close").onclick = () => act("answer", {wait: w.ref, for: w.for, answer: "closed"});
+  if (w && !turn && ask.dataset.wait !== w.ref) {
+    ask.dataset.wait = w.ref;
+    $("question").textContent = w.question.replace(/^A\d+ /, "");
+    const [yes, no] = {approval: ["approve", "reject"], unknown_result: ["it happened", "it didn't"], step_limit: ["allow more", "stop here"]}[w.kind];
+    $("yes").textContent = yes; $("no").textContent = no;
+    const [a, b] = w.kind === "unknown_result" ? ["done", "not_done"] : ["approved", "rejected"];
+    const send = answer => act("answer", {wait: w.ref, for: w.for, answer, note: $("note").value}).then(ok => { if (ok) $("note").value = ""; });
+    $("yes").onclick = () => send(a); $("no").onclick = () => send(b);
+  }
+  const ended = r.status === "ended";
+  $("say").hidden = $("cancel").hidden = ended;
+  $("resume").hidden = ended || !!r.pid || r.mine || !!w;
+  $("kill").hidden = !r.mine;
+  $("delete").hidden = !ended;
+}
+
+let ticking = false;
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  const asked = run;
+  try {
+    const got = await call("poll" + (run ? `?run=${run}&after=${seen}&turn=${view === "turn" ? picked : 0}` : ""));
+    drawRuns(got.runs);
+    const r = got.run;
+    if (run && run === asked) {
+      if (!r) open(null);
+      else {
+        for (const i of ["top", "desk", "facts"]) $(i).hidden = false;
+        const mid = $("mid"), low = mid.scrollHeight - mid.scrollTop - mid.clientHeight < 60, turn = view === "turn";
+        for (const v of ["chat", "turn", "tape"]) { $(v).hidden = v !== view; $("see-" + v).setAttribute("aria-pressed", v === view); }
+        $("tabs").hidden = false; $("codes").hidden = view !== "tape"; $("pick").hidden = !turn;
+        $("task").textContent = $("task").title = visible(r.task);
+        const [cls, text] = status({...r, outcome: r.ended?.outcome, reason: r.ended?.reason});
+        $("status").className = cls; $("status").textContent = text;
+        working = !!r.pid;
+        drawDesk(r); drawTape(r); drawTurn(r); drawLive(r); drawFacts(r);
+        if (turn && jump) mid.scrollTop = 0;
+        else if (jump || low && !(turn && r.turn.over)) mid.scrollTop = mid.scrollHeight;
+        jump = false;
+      }
+    }
+    if ($("error").dataset.poll) { delete $("error").dataset.poll; complain(""); }
+  } catch (e) { complain(e.message); $("error").dataset.poll = "1"; }
+  ticking = false;
+  if (run !== asked) tick();
+}
+
+$("see-chat").onclick = () => show("chat");
+$("see-turn").onclick = () => show("turn");
+$("all").onclick = everyStep;
+$("see-tape").onclick = () => show("tape");
+$("to-new").onclick = () => open(null);
+$("resume").onclick = () => act("resume");
+$("kill").onclick = () => act("kill");
+$("cancel").onclick = () => act("cancel");
+$("delete").onclick = e => {   // gone for good, so it takes a second click
+  if (e.target.dataset.sure) { unsure(); act("delete"); }
+  else { e.target.dataset.sure = 1; e.target.textContent = "click again to delete for good"; setTimeout(unsure, 4000); }
+};
+function unsure() { delete $("delete").dataset.sure; $("delete").textContent = "delete"; }
+$("say").onsubmit = e => { e.preventDefault(); act("say", {text: $("text").value}).then(ok => { if (ok) { $("text").value = ""; grow(); jump = view !== "turn"; } }); };
+function grow() { const t = $("text"); t.style.height = "auto"; if (t.value) t.style.height = t.scrollHeight + 2 + "px"; }
+$("text").oninput = grow;
+$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("say").requestSubmit(); } };
+const form = $("new");
+form.onsubmit = e => {
+  e.preventDefault();
+  act("start", Object.fromEntries(new FormData(form))).then(ok => {
+    if (!ok) return;
+    try { localStorage.vianPicked = form.model.value; } catch {}
+    form.task.value = form.kill.value = "";   // so the next run isn't killed by surprise
+  });
+};
+form.task.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+function modelChanged() {
+  const m = form.model.value.trim();
+  $("cost").hidden = !m || /^(ollama|rules|pretend):/.test(m);
+  for (const b of $("models").children) b.setAttribute("aria-pressed", String(b.textContent === m));
+}
+form.model.oninput = modelChanged;
+
+call("about").then(a => {
+  $("home").textContent = a.home;
+  form.folder.value = a.folder; form.steps.placeholder = a.steps;
+  $("models").append(...a.models.map(m => {
+    const b = el("button", "", m);
+    b.type = "button";
+    b.onclick = () => { form.model.value = m; modelChanged(); };
+    return b;
+  }));
+  let last; try { last = localStorage.vianPicked; } catch {}
+  form.model.value = last || a.first;
+  modelChanged();
+  $("kills").append(...a.kill_points.map(v => Object.assign(el("option"), {value: v})));
+}).catch(e => complain(e.message));
+
+// Conway's Game of Life behind the chat. It runs fast while vian works and slowly while it waits.
+const CELL = 11, GLIDER = [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]], SPARK = [[1, 0], [2, 0], [0, 1], [1, 1], [1, 2]];
+let working = false, lifeOn = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+try { if (localStorage.vianLife) lifeOn = localStorage.vianLife === "on"; } catch {}
+const sky = $("life"), pen = sky.getContext("2d");
+let wide = 0, tall = 0, cells = new Uint8Array(), glow = new Float32Array(), lastStep = 0, lastFrame = 0, age = 0;
+function drop(shape, x, y) {   // turned a random way round, so gliders leave in all four directions
+  const fx = Math.random() < .5, fy = Math.random() < .5;
+  for (const [a, b] of shape) cells[(y + (fy ? 2 - b : b)) % tall * wide + (x + (fx ? 2 - a : a)) % wide] = 1;
+}
+const anywhere = shape => drop(shape, Math.floor(Math.random() * wide), Math.floor(Math.random() * tall));
+function fit() {
+  const scale = devicePixelRatio || 1;
+  wide = Math.max(3, Math.ceil(innerWidth / CELL)); tall = Math.max(3, Math.ceil(innerHeight / CELL)); age = 0;
+  sky.width = innerWidth * scale; sky.height = innerHeight * scale; pen.scale(scale, scale);
+  cells = Uint8Array.from({length: wide * tall}, () => Math.random() < .12); glow = new Float32Array(wide * tall);
+}
+function evolve() {   // the edges join up, so nothing piles against them
+  const next = new Uint8Array(cells.length);
+  let alive = 0;
+  for (let y = 0; y < tall; y++) {
+    const up = (y || tall) - 1, down = (y + 1) % tall;
+    for (let x = 0; x < wide; x++) {
+      const l = (x || wide) - 1, r = (x + 1) % wide;
+      const n = cells[up * wide + l] + cells[up * wide + x] + cells[up * wide + r] + cells[y * wide + l] + cells[y * wide + r] +
+        cells[down * wide + l] + cells[down * wide + x] + cells[down * wide + r];
+      alive += next[y * wide + x] = n === 3 || n === 2 && cells[y * wide + x] ? 1 : 0;
+    }
+  }
+  cells = next;
+  // Left alone, Life settles into still blocks. Newcomers keep it moving.
+  if (++age % 12 === 0) anywhere(GLIDER);
+  if (age % 40 === 0 || alive < cells.length * .02) anywhere(SPARK);
+}
+function paint(now) {
+  if (!lifeOn) return;
+  requestAnimationFrame(paint);
+  if ($("chat").hidden || now - lastFrame < 33) return;
+  lastFrame = now;
+  if (now - lastStep > (working ? 90 : 240)) { lastStep = now; evolve(); }
+  pen.clearRect(0, 0, innerWidth, innerHeight);
+  pen.fillStyle = "#00ff55";
+  for (let i = 0; i < cells.length; i++) {
+    glow[i] += cells[i] ? (1 - glow[i]) * .3 : -glow[i] * .07;   // quick to light, slow to fade
+    if (glow[i] < .03) continue;
+    pen.globalAlpha = glow[i] * .26;
+    pen.fillRect(i % wide * CELL + 1, Math.floor(i / wide) * CELL + 1, CELL - 2, CELL - 2);
+  }
+}
+function setLife(on) {
+  const was = lifeOn; lifeOn = on;
+  $("life-switch").textContent = `background ${on ? "on" : "off"}`; $("life-switch").setAttribute("aria-pressed", String(on));
+  if (!on) pen.clearRect(0, 0, innerWidth, innerHeight);
+  else if (!was || !lastFrame) requestAnimationFrame(paint);
+}
+$("life-switch").onclick = () => { setLife(!lifeOn); try { localStorage.vianLife = lifeOn ? "on" : "off"; } catch {} };
+addEventListener("resize", fit);
+fit(); setLife(lifeOn);
+
+tick();
+setInterval(tick, 700);
+</script>
+</body>
+</html>
