@@ -1,0 +1,722 @@
+{
+ "entries": [
+  {
+   "seq": 1,
+   "step": 0,
+   "type": "run.started",
+   "version": 1,
+   "ref": null,
+   "time": 1000100,
+   "worker": "worker_1",
+   "data": {
+    "task": "Refund order 52",
+    "asked_by": "someone",
+    "person": false,
+    "folder": "/work",
+    "pretend": true,
+    "deciders": [
+     "pretend:mixed"
+    ],
+    "tools": {
+     "get_order": {
+      "description": "Look up an order.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "order"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": true,
+      "version": "de9dbd34436fbf71"
+     },
+     "find_refund": {
+      "description": "Look up a refund by its ID.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "request_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "request_id"
+       ]
+      },
+      "only_reads": true,
+      "version": "c0bc59f4240abaa5"
+     },
+     "refund": {
+      "description": "Send money back for an order.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "f6e7a3787ba300bd"
+     },
+     "refund_allowed": {
+      "description": "Send money back. Allowed ahead of time.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "a92f704432fd75f9"
+     },
+     "refund_once": {
+      "description": "Send money back. The service ignores a repeated ID.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "53f464c7b03295f4"
+     },
+     "refund_blind": {
+      "description": "Send money back. The service can't be asked about it later.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "c3840f870c1a9570"
+     },
+     "refund_slow": {
+      "description": "Send money back, but answer too late.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "feb9f94271f70ba1"
+     },
+     "refund_broken": {
+      "description": "Always fails.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "order": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        }
+       },
+       "required": [
+        "order",
+        "amount"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": false,
+      "version": "cc9dfe3ab4674a12"
+     },
+     "open_result": {
+      "description": "Read the full result of an earlier action, a part at a time.",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "description": "Such as A3"
+        },
+        "start": {
+         "type": "integer",
+         "minimum": 0,
+         "description": "First character to show"
+        }
+       },
+       "required": [
+        "action"
+       ],
+       "additionalProperties": false
+      },
+      "only_reads": true,
+      "version": "b4771ca31e83e662"
+     }
+    },
+    "settings": {
+     "limits.steps": 50,
+     "limits.actions_per_decision": 10,
+     "limits.failures_in_a_row": 5,
+     "limits.unreadable_answers": 3,
+     "limits.fallbacks_per_step": 2,
+     "repeats.note_at": 2,
+     "repeats.block_at": 3,
+     "repeats.stop_at": 6,
+     "step_limit.person_present": "pause",
+     "step_limit.continue_adds": 50,
+     "step_limit.wrap_up_call": false,
+     "step_limit.wrap_up_usd": 0.1,
+     "parallel.reads_at_once": 5,
+     "helpers.enabled": true,
+     "helpers.at_once": 3,
+     "helpers.per_run": 10,
+     "helpers.steps": 30,
+     "helpers.money_share": 0.2,
+     "helpers.permissions": "same",
+     "helpers.ask_on_same_change": true,
+     "history.shrink_at": 0.8,
+     "history.shrink_to": 0.5,
+     "history.keep_steps": 5,
+     "history.big_result_chars": 8000,
+     "history.preview_chars": 500,
+     "history.summary_model": "",
+     "approvals.expire_after": "24h",
+     "approvals.ask_after_idle": "24h",
+     "actions.time_limit": "2m",
+     "storage.receipts_file": "",
+     "storage.delete_finished_after": "never",
+     "storage.save_full_view": false,
+     "limits.money_usd": 1,
+     "limits.time": "1h"
+    },
+    "money": 1000000,
+    "time_ms": 3600000,
+    "ask_after_idle_ms": 86400000
+   }
+  },
+  {
+   "seq": 2,
+   "step": 1,
+   "type": "decide.started",
+   "version": 1,
+   "ref": "D1",
+   "time": 1000200,
+   "worker": "worker_1",
+   "data": {
+    "decider": 0,
+    "name": "pretend:mixed",
+    "why": "first choice",
+    "wrap_up": false,
+    "set_aside": 2000,
+    "recipe": {
+     "entries_through": 1
+    },
+    "fingerprint": "ad8a9bfd60eb0dc5a123e12034fb479df67381eecb630a4f7e63d7b72df857f2"
+   }
+  },
+  {
+   "seq": 3,
+   "step": 1,
+   "type": "decide.finished",
+   "version": 1,
+   "ref": "D1",
+   "time": 1000300,
+   "worker": "worker_1",
+   "data": {
+    "kind": "act",
+    "cost": 1000,
+    "model": "pretend:mixed",
+    "raw": null,
+    "say": "",
+    "actions": [
+     {
+      "ref": "A1",
+      "id": "run_1.3.1",
+      "tool": "get_order",
+      "inputs": {
+       "order": "52"
+      },
+      "digest": "879e0cda31b47eacfbf752f0c183785c779e7e677927354d452ae6c35671fc4f",
+      "call_id": "c0",
+      "reads": true
+     },
+     {
+      "ref": "A2",
+      "id": "run_1.3.2",
+      "tool": "get_order",
+      "inputs": {
+       "order": "53"
+      },
+      "digest": "bfd2d410231416dba57ea0a038683a10b0d1e224d0d156d64fa68c100e3f3cec",
+      "call_id": "c1",
+      "reads": true
+     },
+     {
+      "ref": "A3",
+      "id": "run_1.3.3",
+      "tool": "refund_allowed",
+      "inputs": {
+       "order": "52",
+       "amount": 20
+      },
+      "digest": "393d9d676a226b9d989fe9051cb8b6a7913065ffdc599a218b81c9f04faa5b91",
+      "call_id": "c2",
+      "reads": false
+     },
+     {
+      "ref": "A4",
+      "id": "run_1.3.4",
+      "tool": "get_order",
+      "inputs": {
+       "order": "52"
+      },
+      "digest": "879e0cda31b47eacfbf752f0c183785c779e7e677927354d452ae6c35671fc4f",
+      "call_id": "c3",
+      "reads": true
+     }
+    ]
+   }
+  },
+  {
+   "seq": 4,
+   "step": 1,
+   "type": "check.finished",
+   "version": 1,
+   "ref": "A1",
+   "time": 1000400,
+   "worker": "worker_1",
+   "data": {
+    "verdict": "allowed",
+    "rule": "only reads",
+    "reason": ""
+   }
+  },
+  {
+   "seq": 5,
+   "step": 1,
+   "type": "action.started",
+   "version": 1,
+   "ref": "A1",
+   "time": 1000500,
+   "worker": "worker_1",
+   "data": {
+    "action_id": "run_1.3.1",
+    "tool": "get_order",
+    "inputs": {
+     "order": "52"
+    },
+    "digest": "879e0cda31b47eacfbf752f0c183785c779e7e677927354d452ae6c35671fc4f",
+    "try": 1,
+    "time_limit_ms": 1000,
+    "only_reads": true,
+    "can_undo": false,
+    "lookup": "none",
+    "ignores_repeat_id": false
+   }
+  },
+  {
+   "seq": 6,
+   "step": 1,
+   "type": "check.finished",
+   "version": 1,
+   "ref": "A2",
+   "time": 1000600,
+   "worker": "worker_1",
+   "data": {
+    "verdict": "allowed",
+    "rule": "only reads",
+    "reason": ""
+   }
+  },
+  {
+   "seq": 7,
+   "step": 1,
+   "type": "action.started",
+   "version": 1,
+   "ref": "A2",
+   "time": 1000700,
+   "worker": "worker_1",
+   "data": {
+    "action_id": "run_1.3.2",
+    "tool": "get_order",
+    "inputs": {
+     "order": "53"
+    },
+    "digest": "bfd2d410231416dba57ea0a038683a10b0d1e224d0d156d64fa68c100e3f3cec",
+    "try": 1,
+    "time_limit_ms": 1000,
+    "only_reads": true,
+    "can_undo": false,
+    "lookup": "none",
+    "ignores_repeat_id": false
+   }
+  },
+  {
+   "seq": 8,
+   "step": 1,
+   "type": "action.finished",
+   "version": 1,
+   "ref": "A1",
+   "time": 1000800,
+   "worker": "worker_1",
+   "data": {
+    "effect": "done",
+    "result": "{\"order\": \"52\", \"paid\": 20, \"refunded\": 0, \"item\": \"a blue mug, arrived broken\"}"
+   }
+  },
+  {
+   "seq": 9,
+   "step": 1,
+   "type": "action.finished",
+   "version": 1,
+   "ref": "A2",
+   "time": 1000900,
+   "worker": "worker_1",
+   "data": {
+    "effect": "done",
+    "result": "{\"order\": \"53\", \"paid\": 20, \"refunded\": 0, \"item\": \"a blue mug, arrived broken\"}"
+   }
+  },
+  {
+   "seq": 10,
+   "step": 1,
+   "type": "check.finished",
+   "version": 1,
+   "ref": "A3",
+   "time": 1001000,
+   "worker": "worker_1",
+   "data": {
+    "verdict": "allowed",
+    "rule": "allowed ahead of time",
+    "reason": ""
+   }
+  },
+  {
+   "seq": 11,
+   "step": 1,
+   "type": "action.started",
+   "version": 1,
+   "ref": "A3",
+   "time": 1001100,
+   "worker": "worker_1",
+   "data": {
+    "action_id": "run_1.3.3",
+    "tool": "refund_allowed",
+    "inputs": {
+     "order": "52",
+     "amount": 20
+    },
+    "digest": "393d9d676a226b9d989fe9051cb8b6a7913065ffdc599a218b81c9f04faa5b91",
+    "try": 1,
+    "time_limit_ms": 1000,
+    "only_reads": false,
+    "can_undo": false,
+    "lookup": "complete",
+    "ignores_repeat_id": false
+   }
+  },
+  {
+   "seq": 12,
+   "step": 1,
+   "type": "action.finished",
+   "version": 1,
+   "ref": "A3",
+   "time": 1001200,
+   "worker": "worker_1",
+   "data": {
+    "effect": "done",
+    "result": "Refunded $20 for order 52"
+   }
+  },
+  {
+   "seq": 13,
+   "step": 1,
+   "type": "check.finished",
+   "version": 1,
+   "ref": "A4",
+   "time": 1001300,
+   "worker": "worker_1",
+   "data": {
+    "verdict": "allowed",
+    "rule": "only reads",
+    "reason": ""
+   }
+  },
+  {
+   "seq": 14,
+   "step": 1,
+   "type": "action.started",
+   "version": 1,
+   "ref": "A4",
+   "time": 1001400,
+   "worker": "worker_1",
+   "data": {
+    "action_id": "run_1.3.4",
+    "tool": "get_order",
+    "inputs": {
+     "order": "52"
+    },
+    "digest": "879e0cda31b47eacfbf752f0c183785c779e7e677927354d452ae6c35671fc4f",
+    "try": 1,
+    "time_limit_ms": 1000,
+    "only_reads": true,
+    "can_undo": false,
+    "lookup": "none",
+    "ignores_repeat_id": false
+   }
+  },
+  {
+   "seq": 15,
+   "step": 1,
+   "type": "action.finished",
+   "version": 1,
+   "ref": "A4",
+   "time": 1001500,
+   "worker": "worker_1",
+   "data": {
+    "effect": "done",
+    "result": "{\"order\": \"52\", \"paid\": 20, \"refunded\": 20, \"item\": \"a blue mug, arrived broken\"}"
+   }
+  },
+  {
+   "seq": 16,
+   "step": 2,
+   "type": "decide.started",
+   "version": 1,
+   "ref": "D2",
+   "time": 1001600,
+   "worker": "worker_1",
+   "data": {
+    "decider": 0,
+    "name": "pretend:mixed",
+    "why": "first choice",
+    "wrap_up": false,
+    "set_aside": 2000,
+    "recipe": {
+     "entries_through": 15
+    },
+    "fingerprint": "4e80fc02c61c4947e1126c3d465f295bbddee30721cef88bdb81ed220d309128"
+   }
+  },
+  {
+   "seq": 17,
+   "step": 2,
+   "type": "decide.finished",
+   "version": 1,
+   "ref": "D2",
+   "time": 1001700,
+   "worker": "worker_1",
+   "data": {
+    "kind": "finish",
+    "cost": 1000,
+    "model": "pretend:mixed",
+    "raw": null,
+    "result": "Checked both orders and refunded one."
+   }
+  },
+  {
+   "seq": 18,
+   "step": 2,
+   "type": "check.finished",
+   "version": 1,
+   "ref": "D2",
+   "time": 1001800,
+   "worker": "worker_1",
+   "data": {
+    "verdict": "allowed",
+    "rule": "result",
+    "reason": "the result is valid"
+   }
+  },
+  {
+   "seq": 19,
+   "step": 2,
+   "type": "run.ended",
+   "version": 1,
+   "ref": null,
+   "time": 1001900,
+   "worker": "worker_1",
+   "data": {
+    "outcome": "finished",
+    "reason": "completed",
+    "detail": null,
+    "result": "Checked both orders and refunded one.",
+    "cost": 2000
+   }
+  }
+ ],
+ "next": [
+  {
+   "do": "decide",
+   "decider": 0,
+   "step": 1,
+   "delay_ms": 0,
+   "wrap_up": false,
+   "why": "first choice"
+  },
+  {
+   "do": "count_lost_answer",
+   "decision": "D1"
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A1",
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A1",
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A1",
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A1",
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A1",
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A2"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A3"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A3"
+   ]
+  },
+  {
+   "do": "settle",
+   "action": "A3"
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A4"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A4"
+   ]
+  },
+  {
+   "do": "act",
+   "actions": [
+    "A4"
+   ]
+  },
+  {
+   "do": "decide",
+   "decider": 0,
+   "step": 2,
+   "delay_ms": 0,
+   "wrap_up": false,
+   "why": "first choice"
+  },
+  {
+   "do": "count_lost_answer",
+   "decision": "D2"
+  },
+  {
+   "do": "end",
+   "outcome": "finished",
+   "reason": "completed",
+   "detail": null,
+   "result": "Checked both orders and refunded one.",
+   "check": "D2"
+  },
+  {
+   "do": "end",
+   "outcome": "finished",
+   "reason": "completed",
+   "detail": null,
+   "result": "Checked both orders and refunded one.",
+   "check": "D2"
+  },
+  {
+   "do": "nothing"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "seq": 10,
+ "step": 2,
+ "type": "wait.opened",
+ "version": 1,
+ "ref": "W1",
+ "time": 1001000,
+ "worker": "worker_1",
+ "data": {
+  "kind": "approval",
+  "reason": "this tool asks first",
+  "who": "anyone using this computer account",
+  "expires_at": 87401000,
+  "action": "A2",
+  "action_id": "run_1.8.1",
+  "tool": "refund",
+  "inputs": {
+   "order": "52",
+   "amount": 20
+  },
+  "digest": "393d9d676a226b9d989fe9051cb8b6a7913065ffdc599a218b81c9f04faa5b91",
+  "tool_version": "f6e7a3787ba300bd"
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "seq": 11,
+ "step": 2,
+ "type": "wait.closed",
+ "version": 1,
+ "ref": "W1",
+ "time": 1001100,
+ "worker": "worker_1",
+ "data": {
+  "answer": "approved",
+  "by": "tester",
+  "note": ""
+ }
+}

@@ -1,0 +1,76 @@
+"""Puts the parts together: starts a new run, or picks up an old one."""
+import getpass
+import os
+from pathlib import Path
+
+from . import deciders, loop, paths, settings
+from .pretend import Payments
+from .receipts import Receipts
+from .settings import SettingsError, micros, seconds
+from .store import Store
+from .tools import install
+from .worker import Worker, open_result_tool
+
+KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
+
+
+def user() -> str:
+    return getpass.getuser()
+
+
+def ledger() -> Path:
+    return paths.home() / "pretend-payments.jsonl"
+
+
+class Runtime:
+    def __init__(self, folder: Path | None = None, options: dict | None = None, on_entry=None, on_note=None):
+        self.folder = (folder or Path.cwd()).resolve()
+        self.settings = settings.load(self.folder, options)
+        self.secrets = {k: os.environ[k] for k in KEYS if os.environ.get(k)}
+        self.store = Store(secrets=self.secrets)
+        self.receipts = Receipts(Path(self.settings["storage.receipts_file"]).expanduser()
+                                 if self.settings["storage.receipts_file"] else paths.receipts())
+        self.on_entry, self.on_note = on_entry or (lambda s, e: None), on_note or (lambda text: None)
+        self.servers = []
+
+    def _tools(self, folder: Path, pretend: bool) -> dict:
+        if pretend:
+            return Payments(ledger()).tools(os.environ.get("VIAN_PRETEND_LIMIT", "3s"))
+        found, self.servers, secrets = install(self.settings.extra["tools"], folder, self.settings["actions.time_limit"])
+        self.store.secrets |= {k: v for k, v in secrets.items() if len(v) >= 8}
+        return found
+
+    def start(self, task: str, models: list[str] | None = None, person: bool = True) -> Worker:
+        missing = self.settings.missing()
+        if missing:
+            raise SettingsError(f"set a limit first: {' and '.join(missing)}. Use --money 1 --time 10m, "
+                                f"or put them in {paths.user_config()}")
+        config = self.settings.extra["models"]
+        names = models or [config["default"], *config.get("fallback", [])] if models or "default" in config else []
+        if not names:
+            raise SettingsError(f'choose an AI: use --model claude-opus-5-5, or put [models] default = "..." in {paths.user_config()}')
+        names = [f"rules:{Path(n[6:]).expanduser().resolve()}" if n.startswith("rules:") else n for n in names]
+        makers = self._deciders(names)
+        pretend = any(n.startswith("pretend:") for n in names)
+        tools = self._tools(self.folder, pretend)
+        shown = {**tools, "open_result": open_result_tool(lambda: None)}
+        run_id = self.store.create_run(task, {
+            "task": task, "asked_by": user(), "person": person, "folder": str(self.folder), "pretend": pretend, "deciders": names,
+            "tools": {n: t.describe() for n, t in shown.items()}, "settings": self.settings.values,
+            "money": micros(self.settings["limits.money_usd"]), "time_ms": int(seconds(self.settings["limits.time"]) * 1000),
+            "ask_after_idle_ms": int(seconds(self.settings["approvals.ask_after_idle"]) * 1000)})
+        return Worker(self.store, self.receipts, run_id, tools, makers, self.on_entry, self.on_note)
+
+    def resume(self, run_id: str) -> Worker:
+        first = loop.fold(self.store.entries(run_id)[:1]).started
+        tools = self._tools(Path(first["folder"]), first["pretend"])
+        return Worker(self.store, self.receipts, run_id, tools, self._deciders(first["deciders"]), self.on_entry, self.on_note)
+
+    def _deciders(self, names):
+        prices = settings.prices(self.settings)
+        return [deciders.make(n, prices) for n in names]
+
+    def close(self):
+        for server in self.servers:
+            server.close()
+        self.store.close()

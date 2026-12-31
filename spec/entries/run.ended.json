@@ -1,0 +1,16 @@
+{
+ "seq": 15,
+ "step": 3,
+ "type": "run.ended",
+ "version": 1,
+ "ref": null,
+ "time": 1001500,
+ "worker": "worker_1",
+ "data": {
+  "outcome": "finished",
+  "reason": "completed",
+  "detail": null,
+  "result": "Order 52 was refunded $20 because the mug arrived broken.",
+  "cost": 3000
+ }
+}

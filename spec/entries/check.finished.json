@@ -1,0 +1,14 @@
+{
+ "seq": 4,
+ "step": 1,
+ "type": "check.finished",
+ "version": 1,
+ "ref": "A1",
+ "time": 1000400,
+ "worker": "worker_1",
+ "data": {
+  "verdict": "allowed",
+  "rule": "only reads",
+  "reason": ""
+ }
+}
