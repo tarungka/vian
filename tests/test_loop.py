@@ -218,8 +218,8 @@ STEPS = st.one_of(st.lists(ACTIONS, min_size=1, max_size=4), st.just("Done."), s
 
 
 @hyp(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(script=st.lists(STEPS, min_size=1, max_size=6), kills=st.lists(st.integers(1, 25), max_size=5), money=st.sampled_from([0.01, 1]))
-def test_any_script_with_any_crashes_ends_cleanly(script, kills, money, tmp_path_factory):
+@given(script=st.lists(STEPS, min_size=1, max_size=6), kills=st.lists(st.integers(1, 25), max_size=5), money=st.sampled_from([0.01, 1]), replies=st.none() | st.integers(0, 2))
+def test_any_script_with_any_crashes_ends_cleanly(script, kills, money, replies, tmp_path_factory):
     with pytest.MonkeyPatch.context() as m:
         m.setenv("VIAN_HOME", str(tmp_path_factory.mktemp("h")))
         m.setitem(pretend.SCRIPTS, "any", script)
@@ -234,12 +234,19 @@ def test_any_script_with_any_crashes_ends_cleanly(script, kills, money, tmp_path
             if clock["left"] == 0:
                 raise Killed
         m.setattr(crash, "point", point)
-        rt, w = start("any", limits__money_usd=money)
+        rt, w = start("any", limits__money_usd=money, chat=replies is not None)
+
+        def person(s):
+            if s.wait["kind"] == "reply":
+                if len(s.messages) < replies:
+                    return rt.store.send(s.run_id, "message", "tester", {"text": "go on"}, f"m{len(s.messages)}")
+                return reply(rt, s, "closed")
+            reply(rt, s, "done" if any(r["id"] == s.wait["action_id"] for r in refunds()) else "not_done")
         for n in [*kills, 0]:
             clock["left"] = n
             clock["skip"] += 60_000   # time passes, so nothing has to be waited out for real
             try:
-                s = w.work(lambda s: reply(rt, s, "done" if any(r["id"] == s.wait["action_id"] for r in refunds()) else "not_done"))
+                s = w.work(person)
                 break
             except Killed:
                 w = Runtime().resume(w.run_id)

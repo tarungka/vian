@@ -220,6 +220,45 @@ chose to start with the loop, kept as a running artifact.
   power cut. What building changed is listed in the implementation plan.
 - Built-in tools, added so there is something real to try: list, read and write
   text files in one folder. Hidden files are off limits; writes ask first.
+- **Debugging UI** (user, 2026-12-31): "just a debugging UI that I will test this
+  with, make it rustic and hacker like". Colours changed
+  the same day: "hacker green and black", "I hate the brown". Red is kept for
+  errors. Conway's Game of Life moves behind the chat (user asked for
+  "really nice animations"); it is faster while vian works, and can be turned off.
+  `vian ui` serves one local page
+  (`src/vian/ui.py`, `ui.html`). It isn't meant as a product UI. It never writes
+  to the journal: it uses the inbox and starts ordinary vian processes.
+- **Open to anything** (user, 2026-12-31): "I need the loop fully open to anything
+  please I dont want these hardcoded flows". The pretend flows are gone from the
+  page and remain for tests and `vian demo`. Built for it, details proposed by Claude:
+  - Chats. An answer opens a `reply` wait, which never expires. A turn that gets
+    stuck or hits its steps or time also hands back instead of ending the run.
+    Steps and time start again with each reply. Money covers the whole chat.
+    This narrows L5 for chats: there, only money, a cancel or a history that is
+    too long ends the run.
+  - `run_command` runs any shell command, and asks every time.
+  - Local models through Ollama, and any service with OpenAI's Responses API.
+  - Real AI runs so far: `gpt-6-luna` on OpenAI (two short runs by the user in the
+    terminal) and `gemma4:26b` on Ollama (a chat, with a kill and resume). Claude is
+    still untested for real.
+  - The page starts on a model that has a key, OpenAI first. Ollama only without one
+    (user: "Why ollama when I have chatgpt").
+- **Monitor in the page** (user, 2026-12-31): "a monitoring tool for this that I can see within the UI on what's
+  happening in this turn", then "more info per turn". `src/vian/monitor.py` works out a turn from the journal and
+  never writes. What the AI was sent is built again and compared with the saved fingerprint. Token counts are now
+  saved with each answer. Proposed next: the AI's words and a command's output appearing live.
+- **Chat boxes and markdown** (user, 2026-12-31): "proper chat boxes" and "render the md format that llms return",
+  in the whole journal too. Only an AI's own words are read as markdown, by `src/vian/vendor/marked.js` (MIT, 18.4.5),
+  which only splits the text up. The page never treats it as HTML, and pictures become links.
+  Browser tests: `uv run --with playwright pytest tests/test_page.py`.
+- The user asked about a mobile app and Go or Rust for the port (2026-12-31). Not decided. Suggested: Go, with the
+  phone as a remote control; Rust if vian must run on the phone itself.
+- **Tool time limit** (user, 2026-12-31): the default is 5 minutes, up from 2. It covers `run_command` and MCP
+  tools. The built-in file tools stay at 30 seconds.
+- The user wants a plan before code for new features ("dont start editing code directly", 2026-12-31).
+- **Tool parity** (user, 2026-12-31): add the tools the other agents have and vian lacks, ordered by effort and
+  difficulty: editing part of a file, searching files, a to-do list, web pages, web search, images, background
+  commands, helpers. Planned first, then built as pull requests stacked on PR 1.
 - Waiting on the user: whether to ask when two helpers try the
   exact same change (in the plan as a setting, on by default).
 

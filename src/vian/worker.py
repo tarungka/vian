@@ -115,6 +115,9 @@ class Worker:
     def _end(self, step):
         self._save(*loop.ending_rows(self.s, step))
 
+    def _hand_over(self, step):
+        self._save(*loop.hand_over_rows(self.s, step))
+
     def _expire(self, step):
         self._save(("wait.closed", step["wait"], {"answer": "expired", "by": "vian"}))
 

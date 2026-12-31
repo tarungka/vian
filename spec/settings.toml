@@ -239,7 +239,7 @@ project = "no"
 help = "Ask before the next change if a run sat still this long"
 
 [actions.time_limit]
-default = "2m"
+default = "5m"
 type = "time"
 project = "lower"
 help = "For tools that don’t state their own"

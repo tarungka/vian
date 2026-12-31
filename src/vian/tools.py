@@ -3,6 +3,9 @@ import asyncio
 import json
 import os
 import queue
+import re
+import signal
+import subprocess
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -36,7 +39,7 @@ class Tool:
     lookup_with: str = ""
     id_input: str = ""
     ignores_repeat_id: bool = False
-    time_limit: str = "2m"
+    time_limit: str = "5m"
 
     def __post_init__(self):
         if self.approval not in ("", "ask", "allow"):
@@ -153,6 +156,46 @@ class Files:
         ]
 
 
+SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", re.I)
+KEPT_OUTPUT = 100_000   # bytes kept from each end of a long output
+
+
+def run_command(root: Path) -> Tool:
+    """Any shell command. The person sees and approves each one, because a command can do anything they can."""
+    def call(inputs, limit):
+        env = {k: v for k, v in os.environ.items() if not SECRET_NAMES.search(k)}
+        p = subprocess.Popen(["/bin/sh", "-c", inputs["command"]], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        late = threading.Event()
+
+        def stop():
+            late.set()
+            try:
+                os.killpg(p.pid, signal.SIGKILL)   # the command and everything it started
+            except ProcessLookupError:
+                pass
+        timer = threading.Timer(limit, stop)
+        timer.daemon = True
+        timer.start()
+        head, tail, cut = b"", b"", False
+        while part := p.stdout.read1(65536):
+            room = KEPT_OUTPUT - len(head)
+            head, tail = head + part[:room], tail + part[room:]
+            if len(tail) > KEPT_OUTPUT:
+                tail, cut = tail[-KEPT_OUTPUT:], True
+        code = p.wait()
+        timer.cancel()
+        out = head.decode(errors="replace") + ("\n[... the middle was left out ...]\n" if cut else "") + tail.decode(errors="replace")
+        if late.is_set():
+            return True, f"Killed after {limit:.0f} seconds. It may have done part of its work.\n{out}"
+        # A command that ran has happened, whatever its exit code. The code is for the AI to read.
+        return True, f"Exit code {code}\n{out}" if code or not out else out
+    return Tool("run_command", "Run a shell command in the working folder and get its output. The person approves each one, so prefer the "
+                "file tools for plain reading and writing. It can't answer prompts, and variables that look like secrets are removed.",
+                {"type": "object", "properties": {"command": {"type": "string", "description": "Such as: grep -rn TODO src | head"}},
+                 "required": ["command"], "additionalProperties": False}, call, approval="ask")
+
+
 class McpServer:
     """One MCP tool server, started on demand and kept open in its own thread."""
 
@@ -245,8 +288,10 @@ def look_up(tool: Tool, all_tools: dict[str, Tool], action_id: str) -> bool | No
 
 
 def install(config: dict, folder: Path, default_limit: str) -> tuple[dict[str, Tool], list[McpServer], dict[str, str]]:
-    """All tools for a run: the built-in file tools plus those from [tools] in your config file."""
-    tools = {t.name: t for t in Files(folder).tools()}
+    """All tools for a run: the built-in file and command tools plus those from [tools] in your config file."""
+    command = run_command(folder)
+    command.time_limit = default_limit
+    tools = {t.name: t for t in [*Files(folder).tools(), command]}
     servers, secrets = [], {}
     try:
         for name, body in config.items():

@@ -156,6 +156,8 @@ def prices(settings: Settings) -> dict:
         for key in ("input", "output"):
             if not isinstance(p.get(key), (int, float)) or isinstance(p[key], bool) or p[key] < 0:
                 raise SettingsError(f"[prices.{json.dumps(model)}] needs {key}, in dollars per million tokens")
+        if any(not isinstance(p.get(key, ""), str) for key in ("base_url", "key")):
+            raise SettingsError(f"[prices.{json.dumps(model)}]: base_url and key must be text")
         if p.get("provider") not in ("anthropic", "openai"):
             raise SettingsError(f'[prices.{json.dumps(model)}] needs provider = "anthropic" or "openai"')
     return table

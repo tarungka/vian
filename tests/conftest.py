@@ -19,9 +19,9 @@ def home(tmp_path, monkeypatch):
     return tmp_path / "home"
 
 
-def start(script, person=False, **opts):
+def start(script, person=False, chat=False, **opts):
     rt = Runtime(options={"limits.money_usd": 1, "limits.time": "1h", **{k.replace("__", "."): v for k, v in opts.items()}})
-    return rt, rt.start("Refund order 52", [f"pretend:{script}"] if isinstance(script, str) else script, person=person)
+    return rt, rt.start("Refund order 52", [f"pretend:{script}"] if isinstance(script, str) else script, person=person, chat=chat)
 
 
 def refunds():

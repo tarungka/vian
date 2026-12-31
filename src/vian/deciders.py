@@ -3,8 +3,10 @@
 The loop never knows which kind it is talking to. Each decider turns the same view into its own format.
 """
 import json
+import os
 import re
 import tomllib
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -154,7 +156,7 @@ class Claude(Model):
             raise ProviderError(str(e), False, False) from None
         u = m.usage
         cost = _cost(self.price, u.input_tokens, u.cache_read_input_tokens or 0, u.cache_creation_input_tokens or 0, u.output_tokens)
-        raw = {"provider": "anthropic", "content": [b.to_dict(mode="json") for b in m.content]}
+        raw = {"provider": "anthropic", "content": [b.to_dict(mode="json") for b in m.content], "usage": u.to_dict(mode="json")}
         text = "".join(b.text for b in m.content if b.type == "text")
         calls = [b for b in m.content if b.type == "tool_use"]
         if m.stop_reason == "refusal":
@@ -178,7 +180,10 @@ class OpenAI(Model):
         if self._client is None:
             import openai
             try:
-                self._client = openai.OpenAI(max_retries=0, timeout=CALL_SECONDS)
+                url, key = self.price.get("base_url"), self.price.get("key")
+                # Never send the real OpenAI key to another address.
+                own = {"base_url": url, "api_key": os.environ.get(key or "") or "none"} if url else {}
+                self._client = openai.OpenAI(max_retries=0, timeout=CALL_SECONDS, **own)
             except openai.OpenAIError as e:
                 raise ProviderError(str(e), temporary=False, may_be_billed=False) from None
         return self._client
@@ -228,7 +233,7 @@ class OpenAI(Model):
         cached = r.usage.input_tokens_details.cached_tokens or 0
         written = getattr(r.usage.input_tokens_details, "cache_write_tokens", 0) or 0
         cost = _cost(self.price, max(0, r.usage.input_tokens - cached - written), cached, written, r.usage.output_tokens)
-        raw = {"provider": "openai", "output": [o.to_dict(mode="json") for o in r.output]}
+        raw = {"provider": "openai", "output": [o.to_dict(mode="json") for o in r.output], "usage": r.usage.to_dict(mode="json")}
         if r.status == "failed":
             raise Unreadable(f"the provider reported a failure: {r.error.message if r.error else 'unknown'}", cost, r.model, raw)
         if r.status != "completed":
@@ -324,6 +329,18 @@ class Pretend:
                       actions=[{"tool": t, "inputs": i, "call_id": f"c{n}"} for n, (t, i) in enumerate(step)])
 
 
+OLLAMA = "http://127.0.0.1:11434"
+
+
+def ollama_models() -> list[str]:
+    """Names of the models Ollama has on this computer. Empty if it isn't running."""
+    try:
+        with urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=1) as r:
+            return [f"ollama:{m['name']}" for m in json.load(r)["models"]]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
 def make(name: str, prices: dict):
     if name.startswith("rules:"):
         return Rules(Path(name[6:]).expanduser())
@@ -332,6 +349,10 @@ def make(name: str, prices: dict):
         if name[8:] not in SCRIPTS:
             raise SettingsError(f"no pretend AI called {name[8:]}. There is: {', '.join(SCRIPTS)}")
         return Pretend(name[8:], SCRIPTS[name[8:]])
+    if name.startswith("ollama:"):   # runs on this computer, so it costs nothing
+        model = OpenAI(name[7:], {"input": 0, "output": 0, "base_url": f"{OLLAMA}/v1"})
+        model.name = name
+        return model
     if name not in prices:
         raise SettingsError(f"vian has no price for {name}, so it can't enforce your money limit. "
                             f"Known models: {', '.join(prices)}. Add others under [prices] in your config file")

@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **0.3 (draft)**, last updated **2026-12-31**.
+> **Running document.** It changes as decisions are made. Version **0.5 (draft)**, last updated **2026-12-31**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -36,7 +36,7 @@ vian is a **robust, model-agnostic AI harness**. It runs agents whose decisions 
 | S-05 | Deployment: local, cloud, or both | ❓ |
 | S-06 | First user and first concrete use case | ❓ |
 
-**Out of scope for now:** training models, hosting model weights, and building a UI beyond the run view in §7.
+**Out of scope for now:** training models, hosting model weights, and building a UI beyond the run view in §7 and the local debugging page (`vian ui`).
 
 ## 3. Architecture
 
@@ -258,6 +258,8 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 0.5 | 2026-12-31 | The local debugging page has a chat with markdown, and shows each turn: who was busy, tokens, cost, results and what the AI was sent. Token counts are saved with each answer. |
+| 0.4 | 2026-12-31 | Open chats, a command tool that asks every time, Ollama and other OpenAI-style services, and a local debugging page. |
 | 0.3 | 2026-12-31 | Python proof of concept built: the loop, journal, limits, approvals, receipts, crash recovery, Claude, OpenAI, rules files and MCP tools. S-04 decided for the proof of concept. |
 | 0.2 | 2026-12-31 | R-03: the default store must not need a database server. vian's own journal in SQLite chosen instead of Postgres. R-04: open question 7 settled. R-09 added: old backups must not repeat actions. T-03 decided. G-02 changed: decision models removed. |
 | 0.1 | 2026-12-24 | First draft. Architecture diagram from the user's AgentCore-style layout. Requirements drawn from SESSION.md, the four research reports and RESEARCH_REVIEW.md. All research-derived items marked 🟡. |

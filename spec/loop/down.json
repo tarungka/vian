@@ -12,6 +12,7 @@
     "task": "Refund order 52",
     "asked_by": "someone",
     "person": false,
+    "chat": false,
     "folder": "/work",
     "pretend": true,
     "deciders": [

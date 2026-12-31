@@ -40,7 +40,7 @@ class Runtime:
         self.store.secrets |= {k: v for k, v in secrets.items() if len(v) >= 8}
         return found
 
-    def start(self, task: str, models: list[str] | None = None, person: bool = True) -> Worker:
+    def start(self, task: str, models: list[str] | None = None, person: bool = True, chat: bool = False) -> Worker:
         missing = self.settings.missing()
         if missing:
             raise SettingsError(f"set a limit first: {' and '.join(missing)}. Use --money 1 --time 10m, "
@@ -55,7 +55,7 @@ class Runtime:
         tools = self._tools(self.folder, pretend)
         shown = {**tools, "open_result": open_result_tool(lambda: None)}
         run_id = self.store.create_run(task, {
-            "task": task, "asked_by": user(), "person": person, "folder": str(self.folder), "pretend": pretend, "deciders": names,
+            "task": task, "asked_by": user(), "person": person, "chat": chat, "folder": str(self.folder), "pretend": pretend, "deciders": names,
             "tools": {n: t.describe() for n, t in shown.items()}, "settings": self.settings.values,
             "money": micros(self.settings["limits.money_usd"]), "time_ms": int(seconds(self.settings["limits.time"]) * 1000),
             "ask_after_idle_ms": int(seconds(self.settings["approvals.ask_after_idle"]) * 1000)})
@@ -68,6 +68,9 @@ class Runtime:
 
     def _deciders(self, names):
         prices = settings.prices(self.settings)
+        for p in prices.values():   # a model may name its own key. Keep that out of the journal too
+            if len(os.environ.get(p.get("key", ""), "")) >= 8:
+                self.store.secrets[p["key"]] = os.environ[p["key"]]
         return [deciders.make(n, prices) for n in names]
 
     def close(self):

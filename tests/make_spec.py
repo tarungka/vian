@@ -8,7 +8,7 @@ import tempfile
 
 from vian import loop, paths
 
-SCRIPTS = ["allowed", "refund", "blind", "mixed", "circles", "failing", "nonsense", "unsure", "down", "no_key", "greedy", "bad_inputs", "empty", "steps", "wrap_up"]
+SCRIPTS = ["allowed", "refund", "blind", "mixed", "circles", "failing", "nonsense", "unsure", "down", "no_key", "greedy", "bad_inputs", "empty", "steps", "wrap_up", "chat"]
 
 
 def main():
@@ -18,9 +18,17 @@ def main():
         with tempfile.TemporaryDirectory() as home:
             os.environ["VIAN_HOME"] = home
             from tests.conftest import reply, start
-            opts = {"steps": {"limits__steps": 3, "person": True, "step_limit__continue_adds": 2}, "wrap_up": {"limits__steps": 3, "step_limit__wrap_up_call": True}}.get(name, {})
-            rt, w = start({"steps": "busy", "wrap_up": "busy"}.get(name, name), **opts)
-            w.work(lambda s: reply(rt, s, "approved" if s.step < 4 else "rejected"))
+            opts = {"steps": {"limits__steps": 3, "person": True, "step_limit__continue_adds": 2}, "chat": {"chat": True}, "wrap_up": {"limits__steps": 3, "step_limit__wrap_up_call": True}}.get(name, {})
+            rt, w = start({"steps": "busy", "wrap_up": "busy", "chat": "allowed"}.get(name, name), **opts)
+
+            def person(s):
+                if s.wait["kind"] != "reply":
+                    reply(rt, s, "approved" if s.step < 4 else "rejected")
+                elif s.messages:
+                    reply(rt, s, "closed")
+                else:
+                    rt.store.send(s.run_id, "message", "tester", {"text": "Thanks. Anything else?"}, "m1")
+            w.work(person)
             entries = rt.store.entries(w.run_id)
         for e in entries:
             e["time"] = 1_000_000 + 100 * e["seq"]
@@ -31,7 +39,7 @@ def main():
         first["asked_by"], first["folder"] = "someone", "/work"
         for e in entries:
             if e["type"] == "wait.opened":
-                e["data"]["expires_at"] = e["time"] + 86_400_000
+                e["data"]["expires_at"] = e["data"]["expires_at"] and e["time"] + 86_400_000
             seen.setdefault(e["type"], e)
         steps = [loop.next_step(loop.fold(entries[:n], "run_1"), entries[n - 1]["time"] + 1) for n in range(1, len(entries) + 1)]
         (paths.SPEC / "loop" / f"{name}.json").write_text(json.dumps({"entries": entries, "next": steps}, indent=1) + "\n")

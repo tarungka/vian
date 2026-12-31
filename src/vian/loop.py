@@ -65,6 +65,8 @@ class State:
     stale: bool = False             # the run sat still for a long time and nobody has confirmed since
     wait: dict | None = None
     waits: int = 0
+    turn: int = 0                   # in a chat, the entry where the person's latest turn began
+    closed: dict | None = None      # in a chat, the last answer, once the person has closed the chat
     failures: int = 0
     unreadable: int = 0
     messages: list = field(default_factory=list)    # (seq, text) from the person
@@ -105,6 +107,8 @@ def apply(s: State, e: dict) -> None:
         else:
             s.messages.append((e["seq"], d["text"]))
             s.failures = s.unreadable = 0
+            if s.wait and s.wait["kind"] == "reply":
+                _new_turn(s, e["seq"])
     elif kind == "decide.started":
         s.decisions.append(Decision(ref, e["seq"], e["step"], d["decider"], d["wrap_up"], d["set_aside"]))
         s.set_aside += d["set_aside"]
@@ -143,6 +147,8 @@ def apply(s: State, e: dict) -> None:
                 s.extra_steps += d["steps"]
         elif d["answer"] == "rejected" and w["kind"] == "step_limit":
             s.declined_more = True
+        elif d["answer"] == "closed":
+            s.closed = w
     elif kind == "action.started":
         a = s.actions[ref]
         a.status, a.tries, a.started_at, a.time_limit_ms = "open", d["try"], e["time"], d["time_limit_ms"]
@@ -156,6 +162,13 @@ def apply(s: State, e: dict) -> None:
             s.failures += 1
     elif kind == "run.ended":
         s.ended = d
+
+
+def _new_turn(s: State, seq: int) -> None:
+    """The person replied in a chat. Steps and time start again. Money never does."""
+    s.wait, s.turn, s.extra_steps, s.worked_ms = None, seq, s.step, 0
+    s.stuck = s.expired = None
+    s.declined_more = s.stale = False
 
 
 def summary(entries: list[dict]) -> dict:
@@ -189,7 +202,15 @@ def _place(a: Action) -> int:
 
 
 def next_step(s: State, now: int) -> dict:
-    """What to do next. The order of these checks matters, and matches the implementation plan."""
+    """What to do next. In a chat, a run that would end hands the turn back to the person instead."""
+    step = _next_step(s, now)
+    if step["do"] == "end" and s.started.get("chat") and not s.closed and step["reason"] not in ("cancelled", "money"):
+        return {**step, "do": "hand_over"}
+    return step
+
+
+def _next_step(s: State, now: int) -> dict:
+    """The order of these checks matters, and matches the implementation plan."""
     if s.ended:
         return {"do": "nothing"}
 
@@ -206,13 +227,16 @@ def next_step(s: State, now: int) -> dict:
 
     # 3. A pause.
     if s.wait:
-        return {"do": "expire" if now > s.wait["expires_at"] else "wait", "wait": s.wait["ref"]}
+        late = s.wait["expires_at"] is not None and now > s.wait["expires_at"]
+        return {"do": "expire" if late else "wait", "wait": s.wait["ref"]}
+    if s.closed:
+        return end(s.closed["outcome"], s.closed["ended"], s.closed["detail"], s.closed["result"])
     if s.expired:
         return end("cut_short", "steps" if s.expired == "step_limit" else "approval expired")
     if s.stuck:
         return end("cut_short", "stuck", s.stuck)
 
-    last = s.decisions[-1] if s.decisions else None
+    last = s.decisions[-1] if s.decisions and s.decisions[-1].seq > s.turn else None
 
     # 4. This decision still has actions to do.
     if last and last.kind == "act":
@@ -285,18 +309,31 @@ def end(outcome: str, reason: str, detail: str | None = None, result: str | None
     return {"do": "end", "outcome": outcome, "reason": reason, "detail": detail, "result": result, "check": check}
 
 
-def ending_rows(s: State, step: dict) -> list[tuple]:
-    """The last rows of a run. Every action gets one recorded outcome first."""
+def _settled_rows(s: State, step: dict) -> list[tuple]:
+    """Gives every action that is left one recorded outcome, and accepts the last answer."""
     rows = []
-    if s.wait:
-        rows.append((s.step, "wait.closed", s.wait["ref"], {"answer": "cancelled", "by": "vian"}))
     for a in s.actions.values():
         if a.status == "asking":
             rows.append((s.step, "action.finished", a.ref, {"effect": "unknown", "result": "Nobody could say whether it happened."}))
         elif a.status != "finished":
-            rows.append((s.step, "action.finished", a.ref, {"effect": "not_done", "result": "The run ended first.", "skipped": True}))
+            rows.append((s.step, "action.finished", a.ref, {"effect": "not_done", "result": "vian stopped before doing this.", "skipped": True}))
     if step["check"]:
         rows.append((s.step, "check.finished", step["check"], {"verdict": "allowed", "rule": "result", "reason": "the result is valid"}))
+    return rows
+
+
+def hand_over_rows(s: State, step: dict) -> list[tuple]:
+    """In a chat: the answer is ready, or this turn can't go on, so it is the person's turn. It waits as long as it takes."""
+    why = "vian answered" if step["outcome"] == "finished" else f"this turn stopped early: {step['reason']}" + (f" ({step['detail']})" if step["detail"] else "")
+    return [*_settled_rows(s, step), (s.step, "wait.opened", f"W{s.waits + 1}", {
+        "kind": "reply", "reason": why, "who": "anyone using this computer account", "expires_at": None,
+        "outcome": step["outcome"], "ended": step["reason"], "detail": step["detail"], "result": step["result"]})]
+
+
+def ending_rows(s: State, step: dict) -> list[tuple]:
+    """The last rows of a run."""
+    rows = [(s.step, "wait.closed", s.wait["ref"], {"answer": "cancelled", "by": "vian"})] if s.wait else []
+    rows += _settled_rows(s, step)
     rows.append((s.step, "run.ended", None, {"outcome": step["outcome"], "reason": step["reason"], "detail": step["detail"],
                                              "result": step["result"], "cost": s.spent}))
     return rows
@@ -305,11 +342,11 @@ def ending_rows(s: State, step: dict) -> list[tuple]:
 def closing_rows(s: State, message: dict) -> list[tuple]:
     """Rows for an answer to the open wait, or [] if the answer doesn't fit it (late, repeated or wrong)."""
     w, d = s.wait, message["data"]
-    if not w or d.get("wait") != w["ref"] or d.get("for") != w.get("digest") or message["time"] > w["expires_at"]:
+    if not w or d.get("wait") != w["ref"] or d.get("for") != w.get("digest") or (w["expires_at"] is not None and message["time"] > w["expires_at"]):
         return []
     answer, by, note = d["answer"], message["sender"], d.get("note") or ""
     if answer not in {"approval": ("approved", "rejected"), "step_limit": ("approved", "rejected"),
-                      "unknown_result": ("done", "not_done")}[w["kind"]]:
+                      "unknown_result": ("done", "not_done"), "reply": ("closed",)}[w["kind"]]:
         return []
     closed = {"answer": answer, "by": by, "note": note}
     if w["kind"] == "step_limit" and answer == "approved":

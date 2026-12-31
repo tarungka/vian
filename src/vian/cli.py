@@ -60,6 +60,8 @@ def asker(store):
     asked = set()
 
     def ask(s):
+        if s.wait["kind"] == "reply":
+            return chat(s)
         choices = ("done", "not_done") if s.wait["kind"] == "unknown_result" else ("approved", "rejected")
         if s.wait["ref"] not in asked:
             asked.add(s.wait["ref"])
@@ -77,6 +79,23 @@ def asker(store):
             answer(store, s, choices[1])
         else:
             print("Please type y or n: ", end="", flush=True)
+
+    def chat(s):
+        if s.wait["ref"] not in asked:
+            asked.add(s.wait["ref"])
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+            print(f"\n{show.question(s)}\n\n(reply, or /end to finish)\n> ", end="", flush=True)
+        if not select.select([sys.stdin], [], [], 1)[0]:
+            return
+        line = sys.stdin.readline()
+        if not line:
+            raise KeyboardInterrupt
+        if line.strip() == "/end":
+            answer(store, s, "closed")
+        elif line.strip():
+            store.send(s.run_id, "message", user(), {"text": line.strip()})
+        else:
+            print("> ", end="", flush=True)
     return ask
 
 
@@ -94,6 +113,9 @@ def drive(rt: Runtime, worker) -> int:
         return fail(f"stopped safely: {e}\nCarry on with: {command('resume ' + run_id)}")
     if s is None:
         return fail(f"another vian is working on {run_id}")
+    if s.wait and s.wait["kind"] == "reply":
+        print(f"\n{show.question(s)}\n\nReply with: {command('say ' + run_id)} \"...\"   (or close)\nThen: {command('resume ' + run_id)}")
+        return 0
     if s.wait:
         choices = {"approval": f"approve {run_id}   (or reject)", "step_limit": f"continue {run_id}   (or reject)",
                    "unknown_result": f"settle {run_id} done   (or not-done)"}[s.wait["kind"]]
@@ -101,8 +123,7 @@ def drive(rt: Runtime, worker) -> int:
               f"\nThen: {command('resume ' + run_id)}")
         return 2
     if s.ended["result"]:
-        text = "".join(c for c in s.ended["result"] if c.isprintable() or c in "\n\t")
-        print(f"\n{text}")
+        print(f"\n{show.clean(s.ended['result'])}")
     return 0 if s.ended["outcome"] == "finished" else 3
 
 
@@ -118,13 +139,14 @@ def options(args) -> dict:
 
 def runtime(args=None, opts=None) -> Runtime:
     return Runtime(Path(args.folder) if args and getattr(args, "folder", None) else None, opts,
-                   lambda s, e: print(show.line(s, e), flush=True), lambda t: print(f"      … {t}", flush=True))
+                   lambda s, e: print(show.line(e), flush=True), lambda t: print(f"      … {t}", flush=True))
 
 
 def cmd_run(args) -> int:
     rt = runtime(args, options(args))
     try:
-        worker = rt.start(args.task, args.model, person=not args.nobody and (sys.stdin.isatty() or args.person))
+        here = not args.nobody and (sys.stdin.isatty() or args.person)
+        worker = rt.start(args.task, args.model, person=here, chat=sys.stdin.isatty() and here if args.chat is None else args.chat)
         print(f"Run {worker.run_id}\n{show.timeline(rt.store.entries(worker.run_id))[0]}")
         return drive(rt, worker)
     finally:
@@ -162,7 +184,7 @@ def cmd_show(args) -> int:
     if s.wait:
         print(f"\n{show.question(s)}")
     elif s.ended and s.ended["result"]:
-        print("\n" + "".join(c for c in s.ended["result"] if c.isprintable() or c in "\n\t"))
+        print("\n" + show.clean(s.ended["result"]))
     return 0
 
 
@@ -170,8 +192,8 @@ def cmd_answer(args) -> int:
     rt = runtime()
     run_id = find(rt.store, args.run)
     s = loop.fold(rt.store.entries(run_id), run_id)
-    what = {"approve": "approved", "reject": "rejected", "continue": "approved"}.get(args.command) or args.happened.replace("-", "_")
-    fits = {"approve": "approval", "reject": "approval", "continue": "step_limit", "settle": "unknown_result"}[args.command]
+    what = {"approve": "approved", "reject": "rejected", "continue": "approved", "close": "closed"}.get(args.command) or args.happened.replace("-", "_")
+    fits = {"approve": "approval", "reject": "approval", "continue": "step_limit", "close": "reply", "settle": "unknown_result"}[args.command]
     if not s.wait or (s.wait["kind"] != fits and not (args.command == "reject" and s.wait["kind"] == "step_limit")):
         return fail(f"{run_id} is not waiting for that")
     answer(rt.store, s, what, args.note or "")
@@ -207,6 +229,11 @@ def cmd_settings(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    from . import ui
+    return ui.serve(args.port, not args.no_open)
+
+
 def cmd_demo(args) -> int:
     if not args.name:
         print("Pretend AI, pretend money. Try: uv run vian demo crash\n")
@@ -218,7 +245,7 @@ def cmd_demo(args) -> int:
     env = {**os.environ, "VIAN_HOME": str(home)}
     script = {"crash": "allowed", "steps": "busy"}.get(args.name, args.name)
     run = [sys.executable, "-m", "vian.cli", "run", "Refund order 52, the mug arrived broken", "--model", f"pretend:{script}",
-           "--money", "1", "--time", "10m", "--person"] + (["--steps", "5"] if args.name == "steps" else [])
+           "--money", "1", "--time", "10m", "--person", "--no-chat"] + (["--steps", "5"] if args.name == "steps" else [])
     print(f"{DEMOS[args.name]}\n")
     try:
         if args.name in ("crash", "blind"):
@@ -254,11 +281,13 @@ def main(argv=None) -> int:
     c.add_argument("--set", action="append", metavar="NAME=VALUE", help="change any setting for this run")
     c.add_argument("--folder", help="the working folder (default: here)")
     c.add_argument("--nobody", action="store_true", help="nobody is there to answer the step-limit question")
+    c.add_argument("--chat", action=argparse.BooleanOptionalAction, help="keep the run open for replies (default: when you are at a terminal)")
     c.add_argument("--person", action="store_true", help=argparse.SUPPRESS)
     add("resume", "carry on with a run after a stop, a crash or an answer", cmd_resume, "run")
     add("runs", "list all runs", cmd_runs)
     add("show", "show what happened in a run", cmd_show, "run").add_argument("--json", action="store_true", help="every entry in full")
-    for name, about in (("approve", "allow the waiting action"), ("reject", "refuse it"), ("continue", "allow more steps")):
+    for name, about in (("approve", "allow the waiting action"), ("reject", "refuse it"), ("continue", "allow more steps"),
+                        ("close", "end a chat")):
         add(name, about, cmd_answer, "run").add_argument("--note")
     c = add("settle", "say whether an uncertain action happened", cmd_answer, "run")
     c.add_argument("happened", choices=("done", "not-done"))
@@ -268,6 +297,9 @@ def main(argv=None) -> int:
     add("delete", "delete a finished run", cmd_delete, "run")
     add("settings", "show every setting and where it came from", cmd_settings)
     add("demo", "try it with a pretend AI and pretend money", cmd_demo).add_argument("name", nargs="?", choices=DEMOS)
+    c = add("ui", "watch and test runs in your browser", cmd_ui)
+    c.add_argument("--port", type=int, default=8420)
+    c.add_argument("--no-open", action="store_true", help="only print the address")
     args = p.parse_args(argv)
     sys.stdout.reconfigure(line_buffering=True)
     try:
