@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="910" viewBox="0 0 1400 910" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <title id="t">vian core architecture (proposed)</title>
+  <desc id="d">The loop runs five steps: prepare, decide, check, act and record. The context builder prepares what a decider sees, a decider picks the next action, guards check it, the action runner carries it out against outside tools, and the journal saves each step so that a crashed run can resume.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b4ef0"/></marker>
+  </defs>
+  <rect width="1400" height="910" rx="18" fill="#fff"/>
+  <text x="40" y="46" font-size="26" font-weight="700" fill="#111215">vian core: all the parts</text>
+  <text x="1360" y="46" font-size="16" fill="#5b6070" text-anchor="end">Proposed, not yet decided</text>
+
+  <!-- top row -->
+  <g stroke-width="2">
+    <rect x="40" y="80" width="190" height="136" rx="14" fill="#f4f5f7" stroke="#d5d8de"/>
+    <rect x="300" y="80" width="156" height="136" rx="14" fill="#eef4fe" stroke="#b9d0f6"/>
+    <rect x="510" y="80" width="292" height="136" rx="14" fill="#f4effe" stroke="#cdbbf5"/>
+    <rect x="850" y="80" width="250" height="136" rx="14" fill="#fff7ec" stroke="#f0c98f"/>
+    <rect x="1180" y="80" width="180" height="136" rx="14" fill="#f4f5f7" stroke="#d5d8de"/>
+  </g>
+  <g font-size="19" font-weight="700">
+    <text x="56" y="110" fill="#111215">Memory + skills</text>
+    <text x="314" y="110" font-size="17" fill="#1e4fa3">Context builder</text>
+    <text x="526" y="110" fill="#5b21b6">Deciders</text>
+    <text x="866" y="110" fill="#b4560f">Action runner</text>
+    <text x="1196" y="110" fill="#111215">Outside world</text>
+  </g>
+  <g font-size="15" fill="#3a3f4b">
+    <text x="56" y="138">Facts worth keeping</text><text x="56" y="160">and packaged</text><text x="56" y="182">know-how</text>
+    <text x="316" y="138">Turns history</text><text x="316" y="160">into what each</text><text x="316" y="182">decider can read</text>
+    <text x="866" y="138">Runs each action with an ID</text><text x="866" y="160">and a timeout. Tracks: done,</text><text x="866" y="182">not done, or unknown</text>
+    <text x="1196" y="138">Tools (MCP), APIs,</text><text x="1196" y="160">databases, sandbox,</text><text x="1196" y="182">other agents (A2A)</text>
+  </g>
+  <g font-size="15" font-weight="600" fill="#5b21b6" text-anchor="middle">
+    <rect x="526" y="124" width="260" height="34" rx="8" fill="#fff"/><text x="656" y="146">LLM</text>
+    <rect x="526" y="166" width="126" height="34" rx="8" fill="#fff"/><text x="589" y="188">Rules engine</text>
+    <rect x="660" y="166" width="126" height="34" rx="8" fill="#fff"/><text x="723" y="188">RL policy</text>
+  </g>
+
+  <!-- loop -->
+  <rect x="300" y="290" width="820" height="296" rx="20" fill="#111215"/>
+  <text x="1102" y="324" font-size="21" font-weight="700" fill="#fff" text-anchor="end">The loop</text>
+  <g fill="#2a2e37">
+    <rect x="318" y="344" width="136" height="82" rx="12"/><rect x="480" y="344" width="136" height="82" rx="12"/><rect x="642" y="344" width="136" height="82" rx="12"/><rect x="804" y="344" width="136" height="82" rx="12"/><rect x="966" y="344" width="136" height="82" rx="12"/>
+  </g>
+  <g font-size="19" font-weight="700" fill="#fff" text-anchor="middle">
+    <text x="386" y="378">1. Prepare</text><text x="548" y="378">2. Decide</text><text x="710" y="378">3. Check</text><text x="872" y="378">4. Act</text><text x="1034" y="378">5. Record</text>
+  </g>
+  <g font-size="14" fill="#c9ccd3" text-anchor="middle">
+    <text x="386" y="404">gather input</text><text x="548" y="404">ask a decider</text><text x="710" y="404">is it allowed?</text><text x="872" y="404">do it</text><text x="1034" y="404">what happened</text>
+  </g>
+  <g stroke="#a5b4fc" stroke-width="2.5" fill="none">
+    <path d="M454 385H478M616 385H640M778 385H802M940 385H964" marker-end="none"/>
+    <path d="M1034 426V464H386V430"/>
+  </g>
+  <g fill="#a5b4fc"><path d="M480 385l-9-5v10zM642 385l-9-5v10zM804 385l-9-5v10zM966 385l-9-5v10zM386 426l-5 9h10z"/></g>
+  <text x="710" y="456" font-size="15" fill="#a5b4fc" text-anchor="middle">not finished: go again</text>
+  <rect x="318" y="492" width="784" height="76" rx="12" fill="#3a1f2b" stroke="#e879a6" stroke-width="1.5"/>
+  <text x="336" y="522" font-size="18" font-weight="700" fill="#fbcfe0">Guards</text>
+  <text x="336" y="549" font-size="15" fill="#f3dbe4">Limits on steps, time and money · stuck detection · human approval · checks before every model call and action</text>
+
+  <!-- arrows, top <-> loop -->
+  <g stroke="#6b4ef0" stroke-width="2.5" fill="none" marker-end="url(#a)">
+    <path d="M230 148H298"/><path d="M386 344V218"/><path d="M456 148H508"/><path d="M548 216V342"/>
+    <path d="M858 344V218"/><path d="M888 216V342"/>
+    <path d="M1100 134H1178"/><path d="M1180 166H1102"/>
+    <path d="M230 385H316"/><path d="M135 500V442"/>
+    <path d="M1120 385H1178"/>
+    <path d="M620 586V648"/><path d="M800 650V588"/>
+    <path d="M1120 706H1178"/>
+  </g>
+  <g font-size="15" fill="#5636d6">
+    <text x="376" y="258" text-anchor="end">history</text><text x="482" y="138" text-anchor="middle">view</text>
+    <text x="558" y="246">act, finish</text><text x="558" y="266">or unsure</text>
+    <text x="848" y="258" text-anchor="end">action</text><text x="898" y="258">result</text>
+    <text x="1140" y="124" text-anchor="middle">call</text><text x="1140" y="188" text-anchor="middle">reply</text>
+    <text x="147" y="477">start, approve, steer</text>
+    <text x="1150" y="372" text-anchor="middle">stop</text>
+    <text x="608" y="624" text-anchor="end">save before and after each action</text><text x="812" y="624">after a crash, rebuild from here</text>
+    <text x="1150" y="694" text-anchor="middle">live</text>
+  </g>
+
+  <!-- sides -->
+  <g stroke="#d5d8de" stroke-width="2" fill="#f4f5f7">
+    <rect x="40" y="338" width="190" height="102" rx="14"/><rect x="40" y="502" width="190" height="84" rx="14"/>
+    <rect x="1180" y="338" width="180" height="124" rx="14"/><rect x="1180" y="652" width="180" height="108" rx="14"/>
+  </g>
+  <g font-size="19" font-weight="700" fill="#111215">
+    <text x="56" y="368">Inbox</text><text x="56" y="532">You or an app</text><text x="1196" y="368">Outcome</text><text x="1196" y="682">Event stream</text>
+  </g>
+  <g font-size="15" fill="#3a3f4b">
+    <text x="56" y="394">One queue for new</text><text x="56" y="416">input and approvals</text>
+    <text x="56" y="560">Starts and steers runs</text>
+    <text x="1196" y="394">Result and reason:</text><text x="1196" y="416">finished, stopped,</text><text x="1196" y="438">paused or failed</text>
+    <text x="1196" y="708">Progress for screens,</text><text x="1196" y="730">logs and traces</text>
+  </g>
+
+  <!-- journal -->
+  <rect x="300" y="652" width="820" height="108" rx="16" fill="#ecfaf4" stroke="#7fd0ae" stroke-width="2"/>
+  <text x="318" y="682" font-size="19" font-weight="700" fill="#0b6b45">Journal</text>
+  <text x="394" y="682" font-size="15" fill="#2c4a3d">The permanent record. Entries are only ever added, never edited.</text>
+  <g font-size="14.5" font-weight="600" fill="#0b6b45" text-anchor="middle">
+    <rect x="318" y="700" width="180" height="42" rx="8" fill="#fff"/><text x="408" y="726">Decision made</text>
+    <rect x="519" y="700" width="180" height="42" rx="8" fill="#fff"/><text x="609" y="726">About to do #42</text>
+    <rect x="720" y="700" width="180" height="42" rx="8" fill="#fff"/><text x="810" y="726">Result of #42</text>
+    <rect x="921" y="700" width="180" height="42" rx="8" fill="#fff"/><text x="1011" y="726">Next decision</text>
+  </g>
+  <g stroke="#0b6b45" stroke-width="2"><path d="M498 721H519M699 721H720M900 721H921"/></g>
+
+  <!-- support -->
+  <text x="40" y="804" font-size="16" font-weight="700" fill="#5b6070">Around the core, added later</text>
+  <g stroke-width="2" fill="#fff" stroke="#c4c8d0" stroke-dasharray="6 5">
+    <rect x="40" y="818" width="426" height="66" rx="14"/><rect x="487" y="818" width="426" height="66" rx="14"/><rect x="934" y="818" width="426" height="66" rx="14"/>
+  </g>
+  <g font-size="17" font-weight="700" fill="#111215"><text x="58" y="846">Identity</text><text x="505" y="846">Observability</text><text x="952" y="846">Evaluations</text></g>
+  <g font-size="15" fill="#3a3f4b"><text x="58" y="869">Who may run agents, and what they may touch</text><text x="505" y="869">Traces, logs and metrics for every run</text><text x="952" y="869">Scoring, comparing versions and rollback</text></g>
+</svg>

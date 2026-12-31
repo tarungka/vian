@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vian journal design</title>
+<meta name="claude:search" content="The detailed design of the vian journal, the SQLite file that records every step of an agent run. A step-through refund shows what is saved and what happens if the power dies, followed by tables, entry types, save rules, worker claims, the inbox, crash recovery, backups, open decisions and tests. Also called an event log, storage design or schema doc.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#eef0f4);--mute:light-dark(#4f545e,#aab0bc);--line:light-dark(#d9dce2,#2b313b);--soft:light-dark(#f3f4f6,#181d25);--blue:light-dark(#0a5cff,#6b9dff);--red:light-dark(#d81e17,#ff766f);--amber:light-dark(#ffb400,#ffc234)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header,section,nav{padding-inline:max(16px,calc((100vw - 1180px)/2))}
+header{padding-block:40px 28px}section{padding-block:44px;border-top:1px solid var(--line)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 14px;max-width:20ch}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 12px}
+h3{font-size:19px;line-height:1.25;margin:0 0 6px}
+p,li{max-width:70ch}p{margin:0 0 12px}.meta,.small{font-size:14.5px;color:var(--mute)}
+a{color:var(--blue)}code{font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+nav{display:flex;gap:4px 20px;border-block:1px solid var(--line);background:var(--bg);white-space:nowrap;z-index:2}
+nav a{flex:none;padding:12px 0;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--blue)}
+@media(min-width:900px){nav{position:sticky;top:0}}
+figure{margin:22px 0 0}figure svg{display:block;width:100%;min-width:860px;height:auto}figcaption{color:var(--mute);font-size:15px;margin-top:8px;max-width:80ch}
+svg text{font-family:Figtree,system-ui,sans-serif;fill:var(--ink);font-size:15.5px}svg .n{font-weight:800;font-size:19px}svg .s{fill:var(--mute)}
+.e{fill:none;stroke-width:3;stroke-linejoin:round;opacity:.5;transition:opacity .3s,stroke-width .3s}.e.on{stroke-width:7;opacity:1}
+.b{stroke:var(--blue)}.a{stroke:var(--amber)}.r{stroke:var(--red)}
+.node rect{fill:var(--bg);stroke:var(--ink);stroke-width:2.5;transition:fill .3s,stroke .3s}.node.on rect{fill:var(--blue);stroke:var(--blue)}.node.on text{fill:var(--bg)}
+.node.wait rect{fill:var(--amber);stroke:var(--amber)}.node.wait text{fill:#0c0d10}.node.end rect{fill:var(--red);stroke:var(--red)}
+#dot{fill:var(--ink);stroke:var(--bg);stroke-width:4;opacity:0}#dot.go{opacity:1}
+
+
+#tape rect{fill:var(--soft);stroke:var(--line);stroke-width:1.5}#tape .new rect{stroke:var(--blue);stroke-width:3}#tape .new{animation:in .45s ease-out}#tape .k{font:600 14px ui-monospace,Menlo,Consolas,monospace}#tape .v{font-size:14px;fill:var(--mute)}
+#map.read #tape rect{stroke:var(--blue);stroke-width:3}
+@keyframes in{from{opacity:0;transform:translateX(50px)}}
+.ctl{display:flex;flex-wrap:wrap;gap:8px}button{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}button:hover{border-color:var(--blue)}button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}button[aria-pressed=true],#play{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+#view{margin-top:14px}.now{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;margin-top:10px}#cap{flex:1 1 380px;min-height:3.2em;margin:0;font-size:18px;line-height:1.45}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin-top:14px}th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600;font-size:14.5px}td:first-child{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px}
+.two ul{margin:0;padding-left:1.2em}
+.dec{border-top:4px solid var(--amber);padding:16px 0 26px}.dec .pick{background:var(--soft);padding:12px 16px;border-radius:10px;margin-top:10px}
+.dec ul{margin:8px 0;padding-left:1.2em}
+.tag{display:inline-block;font-size:13.5px;font-weight:600;background:var(--amber);color:#0c0d10;border-radius:99px;padding:2px 10px;vertical-align:3px}
+ol.log{list-style:none;margin:16px 0 0;padding:0;border-left:6px solid var(--blue)}ol.log li{padding:5px 0 5px 18px;max-width:none}ol.log code{display:inline-block;min-width:12.5em;font-weight:600}
+ol.log li.w{background:var(--soft)}
+.bars{display:grid;gap:14px;margin-top:20px}.bars>div>b{display:block;font-size:15px;margin-bottom:5px}.bar{display:flex;gap:3px;height:52px}.bar span{display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1.15;font-weight:600;border-radius:6px;padding:2px 6px;background:var(--soft);border:1.5px solid var(--line);overflow:hidden}.bar .bl{background:var(--blue);border-color:var(--blue);color:var(--bg)}.bar .am{background:var(--amber);border-color:var(--amber);color:#0c0d10}.bar .fr{border-style:dashed;background:none;color:var(--mute);font-weight:400}
+.lane{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:12px;align-items:center;margin-top:8px;font-size:15px}.lane .bar{height:40px;gap:0}.lane .bar i{flex:none}
+.rule{font-size:clamp(20px,2.4vw,26px);line-height:1.3;font-weight:600;max-width:36ch;margin:6px 0 18px}
+@media(max-width:600px){.lane{grid-template-columns:1fr;gap:3px}.lane .bar{height:34px}.lane .bar span{white-space:nowrap}table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-weight:400}.stack td:empty{display:none}}
+
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px 36px;margin-top:22px}
+.lab h3{margin:0 0 8px}#rows{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+#rows li{display:grid;grid-template-columns:2.2em 10.5em 1fr;gap:10px;padding:8px 8px;border-bottom:1px solid var(--line);max-width:none;font-size:15.5px}
+#rows li.new{background:var(--soft);box-shadow:inset 5px 0 0 var(--blue)}#rows li span:first-child{color:var(--mute);font-variant-numeric:tabular-nums}
+#rows li.open{box-shadow:inset 5px 0 0 var(--amber)}#rows code{font-weight:600}.side{display:grid;gap:18px;align-content:start}.side p{margin:0}.box{background:var(--soft);border-radius:12px;padding:14px 18px}.box.cut{background:var(--red);color:var(--bg)}
+.where{margin:16px 0 0}#moment{font-size:20px;font-weight:600;line-height:1.35;margin:18px 0 0;min-height:2.7em;max-width:60ch}
+@media(max-width:820px){.lab{grid-template-columns:1fr}}@media(max-width:600px){#rows li{grid-template-columns:1.6em 1fr;gap:2px 10px}#rows li span:last-child{grid-column:2}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex]?.textContent||''}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<header>
+<p class="meta">vian · running document · version 0.3, 31 Dec 2026 · SQLite and J1 to J3 are decided, the rest is proposed</p>
+<h1>The journal: one file that remembers every step</h1>
+<p>vian writes each step of a run into a SQLite file at <code>~/.vian/vian.db</code>. If the power dies, a new process reads the file and knows what to do. Step through a $20 refund to see it work.</p>
+<p id="moment" aria-live="polite"></p>
+<div class="ctl" style="margin-top:12px"><button id="prev" type="button">Back</button><button id="next" type="button">Next</button></div>
+<div class="lab"><div><h3>What is saved on disk</h3><ol id="rows"></ol></div>
+<div class="side"><div class="box"><h3>In the real world</h3><p id="world"></p></div><div class="box cut"><h3>If the power dies right now</h3><p id="cut"></p></div></div></div>
+</header>
+<nav class="scroll" aria-label="Sections"><a href="#others">Other agents</a><a href="#file">The file</a><a href="#tables">Tables</a><a href="#entries">Entries</a><a href="#saving">Saving</a><a href="#owner">One worker</a><a href="#outside">Outside messages</a><a href="#crash">Crashes</a><a href="#restore">Old backups</a><a href="#care">Looking after it</a><a href="#decisions">Decisions</a><a href="#proof">Proof</a><a href="#log">Change log</a></nav>
+
+<section id="others"><h2>Many agents use plain text files. We need a bit more.</h2>
+<p>Plain text is a normal choice and it works well for a chat history. You can open it in any editor and copy it anywhere.</p>
+<table class="stack"><thead><tr><th>Agent</th><th>Where the main record is kept</th></tr></thead><tbody>
+<tr><td>Claude Code</td><td>Text files, one per session: <code>~/.claude/projects/…/&lt;session-id&gt;.jsonl</code></td></tr>
+<tr><td>Codex</td><td>Text files, one per session: <code>~/.codex/sessions/…/rollout-….jsonl</code>. SQLite holds a searchable copy, plus things like goals and logs.</td></tr>
+<tr><td>OpenHands SDK</td><td>One small JSON text file per event</td></tr>
+<tr><td>goose</td><td>SQLite, one file for all sessions: <code>sessions.db</code></td></tr>
+<tr><td>LangGraph</td><td>You choose: memory, SQLite or Postgres</td></tr>
+<tr><td><b>vian</b></td><td>SQLite, one file for all runs: <code>~/.vian/vian.db</code></td></tr>
+</tbody></table>
+<p style="margin-top:18px"><b>Why not text for vian?</b> Three promises need more than a list of lines:</p>
+<ul><li><b>Several things saved together or not at all,</b> such as taking $1 from a run and giving it to its helper.</li><li><b>Two workers can’t write the same step.</b> SQLite refuses the second one.</li><li><b>Fast answers across runs,</b> such as "what is waiting for me?", without opening every file.</li></ul>
+<p>We could build all that on text files, but SQLite already has it. You can still get text: <a href="#care">any run can be exported</a> as a <code>.jsonl</code> file.</p></section>
+
+<section id="file"><h2>One file, nothing to install</h2>
+<table class="stack"><thead><tr><th>Choice</th><th>What</th><th>Why</th></tr></thead><tbody>
+<tr><td>Location</td><td><code>~/.vian/vian.db</code>. The <code>VIAN_HOME</code> setting moves the folder.</td><td>One place for every run. A run and its helpers must share a file so their budget can be updated in one save.</td></tr>
+<tr><td>Extra files</td><td><code>vian.db-wal</code> and <code>vian.db-shm</code> appear beside it while vian runs</td><td>They are part of the database. Recent saves sit in the first one, so never delete it.</td></tr>
+<tr><td>Receipts</td><td>A small text file in a different folder</td><td>It shows which actions were done if the database is ever <a href="#restore">restored from an old backup</a>.</td></tr>
+<tr><td>SQLite version</td><td>vian brings its own copy, 3.51.3 or newer</td><td>Older versions have a rare bug that can corrupt files in the mode we use (<a href="https://www.sqlite.org/wal.html#walresetbug">SQLite</a>). Codex also refuses old versions.</td></tr>
+<tr><td>Mode</td><td>Write-ahead log</td><td>People can read runs while a worker is writing.</td></tr>
+<tr><td>Safety setting</td><td><code>synchronous=FULL</code>, plus <code>fullfsync</code> on a Mac</td><td>A save only counts once it is really on the disk. Faster settings can lose the last save in a power cut.</td></tr>
+<tr><td>Who can read it</td><td>Only your user account</td><td>It holds your prompts and results. It is not encrypted, see <a href="#decisions">J2</a>.</td></tr>
+<tr><td>Where it can’t go</td><td>Network drives</td><td>This mode doesn’t work there. vian should refuse to start and say why.</td></tr>
+</tbody></table></section>
+
+<section id="tables"><h2>Four tables</h2>
+<p><code>journal</code> is the truth. The other three help it work.</p>
+<div class="two"><div><h3><code>journal</code>: what happened</h3><ul><li><code>run_id</code>, <code>seq</code>: which run, and row 1, 2, 3… Together they must be unique.</li><li><code>step</code>: which trip around the loop</li><li><code>type</code>, <code>version</code>: the kind of entry and its format</li><li><code>ref</code>: what it is about, such as decision D1, action A1 or wait W1</li><li><code>time</code>, <code>worker</code>: when, and which process wrote it</li><li><code>data</code>: the details, as JSON</li></ul></div>
+<div><h3><code>runs</code>: where each run is now</h3><ul><li><code>run_id</code>, <code>title</code>, <code>status</code>, <code>outcome</code>, <code>reason</code></li><li><code>parent_run</code>, <code>parent_action</code>: set for a helper</li><li><code>last_seq</code>, <code>spent</code>, <code>set_aside</code></li><li><code>wake_at</code>: when a pause expires</li><li><code>trace_id</code>: for monitoring tools</li><li><code>owner</code>, <code>claim_no</code>, <code>claim_until</code>: who is working on it</li></ul></div>
+<div><h3><code>blobs</code>: big content</h3><ul><li>Anything over 8,000 characters, such as a web page or a full AI reply</li><li>Named by its fingerprint (SHA-256), so damage can be spotted</li><li>Belongs to one run, so deleting the run deletes it too</li></ul></div>
+<div><h3><code>inbox</code>: messages for a run</h3><ul><li>New messages, approvals, cancel requests and helper results</li><li>Each has its own ID, so sending it twice counts once</li><li>Removed when the worker copies it into the journal</li></ul></div></div>
+<p style="margin-top:20px"><b>If they ever disagree, the journal wins.</b> Everything in <code>runs</code> can be rebuilt from it, except who is working on the run right now. That is only needed while a process is alive.</p></section>
+
+<section id="entries"><h2>Thirteen kinds of entry</h2>
+<p>Most work comes in pairs: "started", then "finished", with the same <code>ref</code>. A "started" with no "finished" is <b>open</b>, and open items are what a new process must sort out.</p>
+<table class="stack"><thead><tr><th>Entry</th><th>What it saves</th></tr></thead><tbody>
+<tr><td><code>run.started</code></td><td>Task, limits, who asked, trace ID, versions of deciders and tools. For a helper, its parent.</td></tr>
+<tr><td><code>input.received</code></td><td>Message ID, sender and text. Also used for a cancel request.</td></tr>
+<tr><td><code>decide.started</code></td><td>Which decider and why, the most it may cost, a recipe and fingerprint of what it was shown</td></tr>
+<tr><td><code>decide.finished</code></td><td>The answer, the IDs of its actions, the real cost, the model version, and the AI’s raw reply exactly as received</td></tr>
+<tr><td><code>check.finished</code></td><td>Allowed, blocked or needs approval, and which rule decided</td></tr>
+<tr><td><code>wait.opened</code></td><td>What it waits for, the exact action, who may answer, when it expires</td></tr>
+<tr><td><code>wait.closed</code></td><td>Approved, rejected, helper ended or expired, and who answered</td></tr>
+<tr><td><code>action.started</code></td><td>Tool, inputs and their fingerprint, attempt number, time limit, money set aside, whether it only reads, how to check on it later</td></tr>
+<tr><td><code>action.finished</code></td><td>Result, real cost, and effect: done, not done or unknown</td></tr>
+<tr><td><code>shrink.started</code></td><td>Which entries will be shortened, money set aside</td></tr>
+<tr><td><code>shrink.finished</code></td><td>The shorter version, what it replaces, its cost</td></tr>
+<tr><td><code>run.restored</code></td><td>The database came from an old backup: which backup, the actions done since, and what is still unknown</td></tr>
+<tr><td><code>run.ended</code></td><td>Outcome, reason and total cost. Always the last row.</td></tr>
+</tbody></table>
+<div class="two" style="margin-top:24px"><div><h3>Why keep the AI’s raw reply?</h3><p>Some providers include hidden reasoning that must be sent back unchanged. If we saved only our tidy version, the next request could fail.</p></div>
+<div><h3>How action IDs are made</h3><p>From the run ID, the decision’s row number, the action’s position in it, and how many times the file has been restored. It is unique everywhere and stays the same after a crash. "A1" on this page is short for that.</p></div>
+<div><h3>Passwords and keys</h3><p>Entries hold a name such as <code>stripe_key</code>, never the value. Before each save, vian also searches for key values it knows and removes them. It can’t spot a secret it has never seen.</p></div></div></section>
+
+<section id="saving"><h2>Save before anything leaves, and after anything comes back</h2>
+<p>That one rule decides when to save. Entries made in between are saved together, so a normal step needs only two saves. An action that changes something also gets a <a href="#restore">receipt</a>.</p>
+<ol class="log"><li><code>decide.started</code> <b>Saved,</b> then ask the AI</li><li><code>decide.finished</code> The AI answered</li><li><code>check.finished</code> The rules allow it</li><li><code>action.started</code> <b>All three saved together,</b> then the receipt if needed, then do the action</li><li><code>action.finished</code> The result is back. <b>Saved with the next</b> <code>decide.started</code></li></ol>
+<p style="margin-top:14px">If checking takes time, for example because it asks another model, the AI’s answer is saved on its own first.</p>
+<h3 style="margin-top:24px">What happens in one save</h3>
+<ol><li>Check that this worker still owns the run. If not, stop.</li><li>Add the new rows, numbered from the last one.</li><li>Add any big content to <code>blobs</code>.</li><li>Update the run’s line in <code>runs</code>.</li><li>Wait until SQLite says it is on the disk. <b>Only then carry on.</b></li></ol>
+<p>All of this happens or none of it does. Two more things must share one save:</p>
+<ul><li><b>Starting a helper:</b> the main run’s "action started", the money moved over, and the helper’s first row. A crash can’t leave half a helper.</li><li><b>A helper ending:</b> its last row and the message in the main run’s inbox. The result can’t get lost.</li></ul></section>
+
+<section id="owner"><h2>Only one worker moves a run</h2>
+<p>A worker is a vian process. Before touching a run, it claims it.</p>
+<ol><li>The claim lasts 30 seconds and is renewed every 10, even during a long action.</li><li>Each new claim raises <code>claim_no</code> by one. Every save checks that number.</li><li>If an old worker wakes up later, its number is out of date and its save is refused.</li></ol>
+<p><b>A claim can’t call back a request that already left.</b> If the old worker had just sent a refund, it may still be on its way. So the new worker waits until that action’s time limit has passed before deciding that it never happened.</p>
+<p class="small">The 30 and 10 seconds are starting values. The clock only decides when someone may try to take over. The claim number is what keeps the journal correct, even if the clock jumps.</p></section>
+
+<section id="outside"><h2>Everyone else uses the inbox</h2>
+<p>You might approve a refund from another terminal while a worker owns the run. That terminal must not write to the journal, so it leaves a message in the <code>inbox</code>.</p>
+<ol><li>You approve wait W1. A message goes into the inbox.</li><li>A worker claims the run, checks that W1 is still open and that you are allowed to approve it.</li><li>In one save, it writes <code>wait.closed</code> and removes the message.</li></ol>
+<p>A second or late approval finds W1 closed and does nothing. Workers look at the inbox before each step, and about once a second while a run is paused.</p>
+<p><b>If vian isn’t running, nothing happens until it starts again.</b> There is no server in the background. A pause that expired meanwhile is closed at the next start.</p></section>
+
+<section id="crash"><h2>Starting again after a crash</h2>
+<ol><li>Find runs that haven’t ended and have no live worker.</li><li>Claim one and read its journal from the first row.</li><li>List everything still open.</li><li>Settle each open item, using the table below.</li><li>Carry on from the last row.</li></ol>
+<table class="stack"><thead><tr><th>Left open</th><th>What the new worker does</th></tr></thead><tbody>
+<tr><td>Asking the AI</td><td>Ask again. The money set aside for the lost call counts as spent.</td></tr>
+<tr><td>An action that only reads</td><td>Run it again.</td></tr>
+<tr><td>An action that changes something</td><td><b>Wait out its time limit.</b> Then look it up by ID. If the service can’t be asked but ignores duplicates, send it again with the same ID. Otherwise pause for a person.</td></tr>
+<tr><td>A helper</td><td>Find the helper run by its ID and wait for it. Never start a second one.</td></tr>
+<tr><td>A wait</td><td>Keep waiting, or close it if it expired.</td></tr>
+<tr><td>A summary</td><td>Write it again.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:12px">If a lookup finds nothing, that only counts as "not done" when the service promises its lookups are complete. The tool must say so. The full rules are on the <a href="https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15">loop page</a>.</p>
+<h3 style="margin-top:24px">When the file itself has a problem</h3>
+<table class="stack"><thead><tr><th>Problem</th><th>What vian does</th></tr></thead><tbody>
+<tr><td>Disk full before an action</td><td>The save fails, so the action never starts. The run stops and says why.</td></tr>
+<tr><td>Disk full after an action</td><td>The result can’t be saved. The action stays open and is settled at the next start.</td></tr>
+<tr><td>File busy</td><td>Wait up to 5 seconds, try once more, then stop the run safely.</td></tr>
+<tr><td>File damaged</td><td>Refuse to run, keep the damaged file and point to the latest backup.</td></tr>
+</tbody></table></section>
+
+<section id="restore"><h2>An old backup must never repeat an action</h2>
+<p>A backup is a photo of the past. Anything done after it was taken is missing, so vian could do it again.</p>
+<ol class="log"><li><b>Monday</b> You make a backup.</li><li><b>Tuesday</b> vian refunds $20 to order 52. The backup doesn’t know.</li><li class="w"><b>Wednesday</b> The disk dies and you restore Monday’s file. It says order 52 still needs a refund.</li></ol>
+<h3 style="margin-top:26px">The fix: a separate list of receipts</h3>
+<p>Just before any action that changes something, vian also adds one line to a small text file. It is kept <b>away from the database</b>, so restoring the database doesn’t rewind it.</p>
+<table class="stack"><thead><tr><th>Receipts file</th><th>Detail</th></tr></thead><tbody>
+<tr><td>Where</td><td><code>~/.local/state/vian/receipts.jsonl</code> on Linux, and the matching app folder on Mac and Windows. You can move it to another disk, which is safer.</td></tr>
+<tr><td>What each line holds</td><td>Action ID, run ID, tool, time, and a fingerprint of the inputs. A second line adds the result. It never holds the inputs themselves.</td></tr>
+<tr><td>Order</td><td>Save to the journal, save the receipt, <b>then act</b>. If the receipt can’t be saved, the action doesn’t start.</td></tr>
+<tr><td>How long</td><td>Kept even when a run is deleted, because an old backup may still contain that run</td></tr>
+</tbody></table>
+<h3 style="margin-top:26px">Two checks that always run</h3>
+<ol><li><b>At every start,</b> vian compares the receipts with the journal. A receipt the journal has never heard of means the database is old. This works even if someone copied the file back by hand.</li><li><b>Before every action that changes something,</b> vian looks for a receipt with the same ID, or the same tool and inputs, that the journal can’t explain. If there is one, it doesn’t act. It asks a person.</li></ol>
+<p>If the receipts file is missing but the database has runs in it, vian also treats the database as old. That covers copying it to a second computer.</p>
+<h3 style="margin-top:26px">What happens when the database is old</h3>
+<ol><li><b>Stop.</b> Every unfinished run is paused. The file being replaced is kept, never overwritten.</li><li><b>Find what is missing.</b> List each receipt the journal doesn’t have, and ask the outside service about it where possible.</li><li><b>Write it down.</b> Each affected run gets a <code>run.restored</code> entry saying what was done since the backup, so the AI knows too.</li><li><b>Show you a report.</b> For example: "The refund tool ran on Tuesday at 14:02, and the backup didn’t know." The order and amount are added if the payment service, or the file being replaced, can supply them. It also lists runs that are missing completely.</li><li><b>You decide</b> for each run: continue, or end it. Runs with nothing missing can be continued together.</li></ol>
+<div class="two" style="margin-top:22px"><div><h3>New IDs after a restore</h3><p>A restored run writes row 41 a second time, perhaps with a different action. Each restore therefore gets a number, and new action IDs include it. An old refund and a new one can’t share an ID.</p></div>
+<div><h3>Old approvals</h3><p>An approval that was already used may look unused in the backup. The receipt shows that the action was sent, so approving it again does nothing.</p></div>
+<div><h3>Money spent</h3><p>The cost of AI calls since the backup is lost. The report says so, and you confirm the remaining budget before a run continues.</p></div></div>
+<h3 style="margin-top:26px">The case we can’t fully catch</h3>
+<p>If the <b>whole computer</b> goes back in time, the database and the receipts go back together and agree with each other. Nothing on that computer can show what is missing. Three things lower the risk:</p>
+<ul><li>Keep the receipts on another disk or a synced folder.</li><li>If an unfinished run hasn’t moved for 24 hours, vian asks before its next action that changes something.</li><li>Services that can list recent actions can be checked before continuing.</li></ul>
+<p class="small">The 24 hours is a starting value. Receipts add one more disk save to each action that changes something. Reads don’t need one.</p></section>
+
+<section id="care"><h2>Looking after the file</h2>
+<div class="two"><div><h3>Reading a run</h3><p>Show it as a timeline, or export it as text: a <code>.jsonl</code> file with one line per entry, and a folder for big content.</p></div>
+<div><h3>Backing up</h3><p>Use a vian backup command. Copying only <code>vian.db</code> can miss recent saves.</p></div>
+<div><h3>Restoring an old backup</h3><p><b>This is risky.</b> An old file doesn’t know about actions done since. vian spots this and pauses first. See <a href="#restore">Old backups</a>.</p></div>
+<div><h3>Deleting</h3><p>Rows are never edited or removed one by one. A whole finished run can be deleted, with its helpers and big content. Its space is overwritten, but backups keep their copy and its receipts stay.</p></div>
+<div><h3>Updating vian</h3><p>Old rows are never rewritten. New versions must still read old formats. If the tables change, vian makes a backup first. An older vian refuses to open a newer file.</p></div>
+<div><h3>Looking back or running again</h3><p>These stay separate. <b>Inspect</b> only reads. <b>Resume</b> finishes the same run. <b>Rerun</b> starts a new run with a new ID and may do real actions again.</p></div></div>
+<h3 style="margin-top:26px">What this design can’t do</h3><ul><li>Another computer can’t take over a run.</li><li>If the disk dies, anything since the last backup is gone.</li><li>Someone who can use your account can read or change the file.</li></ul></section>
+
+<section id="decisions"><h2>Three decisions, all made</h2>
+<p>You accepted all three recommendations on 31 Dec 2026.</p>
+<div class="two">
+<div class="dec"><h3>J1. How long do we keep finished runs? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>Until you delete them.</b> Nothing disappears, but the file grows.</li><li><b>Delete after a set time.</b> Smaller and more private, but history is lost.</li></ul><div class="pick"><b>Chosen: until you delete them.</b> Show the file’s size, and offer automatic deletion as a setting. Unfinished runs are never deleted automatically.</div></div>
+<div class="dec"><h3>J2. Should the file be encrypted? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>No, only locked to your account.</b> Simple. Your computer’s disk encryption still protects it if the machine is stolen.</li><li><b>Yes.</b> Safer if the file is copied, but needs a special SQLite build and a key that people can lose.</li></ul><div class="pick"><b>Chosen: no for version 1.</b> Say clearly in the docs that prompts and results are stored readable.</div></div>
+<div class="dec"><h3>J3. Do we save exactly what the AI saw? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>Save the recipe.</b> Which entries were used and a fingerprint. Small, and we can rebuild it with the same vian version.</li><li><b>Save the full text every time.</b> Exact, but repeats most of the history at every step.</li></ul><div class="pick"><b>Chosen: the recipe,</b> with full text as a setting for debugging.</div></div>
+</div></section>
+
+<section id="proof"><h2>How we’ll know it works</h2>
+<ul><li>Kill vian before and after every save in a run. It always resumes, and the test payment service never shows two refunds.</li><li>Cut the power to a virtual machine right after a save is confirmed. The row is still there.</li><li>Start two workers on one run. Only one can write, and a worker frozen for a minute has its next save refused.</li><li>Let a payment arrive late, after a new worker has taken over. It is still sent only once.</li><li>Send the same approval twice, and once after it expired. The action runs at most once.</li><li>Crash while starting and ending a helper. There is never half a helper, and the budget always adds up.</li><li>Delete the <code>runs</code> table and rebuild it from the journal. It matches.</li><li>Back up, do a refund, then restore the backup, once with the vian command and once by copying the file. vian notices both times and never refunds again.</li><li>Do the same with the receipts file deleted, and with a run that started after the backup.</li><li>After a restore, make the run choose a different action at the same row. The two actions get different IDs.</li><li>Fill the disk before and after an action.</li><li>Open a file made by every older vian version.</li></ul>
+<h3 style="margin-top:22px">Not measured yet</h3><p>How long a save takes on ordinary laptops, how large the file gets, and how many busy runs one file can handle. SQLite allows one write at a time, so we should test this early.</p></section>
+
+<section id="log"><h2>Change log</h2>
+<table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.3</td><td>31 Dec 2026</td><td>Removed the <code>trial.finished</code> entry, because decision models are no longer part of the design.</td></tr>
+<tr><td>0.2</td><td>31 Dec 2026</td><td>J1 to J3 decided. Added receipts, so an old backup can’t repeat an action, and the <code>run.restored</code> entry. Fixed action IDs, which could have been used twice after a restore.</td></tr>
+<tr><td>0.1</td><td>31 Dec 2026</td><td>First full design. SQLite chosen because people must be able to use vian without installing a database server.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:14px">Part of the <a href="https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15">vian loop architecture</a>. Storage facts for other agents come from the <a href="https://code.claude.com/docs/en/agent-sdk/sessions">Claude Code</a> and <a href="https://docs.langchain.com/oss/python/langgraph/checkpointers">LangGraph</a> docs, and the source code of <a href="https://github.com/openai/codex">Codex</a>, <a href="https://github.com/block/goose">goose</a> and the <a href="https://github.com/OpenHands/software-agent-sdk">OpenHands SDK</a>. SQLite settings come from its <a href="https://www.sqlite.org/pragma.html">official docs</a>. Page source: <code>artifacts/journal/index.html</code>.</p></section>
+<script>{
+const $=i=>document.getElementById(i);
+const R=[['run.started','Refund order 52, limit $1 for AI calls'],['decide.started','D1: ask the AI'],['decide.finished','D1: refund $20, action A1'],['check.finished','A1 is allowed'],['action.started','A1: about to send $20'],['action.finished','A1: done'],['decide.started','D2: ask what\u2019s next'],['decide.finished','D2: finished'],['check.finished','The result is valid'],['run.ended','Finished: completed']];
+// [rows on disk, new rows, what is happening, real world, recovery]
+const M=[[2,2,'First save. vian is about to ask the AI.','No money has moved.','Question D1 is open. The new process asks the AI again and counts the first call as spent.'],
+[2,0,'The AI answers, but the answer isn\u2019t saved yet.','No money has moved.','The answer is lost. The new process asks again. That costs one more AI call and nothing else.'],
+[5,3,'Second save. The answer, the check and \u201cabout to send\u201d go in together.','No money has moved.','A1 is open, so it may have been sent. The new process waits out its time limit, then asks the payment service. It isn\u2019t there, so it is sent with the same ID.'],
+[5,0,'The refund is sent, but the result isn\u2019t saved yet. This is the dangerous moment.','$20 has been refunded.','A1 is open. The new process asks the payment service, finds A1 and saves \u201cdone\u201d. The customer isn\u2019t paid twice.'],
+[7,2,'Third save. The result is safe, and vian is about to ask what\u2019s next.','$20 has been refunded.','A1 is finished, so nobody touches it. Only question D2 is asked again.'],
+[10,3,'Last save. The run is over.','$20 has been refunded, once.','Nothing to do. The run has ended.']];
+let i=0;const draw=()=>{const[n,k,cap,w,c]=M[i],done=R.slice(0,n).filter(r=>/finished/.test(r[0])).map(r=>r[0].split('.')[0]+r[1].slice(0,2));
+$('moment').textContent=`${i+1} of ${M.length}. ${cap}`;$('world').textContent=w;$('cut').textContent=c;$('prev').disabled=!i;$('next').disabled=i===M.length-1;
+$('rows').innerHTML=R.slice(0,n).map(([t,d],j)=>{const open=/^(decide|action)\.started/.test(t)&&!done.includes(t.split('.')[0]+d.slice(0,2));return `<li class="${open?'open ':''}${j>=n-k?'new':''}"><span>${j+1}</span><code>${t}</code><span>${d}${open?' <b>(open)</b>':''}</span></li>`}).join('')};
+$('next').onclick=()=>{i++;draw()};$('prev').onclick=()=>{i--;draw()};draw();
+}</script>
+</body></html>

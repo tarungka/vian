@@ -8,6 +8,13 @@ and API, pros, cons, use cases and what vian should take from it.
 - Page sources: `artifacts/<slug>/index.html`
 - The artifacts are private to you until you share them from claude.ai.
 
+## Running architecture docs
+
+- [vian loop architecture](https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15): the loop's states, journal, crash handling, limits, long history, parallel actions, helpers and open decisions. Updated as decisions are made. Source: `artifacts/loop-architecture/index.html`.
+- [vian journal design](https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm): the SQLite file that records every step of a run: tables, entries, saving, crash recovery, backups and open decisions. Source: `artifacts/journal/index.html`.
+- [vian implementation plan](https://claude.ai/artifact/QdcXm2PSBNwf6WmLxypr6D): settings with an editor, the Python proof of concept and later port, program parts, tool descriptions, database layout, build order and commands. Source: `artifacts/implementation/index.html`.
+- [vian loop comparison](https://claude.ai/artifact/MSmj5b6Dvor2RLHawpiihU): the proposed loop next to Claude Code, Codex, LangGraph, OpenHands and goose, checked 2026-12-31. Source: `artifacts/loop-comparison/index.html`.
+
 ## Explainers (loops and agent communication)
 
 - [Agent loops explained](https://claude.ai/artifact/817dTb5J4Lxhk92pbB5sYz): how agent loops work, built up layer by layer, with 20 diagrams and a recommended loop for vian. Source: `reports/Agent loops explained.md`.

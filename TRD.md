@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **0.1 (draft)**, last updated **2026-12-24**.
+> **Running document.** It changes as decisions are made. Version **0.3 (draft)**, last updated **2026-12-31**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -16,12 +16,12 @@
 
 ## 1. Purpose
 
-vian is a **robust, model-agnostic AI harness**. It runs agents whose decisions can come from LLMs, decision models (classifiers), RL policies, rules engines or any other kind of AI model. It provides the same durability, safety, identity, observability and evaluation for all of them.
+vian is a **robust, model-agnostic AI harness**. It runs agents whose decisions can come from LLMs, decision models (classifiers), RL policies, rules engines or any other kind of AI model. (Decision models were removed from the loop design on 2026-12-31.) It provides the same durability, safety, identity, observability and evaluation for all of them.
 
 | ID | Requirement | Status | Source |
 |---|---|---|---|
 | G-01 | The harness is not tied to any one model or provider. | ✅ | User, 2026-12-16 |
-| G-02 | It supports LLMs, decision models and "any other kind of AI architecture". | ✅ | User, 2026-12-16 |
+| G-02 | It supports LLMs and "any other kind of AI architecture". Decision models were part of this until the user removed them from the loop design. | ✅ | User, 2026-12-16; changed 2026-12-31 |
 | G-03 | Robustness is a first-class goal. | ✅ | User, 2026-12-16 |
 | G-04 | The architecture follows the layered diagram in §3: a harness on top of Runtime, Identity, Observability and Evaluations & Optimization. | ✅ | User, 2026-12-24 |
 
@@ -32,7 +32,7 @@ vian is a **robust, model-agnostic AI harness**. It runs agents whose decisions 
 | S-01 | Orchestration runtime (running models and agents) | ❓ In scope? (SESSION open question) |
 | S-02 | Evaluation harness (testing and benchmarking) | ❓ In scope? The diagram includes an Evaluations layer, which suggests yes. |
 | S-03 | Interface: library, service, supervisor daemon, or a mix | ❓ |
-| S-04 | Language and runtime (Python, TypeScript, Rust) | ❓ |
+| S-04 | Language and runtime: Python for the proof of concept, then a port. Final language ❓ (Go proposed). | ✅ for the proof of concept |
 | S-05 | Deployment: local, cloud, or both | ❓ |
 | S-06 | First user and first concrete use case | ❓ |
 
@@ -78,7 +78,7 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 |---|---|---|---|
 | T-01 | MCP is the protocol between agents and tools. Target the 2026-07-28 stateless spec. | 🟡 | [Communication standards](reports/Agent%20communication%20standards.md) |
 | T-02 | A2A is the protocol between agents. Remote agents appear as tools or delegates. | 🟡 | Communication standards |
-| T-03 | Readers run in parallel; writers act as barriers. Results come back in the order the calls were emitted. | 🟡 | Loop architecture |
+| T-03 | Readers run in parallel; writers act as barriers. Results come back in the order the calls were emitted. | ✅ | User, 2026-12-31; Loop architecture |
 | T-04 | Every tool call has a logical action ID and an immutable input digest, saved **before** dispatch. | 🟡 | Research review, finding 2 |
 | T-05 | Every call records its effect status: pending, confirmed applied, confirmed absent or unknown. A step is never retried automatically once its effect is applied or unknown. | 🟡 | mononest; Research review |
 | T-06 | Tool output and messages from other agents are data, never authority. | 🟡 | Communication explained |
@@ -128,12 +128,13 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 |---|---|---|---|
 | R-01 | An append-only **journal** records every model response and tool result. State is re-derived from it. | 🟡 | Loop architecture |
 | R-02 | A run survives a crash, restart or deploy and resumes from the journal without repeating a committed effect. | 🟡 | Landscape research |
-| R-03 | The durable engine is pluggable: Postgres-backed default, with Temporal, Restate or DBOS adapters. | 🟡 | Landscape research |
-| R-04 | Decide which record wins when the engine and vian's journal disagree. Define single-writer enforcement, stale-worker rejection, outbox relay recovery, projection rebuilds and schema migration. | ❓ | Research review, finding 6 |
+| R-03 | The durable engine is pluggable. The default is vian's own journal in one embedded SQLite file, with no database server to install. Postgres, Temporal, Restate or DBOS could be optional adapters (🟡). | ✅ | User, 2026-12-31; Landscape research |
+| R-04 | vian's own journal is the only record (✅), so no engine can disagree with it. The rest is proposed in `artifacts/journal/index.html`: define single-writer enforcement, stale-worker rejection, outbox relay recovery, projection rebuilds and schema migration. | 🟡 | User, 2026-12-31; Research review, finding 6 |
 | R-05 | Define replay as three separate operations: inspect recorded results, resume unfinished work, and deliberately rerun with new models. | 🟡 | Research review, finding 6 |
 | R-06 | Each session runs isolated, with its own filesystem and shell when tools need them. Bring-your-own-container is supported. | 🟡 | Diagram (AgentCore Runtime analog) |
 | R-07 | Streamed output is committed to history only once the stream completes. | 🟡 | Loop architecture |
 | R-08 | Push notifications (A2A webhooks) are treated as hints. Remote task IDs are saved and reconciled with `GetTask`. A missing notification can't strand a task past its deadline. | 🟡 | Research review, finding 1 |
+| R-09 | Restoring an old backup must not repeat an action already done (✅). Proposed: a receipts file kept apart from the database, checked at start and before every action that changes something. Rolling back the whole machine can't be fully detected. | 🟡 | User, 2026-12-31 |
 
 ## 6. Identity layer
 
@@ -206,7 +207,7 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 | Risk | Why it matters | Mitigation |
 |---|---|---|
 | Model independence is unproven. | It is vian's central claim. | D-04, D-07, D-08 and the portability step in §13. |
-| Two sources of truth (engine history and vian journal). | They can disagree after a crash. | Settle R-04 before building on either. |
+| Two sources of truth (engine history and vian journal). | They can disagree after a crash. | Settled: vian's journal is the only record (R-04). |
 | Limits with gaps (fallbacks, grace calls, concurrent children). | Budgets can be overspent. | P-02, P-03. |
 | Remote writes can't be made atomic by a local journal. | Duplicates or silent unknowns. | T-04, T-05; pause when the destination can't deduplicate. |
 | Ecosystem claims are based on download counts. | They may overstate adoption. | Treat as visibility signals only. |
@@ -229,12 +230,12 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 Kept in sync with [SESSION.md → Open questions](SESSION.md#open-questions).
 
 1. Harness scope: runtime, evaluation, or both (S-01, S-02)?
-2. Which decision models count, and through which common interface (D-01)?
-3. Language and runtime (S-04)?
+2. ~~Which decision models count, and through which common interface (D-01)?~~ Removed from the loop design 2026-12-31.
+3. Final language for the port (S-04)? The proof of concept is in Python.
 4. Deployment (S-05)?
 5. First user and use case (S-06)? *A one-page workload brief is the research review's top P0.*
 6. What "robust" means (§9)?
-7. Engine-owned recovery or a vian-owned state machine (R-04)?
+7. ~~Engine-owned recovery or a vian-owned state machine (R-04)?~~ Decided 2026-12-31: vian-owned, in SQLite.
 
 ## 15. Decisions
 
@@ -243,10 +244,20 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 | Date | Decision | Affects |
 |---|---|---|
 | 2026-12-16 | vian is model-agnostic and supports LLMs, decision models and other AI architectures. Robustness is first-class. | G-01 to G-03 |
+| 2026-12-31 | The default journal must not need a database server such as Postgres. vian keeps its own journal in one SQLite file. | R-03, R-04 |
+| 2026-12-31 | An approved action runs exactly as approved. Reads run together and changes run alone. vian writes history summaries, using a model the user chooses. | T-03, P-06 |
+| 2026-12-31 | An action whose result stays unknown after automatic checks pauses the run for a person. At the step limit, a run pauses if a person is there and otherwise ends, with an optional prepaid wrap-up call. | T-05, P-02, P-03 |
+| 2026-12-31 | Decision models are removed from the loop design. | G-02, D-05, D-07 |
+| 2026-12-31 | The proof of concept is written in Python, then ported to the final language. | S-04 |
+| 2026-12-31 | Loop limits, such as the number of steps, are configurable settings. | P-01 to P-04 |
+| 2026-12-31 | Helper agents work as in Codex: they get the main run's permissions, never more, and can make changes side by side. T-03 applies within one run. | T-03, C-03 |
+| 2026-12-31 | Finished runs are kept until deleted; no encryption in version 1; the journal saves a recipe of what the AI saw. Old backups must not repeat actions. | R-01, R-09 |
 | 2026-12-24 | The architecture follows the layered diagram (§3). The TRD is a running document at `TRD.md`. | G-04 |
 
 ## 16. Revision history
 
 | Version | Date | Change |
 |---|---|---|
+| 0.3 | 2026-12-31 | Python proof of concept built: the loop, journal, limits, approvals, receipts, crash recovery, Claude, OpenAI, rules files and MCP tools. S-04 decided for the proof of concept. |
+| 0.2 | 2026-12-31 | R-03: the default store must not need a database server. vian's own journal in SQLite chosen instead of Postgres. R-04: open question 7 settled. R-09 added: old backups must not repeat actions. T-03 decided. G-02 changed: decision models removed. |
 | 0.1 | 2026-12-24 | First draft. Architecture diagram from the user's AgentCore-style layout. Requirements drawn from SESSION.md, the four research reports and RESEARCH_REVIEW.md. All research-derived items marked 🟡. |

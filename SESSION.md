@@ -26,7 +26,7 @@ Build a **really robust, ambitious AI harness** that is **model-agnostic**.
 1. **Model-agnostic.** The harness must not be tied to any one model or provider.
 2. **Supports many kinds of AI architecture**, not only LLMs:
    - LLMs (large language models)
-   - Decision models
+   - Decision models (removed from the loop design, 2026-12-31)
    - Any other kind of AI architecture
 3. **Robust.** Reliability is a first-class goal.
 
@@ -176,6 +176,53 @@ diagram its beautiful") and asked for a running TRD built around it.
   renamed to Deciders and Guards was added. These are assumptions the user
   can reverse.
 
+### Loop architecture (2026-12-30)
+
+The user wants solid architecture docs (what and why) **before any code**, and
+chose to start with the loop, kept as a running artifact.
+
+- Running doc: `artifacts/loop-architecture/index.html`, published as a private
+  artifact (link in `ARTIFACTS.md`). Everything in it is a proposal unless
+  marked Decided.
+- Diagram of all the core parts (proposed): `docs/architecture/core.svg`.
+- Comparison with Claude Code, Codex, LangGraph, OpenHands and goose (2026-12-31):
+  `artifacts/loop-comparison/index.html`. Its borrow list is suggestions, not
+  decisions.
+- 2026-12-31: the user asked for shrinking long history, parallel actions and
+  helper agents to be designed, and for the five decision-model rules to be
+  added. All are in v0.3 of the running doc **as proposals**. Core rule within
+  one run: many can read at once, only one can change things. The journal never shrinks, only the
+  decider's view. A helper is another run paid from the main run's budget.
+- Journal design: `artifacts/journal/index.html`. The user asked for it in detail,
+  and for it to say that other agents also use plain text files. SQLite and
+  J1 to J3 are decided; the rest is proposed. The user asked that restoring an old
+  backup must not repeat actions. Proposed answer: a separate receipts file,
+  checked at every start and before every action that changes something.
+- Decision models were removed from the loop design on 2026-12-31, with L8,
+  handovers and silent trials. Rules engines and RL policies were not mentioned
+  and stay for now.
+- L1 to L7 are all decided. Known gap from L7: nothing stops two helpers from
+  clashing or sending the same thing twice, beyond advice to the AI.
+- Implementation plan: `artifacts/implementation/index.html`. The user asked for
+  it, with limits such as the step count configurable. Settings live in
+  `~/.vian/config.toml`. Everything beyond the decided items is proposed:
+  setting names and most defaults, the tool description
+  fields, the build order and the command names.
+- Python for the proof of concept, then a port to another language (user,
+  2026-12-31). Proposed: the proof of concept is build steps 1 to 4; language-
+  neutral files in `spec/` carry over; Go for the port. `apsw` instead of
+  Python's own `sqlite3`, because the system SQLite is too old.
+- **Built 2026-12-31** (user set the goal: the loop end to end, ready to test):
+  plan steps 1 to 4 in `src/vian`, with `spec/` for the port and `tests/`.
+  Reads side by side are included. Start with `README.md` and `vian demo`.
+  Not built: long history, helpers, backup and restore commands, tracing.
+  Not tested: real AI services (needs the user's go-ahead to spend) and a real
+  power cut. What building changed is listed in the implementation plan.
+- Built-in tools, added so there is something real to try: list, read and write
+  text files in one folder. Hidden files are off limits; writes ask first.
+- Waiting on the user: whether to ask when two helpers try the
+  exact same change (in the plan as a setting, on by default).
+
 ## Open questions
 
 These have not been discussed yet. Answer them as the design takes shape.
@@ -201,9 +248,20 @@ These have not been discussed yet. Answer them as the design takes shape.
 | 2026-12-16 | `SESSION.md` is the working memory and session context.|
 | 2026-12-16 | `SESSION.md` holds intent and decisions, not a message log; no `CLAUDE.md` for now. |
 | 2026-12-24 | Architecture follows the user's layered diagram (Harness over Runtime, Identity, Observability, Evaluations & Optimization). `TRD.md` is the running TRD. |
+| 2026-12-30 | Architecture docs come before any code. Start with the loop, as a running artifact. |
+| 2026-12-31 | vian must ship without making people install Postgres, so the journal can't need a database server. SQLite in one local file was proposed in its place. |
+| 2026-12-31 | L1 decided: vian keeps its own journal in one SQLite file, `~/.vian/vian.db`. |
+| 2026-12-31 | J1: keep finished runs until deleted, auto-delete as a setting. J2: no encryption in version 1. J3: save the recipe of what the AI saw, full text as a debug setting. |
+| 2026-12-31 | L2: after approval, run exactly what was approved. L4: reads run together, changes run alone. L6: vian writes history summaries, using a model the user chooses. |
+| 2026-12-31 | L3: if an action's result stays unknown after the automatic checks, pause for a person. L5: at the step limit, pause if a person is there, otherwise end, with an optional last wrap-up call from money set aside at the start. Money and time limits always end the run. |
+| 2026-12-31 | Decision models are removed from the loop design. |
+| 2026-12-31 | The proof of concept is written in Python, then ported to the final language, which is still to be chosen. |
+| 2026-12-31 | Loop limits, such as the number of steps, are configurable settings. |
+| 2026-12-31 | L7: helpers work as in Codex. They get the main run's permissions (never more) and can make changes side by side. |
+| 2026-12-31 | Restoring an old backup must not repeat actions that were already done. |
 
 ## Repo state
 
-- Remote: `origin` → `github.com/tarungka/vian` (public, empty, not a fork).
-- Local: branch `main`, no commits yet.
+- Remote: `origin` → `github.com/tarungka/vian` (public, not a fork).
+- Local: branch `main`. Docs plus the Python proof of concept, on branch `feat/loop-poc`.
 
