@@ -1,8 +1,11 @@
 """Tools: what they say about themselves, where they come from, and how a call is made."""
 import asyncio
+import base64
+import binascii
 import difflib
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import queue
@@ -37,7 +40,7 @@ class Tool:
     name: str
     description: str
     schema: dict
-    call: Callable = field(repr=False, compare=False, default=None)   # (inputs, seconds) -> (ok, text)
+    call: Callable = field(repr=False, compare=False, default=None)   # (inputs, seconds) -> (ok, text), or (ok, text, pictures)
     only_reads: bool = False
     can_undo: bool = False
     approval: str = ""                 # "" means: reads are allowed, changes ask
@@ -291,6 +294,16 @@ class Files:
         if b"\0" not in raw[:8192]:
             yield from enumerate(raw.decode(errors="replace").split("\n"), 1)
 
+    def view_image(self, inputs: dict, _seconds) -> tuple:
+        try:
+            path = self._path(inputs["path"])
+            if path.stat().st_size > PICTURE_FILE or not path.is_file():
+                raise ValueError(f"it isn't a file, or is bigger than {PICTURE_FILE // 1_000_000} MB")
+            found, words = picture(path.read_bytes())
+        except (OSError, ValueError) as e:
+            return False, str(e)
+        return True, f"{inputs['path']}, {words}", [found]
+
     def tools(self) -> list[Tool]:
         def schema(required, **props):
             return {"type": "object", "properties": {k: {"type": "string", "description": v} if isinstance(v, str) else v for k, v in props.items()},
@@ -317,6 +330,8 @@ class Files:
                  f"such as node_modules are left out. Stops at {MOST_MATCHES} matches.",
                  schema([], name="File name such as *.py, or a path such as src/*.py", text="Text to find in a line",
                         folder="Folder to search. Leave out for all of it."), search, only_reads=True, time_limit="30s"),
+            Tool("view_image", "Look at a picture in the working folder, such as a screenshot or a photo.",
+                 schema(["path"], path="Relative path"), self.view_image, only_reads=True, time_limit="30s"),
             Tool("edit_file", "Change one place in a text file in the working folder. Read the file first.",
                  schema(["path", "old", "new"], path="Relative path",
                         old="The text to replace, exactly as it is in the file, without line numbers. It must be there exactly once.",
@@ -327,6 +342,39 @@ class Files:
                  self._safe(self.write_file), ignores_repeat_id=True, time_limit="30s",   # the same text twice is one write
                  always="file changes", preview=lambda i: self.preview_write(i)),
         ]
+
+
+PICTURE_SIDE = 2000             # the longest side sent to an AI. Claude and OpenAI both allow more
+PICTURE_PIXELS = 100_000_000    # a small file can unpack to an enormous picture
+PICTURE_FILE = 50_000_000
+
+
+def picture(raw: bytes) -> tuple[dict, str]:
+    """A picture every AI service accepts, and its size in words.
+
+    It is always decoded and saved again. A damaged one would be refused by the AI service, and since the journal never
+    changes, it would be refused again in every later turn. This also leaves out hidden facts such as where a photo was taken.
+    """
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG", "GIF", "WEBP", "BMP", "TIFF")) as im:
+            size = im.size
+            if size[0] * size[1] > PICTURE_PIXELS:
+                raise ValueError(f"the picture is too big, {size[0]} x {size[1]}")
+            photo = im.format == "JPEG"
+            im = ImageOps.exif_transpose(im)
+            im = im.convert("RGBA" if im.has_transparency_data else "RGB")
+            im.thumbnail((PICTURE_SIDE, PICTURE_SIDE))
+            out = io.BytesIO()
+            im.convert("RGB").save(out, "JPEG", quality=88) if photo else im.save(out, "PNG")
+            if out.tell() > 3_000_000:
+                photo, out = True, io.BytesIO()
+                im.convert("RGB").save(out, "JPEG", quality=85)
+    except (OSError, SyntaxError, Image.DecompressionBombError) as e:
+        raise ValueError("that is not a picture vian can read. It reads PNG, JPEG, GIF, WebP, BMP and TIFF" if isinstance(e, Image.UnidentifiedImageError)
+                         else f"the picture is damaged: {e}") from None
+    words = f"{size[0]} x {size[1]}" + ("" if im.size == size or im.size == size[::-1] else f", shown at {im.size[0]} x {im.size[1]}")
+    return {"type": "image/jpeg" if photo else "image/png", "data": base64.b64encode(out.getvalue()).decode()}, words
 
 
 def _mark(text: str | None) -> str:
@@ -454,9 +502,19 @@ class McpServer:
                 raise
             except Exception as e:   # the connection broke or the reply made no sense, so we can't tell
                 raise NoAnswer(str(e) or type(e).__name__) from None
-            parts = [c.text if c.type == "text" else f"[{c.type} left out]" for c in r.content]
+            parts, pictures = [], []
+            for c in r.content:
+                try:
+                    if c.type == "image":
+                        found, words = picture(base64.b64decode(c.data))
+                        pictures.append(found)
+                        parts.append(f"[picture, {words}]")
+                        continue
+                except (ValueError, binascii.Error):
+                    pass
+                parts.append(c.text if c.type == "text" else f"[{c.type} left out]")
             text = "\n".join(parts) or (json.dumps(r.structured_content) if r.structured_content else "(no output)")
-            return not r.is_error, text
+            return not r.is_error, text, pictures
         return call
 
 
@@ -469,7 +527,7 @@ def look_up(tool: Tool, all_tools: dict[str, Tool], action_id: str) -> bool | No
     if tool.lookup == "none" or helper is None or not helper.only_reads:
         return None
     try:
-        ok, text = timed(lambda: helper.call({tool.id_input: action_id}, 30), 31)
+        ok, text, *_ = timed(lambda: helper.call({tool.id_input: action_id}, 30), 31)
         found = json.loads(text)["found"] if ok else None
     except Exception:
         return None

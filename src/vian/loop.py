@@ -28,6 +28,7 @@ class Action:
     approved: dict | None = None   # the approval that allows it
     effect: str | None = None      # done, not_done, unknown
     result: str = ""
+    images: list = field(default_factory=list)   # [{"type", "data"}], the data in base64
     skipped: bool = False
     rejected: bool = False
 
@@ -157,7 +158,7 @@ def apply(s: State, e: dict) -> None:
         a.status, a.tries, a.started_at, a.time_limit_ms = "open", d["try"], e["time"], d["time_limit_ms"]
     elif kind == "action.finished":
         a = s.actions[ref]
-        a.status, a.effect, a.result = "finished", d["effect"], d["result"]
+        a.status, a.effect, a.result, a.images = "finished", d["effect"], d["result"], d.get("images", [])
         a.skipped, a.rejected = d.get("skipped", False), d.get("rejected", False)
         if a.effect == "done" and not d.get("failed"):
             s.failures = 0

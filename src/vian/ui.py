@@ -279,7 +279,7 @@ def handler(api: Api, key: str):
             if path == "/":
                 nonce = secrets.token_urlsafe(16)
                 return self._send(200, "text/html; charset=utf-8", PAGE.read_bytes().replace(b"NONCE", nonce.encode()),
-                                  f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+                                  f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'")
             if path == "/marked.js":
                 return self._send(200, "text/javascript; charset=utf-8", MARKED.read_bytes())
             work = {"/api/about": api.about, "/api/poll": api.poll, "/api/behind": api.behind}.get(path)

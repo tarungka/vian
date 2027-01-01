@@ -165,3 +165,19 @@ def test_a_file_change_is_shown_and_can_be_always_allowed(chrome, tmp_path):
     talk = chrome.locator("#talk").inner_text()
     assert "file changes always allowed" not in talk and "file changes from now on" in talk and "+new" in talk
     assert "file changes" in chrome.locator("#facts").inner_text()
+
+
+def test_a_picture_is_shown(chrome, tmp_path):
+    from PIL import Image
+    work = tmp_path / "work"
+    work.mkdir()
+    Image.new("RGB", (60, 30), "red").save(work / "a.png")
+    begin(chrome, work, [[["view_image", {"path": "a.png"}]], "Red."])
+    chrome.wait_for_selector(".box.ai", timeout=20000)
+    assert chrome.evaluate("document.querySelector('#talk .picture').naturalWidth") == 60
+    chrome.click("#see-turn")
+    chrome.click(".step:has(span.tool)")
+    chrome.wait_for_selector(".behind .picture")
+    chrome.click("#all")
+    chrome.wait_for_timeout(800)
+    assert "characters of picture]" not in chrome.locator("#talk").inner_text()

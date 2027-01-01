@@ -9,6 +9,7 @@ dependencies = [
   "openai>=3.77,<4",
   "mcp>=2.4,<3",
   "jsonschema>=4.23",
+  "pillow>=12",
 ]
 
 [project.scripts]

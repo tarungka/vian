@@ -29,6 +29,10 @@ def open_result_tool(state) -> Tool:
                  "required": ["action"], "additionalProperties": False}, call, only_reads=True, time_limit="30s")
 
 
+def _result(effect: str, text: str, images=()) -> dict:
+    return {"effect": effect, "result": text, **({"images": list(images)} if images else {})}
+
+
 class Worker:
     def __init__(self, store, receipts, run_id: str, tools: dict[str, Tool], deciders: list, on_entry=lambda s, e: None,
                  on_note=lambda text: None):
@@ -253,10 +257,10 @@ class Worker:
     def _read(self, actions):
         def one(a):
             try:
-                ok, text = self._call(a, a.time_limit_ms / 1000)
+                ok, text, *images = self._call(a, a.time_limit_ms / 1000)
             except Exception as e:
-                ok, text = False, str(e) or type(e).__name__
-            return {"effect": "done" if ok else "not_done", "result": text}
+                ok, text, images = False, str(e) or type(e).__name__, []
+            return _result("done" if ok else "not_done", text, *images)
         crash.point("before_act")
         with ThreadPoolExecutor(self.s.setting("parallel.reads_at_once")) as pool:
             waiting = {pool.submit(one, a): a for a in actions}
@@ -274,19 +278,19 @@ class Worker:
         if left <= 0 or self._lost.is_set():
             return   # this process was frozen. Someone else may be settling the action by now
         try:
-            ok, text = self._call(a, left / 1000)
+            ok, text, *images = self._call(a, left / 1000)
         except NotSent as e:
-            ok, text = False, str(e)
+            ok, text, images = False, str(e), []
         except Exception as e:
             self.on_note(f"No clear answer from {a.tool}: {str(e) or type(e).__name__}")
             return
         crash.point("after_act")
         if not ok and look_up(self.tools[a.tool], self.tools, a.id):
             ok, text = True, f"The tool reported an error, but a check shows it happened. It said: {text}"
-        self._finish_change(a, "done" if ok else "not_done", text)
+        self._finish_change(a, "done" if ok else "not_done", text, *images)
 
-    def _finish_change(self, a, effect, text):
-        self._save(("action.finished", a.ref, {"effect": effect, "result": text}))
+    def _finish_change(self, a, effect, text, images=()):
+        self._save(("action.finished", a.ref, _result(effect, text, images)))
         try:
             self.receipts.after(a.id, effect)
         except OSError:

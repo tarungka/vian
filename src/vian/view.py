@@ -36,7 +36,7 @@ def build(s: loop.State, wrap_up: bool = False) -> list[dict]:
     for d in s.decisions:
         if d.kind == "act":
             turns.append((d.seq, {"from": "decider", "model": d.data["model"], "raw": d.data["raw"], "text": d.data["say"],
-                                  "calls": [{"id": a.call_id, "tool": a.tool, "inputs": a.inputs, "text": result_text(s, a),
+                                  "calls": [{"id": a.call_id, "tool": a.tool, "inputs": a.inputs, "text": result_text(s, a), "images": a.images,
                                              "error": a.effect != "done"} for a in s.of(d)]}))
         elif d.kind == "finish" and not d.refused:
             turns.append((d.seq, {"from": "decider", "model": d.data["model"], "raw": d.data["raw"],

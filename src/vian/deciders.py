@@ -16,6 +16,7 @@ from .settings import SettingsError
 MAX_ANSWER = 16000    # most tokens an AI may write in one answer
 MIN_ANSWER = 1024     # with money for less than this, asking makes no sense
 CALL_SECONDS = 600
+PICTURE_TOKENS = 5000   # more than any picture of the size vian sends: at most 4,784 at Claude and 3,000 at OpenAI
 
 
 class Unreadable(Exception):
@@ -66,6 +67,18 @@ def _cost(price: dict, plain: int, cached: int, written: int, out: int) -> int:
     return -int(-dollars_per_million // 1)   # tokens x dollars per million = millionths of a dollar, rounded up
 
 
+def _without_pictures(body) -> tuple[object, int]:
+    """The request with its pictures taken out, and how many there were."""
+    if isinstance(body, dict):
+        if body.get("type") in ("image", "input_image"):
+            return None, 1
+        body = [[k, v] for k, v in body.items()]
+    if not isinstance(body, list):
+        return body, 0
+    parts = [_without_pictures(x) for x in body]
+    return [p for p, _ in parts], sum(n for _, n in parts)
+
+
 class Model:
     """What Anthropic and OpenAI have in common: pricing a call before making it."""
 
@@ -73,6 +86,17 @@ class Model:
         self.name = self.model = model
         self.price = price
         self._client = client
+
+    def sees(self) -> bool:
+        """Whether it accepts pictures. An unknown service has to say so in your config file."""
+        return self.price.get("images", "base_url" not in self.price)
+
+    def shown(self, call: dict) -> tuple[str, list]:
+        """One result: its text, and its pictures if this AI can see them."""
+        text, images = call["text"] or "(empty)", call["images"]
+        if images and not self.sees():
+            return f"{text}\n[Error: you can't see this picture, because {self.name} only reads text. Tell the person, or find another way.]", []
+        return text, images
 
     def prepare(self, s, tools: dict, money: int, wrap_up: bool) -> Request:
         body = self.body(view.build(s, wrap_up), tools, wrap_up)
@@ -94,7 +118,8 @@ class Model:
             return int(exact * 1.02) + 50
         except Exception:
             # One token is never less than one byte, so this can only be too high.
-            return len(json.dumps(body, ensure_ascii=False).encode()) + 1000
+            words, pictures = _without_pictures(body)
+            return len(json.dumps(words, ensure_ascii=False).encode()) + 1000 + pictures * PICTURE_TOKENS
 
 
 class Claude(Model):
@@ -130,12 +155,18 @@ class Claude(Model):
                 + [{"type": "tool_use", "id": i, "name": c["tool"], "input": c["inputs"]} for i, c in zip(ids, t["calls"])])
             messages.append({"role": "assistant", "content": content})
             if t["calls"]:
-                user([{"type": "tool_result", "tool_use_id": i, "content": c["text"] or "(empty)", "is_error": c["error"]}
+                user([{"type": "tool_result", "tool_use_id": i, "content": self._content(c), "is_error": c["error"]}
                       for i, c in zip(ids, t["calls"])])
         return {"model": self.model, "system": view.RULES, "messages": messages,
                 "tools": [{"name": n, "description": d["description"], "input_schema": d["schema"]} for n, d in tools.items()],
                 "tool_choice": {"type": "none" if wrap_up else "auto"},
                 "thinking": {"type": "adaptive"}, "cache_control": {"type": "ephemeral"}}
+
+    def _content(self, call):
+        text, images = self.shown(call)
+        if not images or call["error"]:   # Claude takes only text with an error
+            return text
+        return [{"type": "text", "text": text}, *({"type": "image", "source": {"type": "base64", "media_type": i["type"], "data": i["data"]}} for i in images)]
 
     def count_exactly(self, body):
         fields = {k: v for k, v in body.items() if k != "cache_control"}
@@ -203,12 +234,24 @@ class OpenAI(Model):
                     items.append({"role": "assistant", "content": t["text"]})
                 items += [{"type": "function_call", "call_id": i, "name": c["tool"], "arguments": json.dumps(c["inputs"])}
                           for i, c in zip(ids, t["calls"])]
-            items += [{"type": "function_call_output", "call_id": i, "output": ("Error: " if c["error"] else "") + (c["text"] or "(empty)")}
+            items += [{"type": "function_call_output", "call_id": i, "output": self._output(c)}
                       for i, c in zip(ids, t["calls"])]
+            if "base_url" in self.price:
+                items += [{"role": "user", "content": [{"type": "input_text", "text": f"[The picture from {c['tool']} {json.dumps(c['inputs'])}]"}, *found]}
+                          for c in t["calls"] if (found := self._pictures(c))]
         return {"model": self.model, "instructions": view.RULES, "input": items,
                 "tools": [{"type": "function", "name": n, "description": d["description"], "parameters": d["schema"], "strict": False}
                           for n, d in tools.items()],
                 "tool_choice": "none" if wrap_up else "auto", "store": False, "include": ["reasoning.encrypted_content"]}
+
+    def _output(self, call):
+        text = ("Error: " if call["error"] else "") + self.shown(call)[0]
+        # Ollama drops a picture inside a result without saying so, and then the AI makes up what it shows.
+        found = [] if "base_url" in self.price else self._pictures(call)
+        return [{"type": "input_text", "text": text}, *found] if found else text
+
+    def _pictures(self, call):
+        return [{"type": "input_image", "detail": "high", "image_url": f"data:{i['type']};base64,{i['data']}"} for i in self.shown(call)[1]]
 
     def count_exactly(self, body):
         fields = {k: v for k, v in body.items() if k not in ("store", "include")}
@@ -341,6 +384,22 @@ def ollama_models() -> list[str]:
         return []
 
 
+class Ollama(OpenAI):
+    def __init__(self, name: str):
+        super().__init__(name[7:], {"input": 0, "output": 0, "base_url": f"{OLLAMA}/v1"})
+        self.name, self._sees = name, None
+
+    def sees(self) -> bool:
+        if self._sees is None:
+            try:
+                ask = urllib.request.Request(f"{OLLAMA}/api/show", json.dumps({"model": self.model}).encode(), {"Content-Type": "application/json"})
+                with urllib.request.urlopen(ask, timeout=5) as r:
+                    self._sees = "vision" in json.load(r).get("capabilities", ["vision"])
+            except (OSError, ValueError):
+                return True   # can't tell now. Ollama itself will complain
+        return self._sees
+
+
 def make(name: str, prices: dict):
     if name.startswith("rules:"):
         return Rules(Path(name[6:]).expanduser())
@@ -355,9 +414,7 @@ def make(name: str, prices: dict):
         except (OSError, ValueError) as e:
             raise SettingsError(f"{name}: {e}") from None
     if name.startswith("ollama:"):   # runs on this computer, so it costs nothing
-        model = OpenAI(name[7:], {"input": 0, "output": 0, "base_url": f"{OLLAMA}/v1"})
-        model.name = name
-        return model
+        return Ollama(name)
     if name not in prices:
         raise SettingsError(f"vian has no price for {name}, so it can't enforce your money limit. "
                             f"Known models: {', '.join(prices)}. Add others under [prices] in your config file")

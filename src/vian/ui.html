@@ -84,6 +84,7 @@ input, select { font: inherit; color: var(--bone); background: var(--soot); bord
 .work { display: block; color: var(--ash); padding: 3px 0; }
 .work::before { content: "+ "; }
 .work:hover { color: var(--lamp); }
+.picture { display: block; max-width: 100%; max-height: 420px; margin-top: 8px; border: 1px solid var(--seam); }
 #talk > .diff { width: fit-content; max-width: 100%; max-height: 260px; overflow: auto; background: var(--soot); padding: 4px 10px; border-left: 2px solid var(--seam); font-size: 12px; }
 .note { padding: 3px 0; }
 #live { padding: 8px 0; }
@@ -319,7 +320,7 @@ function el(tag, cls, text) {
 // Characters you can't see could disguise what a tool or an AI wrote, so spell them out.
 const hiddenShown = t => visible(String(t).replace(/[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
   c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
-const plain = v => hiddenShown(JSON.stringify(v, null, 2));
+const plain = v => hiddenShown(JSON.stringify(v, (k, x) => k === "data" && typeof x === "string" && x.length > 1000 ? `[${x.length} characters of picture]` : x, 2));
 const visible = t => String(t).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
 const clock = ms => new Date(ms).toLocaleTimeString("en-GB");
 const usd = m => "$" + (m / 1e6).toFixed(4).replace(/\.?0+$/, "");
@@ -460,6 +461,13 @@ function asked(ref) {   // the tool and inputs the AI asked for
   for (const e of rows) if (e.type === "decide.finished") for (const a of e.data.actions || []) if (a.ref === ref) return a;
   return {tool: ref, inputs: null};
 }
+// Only pictures that vian itself decoded and saved again, straight from the journal. The page can't load any other kind.
+function pictures(images) {
+  return (images || []).filter(i => ["image/png", "image/jpeg"].includes(i.type)).map(i => {
+    const p = el("img", "picture"); p.src = `data:${i.type};base64,${i.data}`; p.alt = "What the AI was shown";
+    return p;
+  });
+}
 const WAITS = {approval: "Can it do this?", unknown_result: "Did this happen?", step_limit: "It ran out of steps. Allow more?"};
 
 // Lines taken out and put in, in two colours. Anything else is left as it is.
@@ -477,7 +485,10 @@ function boxFor(e) {
   if (e.type === "decide.finished" && d.kind === "act" && d.say?.trim()) return answered(d.say, modelAt(e.seq), e.time);
   if (e.type === "wait.opened" && d.kind === "reply") return d.result ? answered(d.result, modelAt(e.seq), e.time) : null;
   if (e.type === "wait.opened") return box("wait", WAITS[d.kind], d.preview ? change(d) : plainText(d.tool ? `${d.tool}\n${JSON.stringify(d.inputs, null, 2)}` : d.reason), e.time);
-  if (e.type === "action.finished" && d.result) return box("tool" + (d.effect === "done" ? "" : " bad"), asked(e.ref).tool, plainText(d.result), e.time);
+  if (e.type === "action.finished" && d.result) {
+    const body = el("div"); body.append(plainText(d.result), ...pictures(d.images));
+    return box("tool" + (d.effect === "done" ? "" : " bad"), asked(e.ref).tool, body, e.time);
+  }
   if (e.type === "run.ended" && d.result && !rows.some(x => x.type === "wait.opened" && x.data.kind === "reply")) return answered(d.result, modelAt(e.seq), e.time);
   return null;
 }
@@ -503,6 +514,7 @@ function drawTalk(e) {
   } else {
     addWork(e);
     if (e.type === "action.started" && d.preview) put(change(d));
+    if (d.images) put(boxFor(e));
     if (e.type === "decide.finished" && d.why) put(el("p", "note rust", visible(e.text.replace(/^D\d+ /, "The AI "))));
   }
 }
@@ -659,7 +671,7 @@ async function fillStep(ref, into) {
   into.replaceChildren(...got.parts.map(p => {
     const d = el("details");
     d.dataset.name = p.name; d.open = before.get(p.name) ?? !!p.open;
-    d.append(el("summary", p.bad ? "rust" : "", p.name), el("pre", "", hiddenShown(p.text)));
+    d.append(el("summary", p.bad ? "rust" : "", p.name), el("pre", "", hiddenShown(p.text)), ...pictures(p.images));
     return d;
   }));
   if (!got.parts.length) into.append(el("p", "dim", "Nothing more is known about this step."));

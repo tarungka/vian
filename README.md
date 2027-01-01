@@ -43,6 +43,7 @@ At a terminal the run stays open for replies. Type `/end` to finish, or start it
       key = "EXAMPLE_KEY"      # the name of the variable in your shell
       input = 1.0              # dollars per million tokens
       output = 2.0
+      images = true            # if it can see pictures
 
 With Claude, OpenAI or another service, what vian reads is sent to that provider. Repeat `--model` to add a fallback.
 
@@ -52,6 +53,9 @@ It lists, reads and searches text files in the folder on its own. It asks you be
 command, and shows the lines that would go and come. If the file changes after you approve, it leaves it alone. Choose
 `always allow` to stop being asked about file changes, or about one exact command, for the rest of the chat. For long jobs
 it can keep a to-do list, which the page shows on the right.
+
+It can look at pictures in the folder: PNG, JPEG, GIF, WebP, BMP and TIFF. Big ones are made smaller first. The picture is
+sent to the AI's provider and kept in the journal. An AI that only reads text is told that it can't see it.
 
 The file tools can't open hidden files, but **a command you approve can do anything you can**, so read it first.
 Variables with names that look like secrets are kept from commands. `vian settings` shows everything you can change.

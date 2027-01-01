@@ -3,6 +3,7 @@
 A turn starts with a message from the person and ends when it is their turn again. Nothing here writes anything.
 """
 import json
+import re
 from pathlib import Path
 
 from . import deciders, loop, settings, show, view
@@ -128,7 +129,8 @@ def turn(entries: list[dict], number: int | None, now: int, alive: bool) -> dict
 # What is behind one step
 
 def _pretty(value) -> str:
-    return json.dumps(value, indent=2, ensure_ascii=False)
+    # A picture is millions of letters, which nobody can read
+    return re.sub(r'[A-Za-z0-9+/=]{5000,}', lambda m: f"[{len(m[0])} characters of picture]", json.dumps(value, indent=2, ensure_ascii=False))
 
 
 def _thinking(raw) -> str:
@@ -165,7 +167,7 @@ def _sent(entries: list[dict], e: dict, run_id: str) -> list[dict]:
     lines = []
     for t in turns:
         lines.append(f"{ {'person': 'You', 'decider': 'AI', 'vian': 'vian'}[t['from']] }: {t['text']}".rstrip())
-        lines += [f"  AI asked for {c['tool']} {json.dumps(c['inputs'], ensure_ascii=False)}\n  It got back: {c['text'] or '(empty)'}" for c in t.get("calls", ())]
+        lines += [f"  AI asked for {c['tool']} {json.dumps(c['inputs'], ensure_ascii=False)}\n  It got back: {c['text'] or '(empty)'}{' [and a picture]' * bool(c['images'])}" for c in t.get("calls", ())]
     return out + [{"name": "Conversation it was sent", "text": "\n\n".join(lines)},
                   {"name": "System prompt", "text": body.get("instructions") or body.get("system")},
                   {"name": f"Tools it could use ({len(tools)})", "text": "\n".join(f"{n}: {t['description']}" for n, t in tools.items())},
@@ -204,7 +206,7 @@ def behind(entries: list[dict], ref: str, run_id: str) -> list[dict]:
             else:
                 add(f"Try {d['try']}", "Sent again with the same ID.", open=True)
         elif kind == "action.finished":
-            add("Result", d["result"], open=True, bad=d["effect"] != "done")
+            add("Result", d["result"], open=True, bad=d["effect"] != "done", images=d.get("images", []))
         elif kind == "wait.opened":
             add("Question", d["reason"] + (f"\n{d['tool']} {d.get('preview') or _pretty(d['inputs'])}" if d.get("inputs") is not None else ""), open=True)
         elif kind == "wait.closed":
