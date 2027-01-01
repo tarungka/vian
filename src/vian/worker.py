@@ -63,7 +63,7 @@ def _result(effect: str, text: str, images=()) -> dict:
 
 class Worker:
     def __init__(self, store, receipts, run_id: str, tools: dict[str, Tool], deciders: list, on_entry=lambda s, e: None,
-                 on_note=lambda text: None, family: threading.Lock | None = None):
+                 on_note=lambda text: None, family=None):
         self.store, self.receipts, self.run_id = store, receipts, run_id
         self.tools = {**tools, "open_result": open_result_tool(lambda: self.s), SUBAGENT: subagent_tool()}
         self.family = family or threading.Lock()   # shared by the subagents of one run, so two can't start the same change at once
