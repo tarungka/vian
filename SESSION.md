@@ -283,6 +283,10 @@ chose to start with the loop, kept as a running artifact.
   Tested on Linux only. `can_repeat` marks tools where asking again isn't going in circles.
 - **Real tests use OpenAI** (user, 2027-01-01: "use openai for testing please"). Claude uses `gpt-6-luna` with a limit of
   $0.05 per run.
+- **Preview on the right: planned, put off** (user, 2027-01-01: "plan the preview on the right, leave it in the docs and
+  defer it to be done later"). The user asked about it after seeing the browser in the Codex app. The plan is in
+  `docs/plans/preview.md`. Don't start it until the user says so. A real browser that the AI controls would come after
+  it, as a plan of its own.
 - **Group 5, subagents** (2027-01-01): `start_subagent`. A subagent is a run of its own (`<main run>-<action>`), saved together
   with the main run's entry that starts it, and worked on by threads in the main run's process. One level deep, as in L7.
   A subagent that fails is a result for the AI, not a failed change. "Always allow" in the main chat also holds for its

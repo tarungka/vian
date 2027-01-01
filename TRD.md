@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **1.1 (draft)**, last updated **2027-01-01**.
+> **Running document.** It changes as decisions are made. Version **1.2 (draft)**, last updated **2027-01-01**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -249,6 +249,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Date | Decision | Affects |
 |---|---|---|
+| 2027-01-01 | The debugging page gets a preview of pages the AI builds, later. Planned in [docs/plans/preview.md](docs/plans/preview.md), not started. | None yet |
 | 2026-12-16 | vian is model-agnostic and supports LLMs, decision models and other AI architectures. Robustness is first-class. | G-01 to G-03 |
 | 2026-12-31 | The default journal must not need a database server such as Postgres. vian keeps its own journal in one SQLite file. | R-03, R-04 |
 | 2026-12-31 | An approved action runs exactly as approved. Reads run together and changes run alone. vian writes history summaries, using a model the user chooses. | T-03, P-06 |
@@ -264,6 +265,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2 | 2027-01-01 | Plan added for a preview on the right of the debugging page. Put off for later. |
 | 1.1 | 2027-01-01 | T-10 changed: search works with an OpenAI key. Tools can cost money. |
 | 1.0 | 2027-01-01 | T-13 added and built: subagents. |
 | 0.9 | 2027-01-01 | T-12 added and built: commands that keep running. |

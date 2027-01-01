@@ -113,6 +113,8 @@ can't remove it, so keep reading what you approve.
 
 Shrinking long history, backup and restore commands, and tracing.
 
+Planned for later: [a preview on the right](docs/plans/preview.md), to see a web page while the AI builds it.
+
 ## Working on it
 
     uv run pytest                          # takes over a minute, because it kills vian hundreds of times
