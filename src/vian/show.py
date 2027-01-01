@@ -54,8 +54,8 @@ def words(e: dict) -> str:
     return text
 
 
-def line(e: dict) -> str:
-    return f"{e['seq']:>4}  {time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {words(e)}"
+def line(e: dict, subagent: str = "") -> str:
+    return (f"      subagent {subagent}" if subagent else "") + f"{e['seq']:>4}  {time.strftime('%H:%M:%S', time.localtime(e['time'] / 1000))}  {words(e)}"
 
 
 def timeline(entries: list[dict]) -> list[str]:
@@ -64,7 +64,13 @@ def timeline(entries: list[dict]) -> list[str]:
 
 def question(s: loop.State) -> str:
     """What the person is being asked, with the exact action."""
-    w = s.wait
+    w, mine = s.wait, s.started.get("subagent_of")
+    if mine:
+        return f"Subagent {mine['action']} ({short(mine['name'] or s.started['task'])}) asks:\n" + _question(s, w)
+    return _question(s, w)
+
+
+def _question(s: loop.State, w: dict) -> str:
     if w["kind"] == "reply":
         return clean(w["result"]) if w["result"] else f"{short(w['reason'], 400)}. You can still reply."
     if w["kind"] == "step_limit":

@@ -108,3 +108,10 @@ def test_another_address_never_gets_the_openai_key(monkeypatch):
     assert deciders.OpenAI("x", price).client.api_key == "none"
     assert deciders.OpenAI("x", {**price, "key": "OTHER_KEY"}).client.api_key == "the-other-key"
     assert os.environ["OPENAI_API_KEY"] == deciders.OpenAI("x", {"input": 1, "output": 1}).client.api_key
+
+
+def test_a_resumed_run_keeps_its_time_limit(tmp_path):
+    from tests.conftest import real
+    rt, w = real(["hi"], tmp_path / "work", actions__time_limit="7s")
+    rt.settings.values["actions.time_limit"] = "5m"   # what another vian process would start with
+    assert rt.resume(w.run_id).tools["run_command"].time_limit == "7s"

@@ -5,10 +5,12 @@
 import json
 import os
 import tempfile
+from pathlib import Path
 
 from vian import loop, paths
 
-SCRIPTS = ["allowed", "refund", "blind", "mixed", "circles", "failing", "nonsense", "unsure", "down", "no_key", "greedy", "bad_inputs", "empty", "steps", "wrap_up", "chat"]
+SCRIPTS = ["allowed", "refund", "blind", "mixed", "circles", "failing", "nonsense", "unsure", "down", "no_key", "greedy", "bad_inputs", "empty", "steps", "wrap_up", "chat", "subagents"]
+SUBAGENTS = {"": [[["start_subagent", {"name": "look", "task": "ONE"}], ["start_subagent", {"name": "write", "task": "TWO"}]], "Done."], "ONE": ["one"], "TWO": ["two"]}
 
 
 def main():
@@ -17,9 +19,9 @@ def main():
     for name in SCRIPTS:
         with tempfile.TemporaryDirectory() as home:
             os.environ["VIAN_HOME"] = home
-            from tests.conftest import reply, start
+            from tests.conftest import real, reply, start
             opts = {"steps": {"limits__steps": 3, "person": True, "step_limit__continue_adds": 2}, "chat": {"chat": True}, "wrap_up": {"limits__steps": 3, "step_limit__wrap_up_call": True}}.get(name, {})
-            rt, w = start({"steps": "busy", "wrap_up": "busy", "chat": "allowed"}.get(name, name), **opts)
+            rt, w = real(SUBAGENTS, Path(home) / "work", subagents__at_once=1) if name == "subagents" else start({"steps": "busy", "wrap_up": "busy", "chat": "allowed"}.get(name, name), **opts)
 
             def person(s):
                 if s.wait["kind"] != "reply":
@@ -33,7 +35,7 @@ def main():
         for e in entries:
             e["time"] = 1_000_000 + 100 * e["seq"]
             e["worker"] = "worker_1"
-        text = json.dumps(entries).replace(w.run_id, "run_1")
+        text = json.dumps(entries).replace(w.run_id, "run_1").replace(f"script:{home}/work-script.json", "script:script.json")
         entries = json.loads(text)
         first = entries[0]["data"]
         first["asked_by"], first["folder"] = "someone", "/work"

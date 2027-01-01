@@ -189,10 +189,10 @@ chose to start with the loop, kept as a running artifact.
   `artifacts/loop-comparison/index.html`. Its borrow list is suggestions, not
   decisions.
 - 2026-12-31: the user asked for shrinking long history, parallel actions and
-  helper agents to be designed, and for the five decision-model rules to be
+  subagents to be designed, and for the five decision-model rules to be
   added. All are in v0.3 of the running doc **as proposals**. Core rule within
   one run: many can read at once, only one can change things. The journal never shrinks, only the
-  decider's view. A helper is another run paid from the main run's budget.
+  decider's view. A subagent is another run paid from the main run's budget.
 - Journal design: `artifacts/journal/index.html`. The user asked for it in detail,
   and for it to say that other agents also use plain text files. SQLite and
   J1 to J3 are decided; the rest is proposed. The user asked that restoring an old
@@ -201,7 +201,7 @@ chose to start with the loop, kept as a running artifact.
 - Decision models were removed from the loop design on 2026-12-31, with L8,
   handovers and silent trials. Rules engines and RL policies were not mentioned
   and stay for now.
-- L1 to L7 are all decided. Known gap from L7: nothing stops two helpers from
+- L1 to L7 are all decided. Known gap from L7: nothing stops two subagents from
   clashing or sending the same thing twice, beyond advice to the AI.
 - Implementation plan: `artifacts/implementation/index.html`. The user asked for
   it, with limits such as the step count configurable. Settings live in
@@ -215,7 +215,7 @@ chose to start with the loop, kept as a running artifact.
 - **Built 2026-12-31** (user set the goal: the loop end to end, ready to test):
   plan steps 1 to 4 in `src/vian`, with `spec/` for the port and `tests/`.
   Reads side by side are included. Start with `README.md` and `vian demo`.
-  Not built: long history, helpers, backup and restore commands, tracing.
+  Not built: long history, backup and restore commands, tracing.
   Not tested: real AI services (needs the user's go-ahead to spend) and a real
   power cut. What building changed is listed in the implementation plan.
 - Built-in tools, added so there is something real to try: list, read and write
@@ -258,7 +258,7 @@ chose to start with the loop, kept as a running artifact.
 - The user wants a plan before code for new features ("dont start editing code directly", 2026-12-31).
 - **Tool parity** (user, 2026-12-31): add the tools the other agents have and vian lacks, ordered by effort and
   difficulty: editing part of a file, searching files, a to-do list, web pages, web search, images, background
-  commands, helpers. Planned first, then built as pull requests stacked on PR 1.
+  commands, subagents. Planned first, then built as pull requests stacked on PR 1.
 - **Tool parity, go-ahead** (user, 2027-01-01): "lgtm please implement this end to end and test it". All five groups
   are being built with the plan's suggested picks: a web search service with its own key, and "always allow".
   One pull request per group, each stacked on the one before.
@@ -279,8 +279,13 @@ chose to start with the loop, kept as a running artifact.
   Tested on Linux only. `can_repeat` marks tools where asking again isn't going in circles.
 - **Real tests use OpenAI** (user, 2027-01-01: "use openai for testing please"). Claude uses `gpt-6-luna` with a limit of
   $0.05 per run.
-- Waiting on the user: whether to ask when two helpers try the
-  exact same change (in the plan as a setting, on by default).
+- **Group 5, subagents** (2027-01-01): `start_subagent`. A subagent is a run of its own (`<main run>-<action>`), saved together
+  with the main run's entry that starts it, and worked on by threads in the main run's process. One level deep, as in L7.
+  A subagent that fails is a result for the AI, not a failed change. "Always allow" in the main chat also holds for its
+  subagents; given to a subagent, it holds for that subagent only.
+- **They are called subagents** (user, 2027-01-01), the usual name. Earlier pages and notes say "helpers".
+- vian asks when two subagents try the exact same change (`subagents.ask_on_same_change`, on by default). This was Claude's
+  pick in the plan the user approved. They were asked about it separately and haven't answered.
 
 ## Open questions
 
@@ -316,7 +321,7 @@ These have not been discussed yet. Answer them as the design takes shape.
 | 2026-12-31 | Decision models are removed from the loop design. |
 | 2026-12-31 | The proof of concept is written in Python, then ported to the final language, which is still to be chosen. |
 | 2026-12-31 | Loop limits, such as the number of steps, are configurable settings. |
-| 2026-12-31 | L7: helpers work as in Codex. They get the main run's permissions (never more) and can make changes side by side. |
+| 2026-12-31 | L7: subagents work as in Codex. They get the main run's permissions (never more) and can make changes side by side. |
 | 2026-12-31 | Restoring an old backup must not repeat actions that were already done. |
 
 ## Repo state

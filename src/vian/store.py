@@ -147,8 +147,13 @@ class Store:
         self.db.execute("INSERT INTO journal VALUES (?,?,?,?,1,?,?,?,?)",
                         (run_id, seq, step, kind, ref, now, self.worker, text))
 
-    def save(self, run_id: str, claim_no: int, last_seq: int, rows: list[tuple], summary, used_messages=()) -> int:
-        """Add rows (step, type, ref, data) in one go. `summary` works out the runs line from all entries."""
+    def save(self, run_id: str, claim_no: int, last_seq: int, rows: list[tuple], summary, used_messages=(),
+             subagents=()) -> int:
+        """Add rows (step, type, ref, data) in one go. `summary` works out the runs line from all entries.
+
+        `subagents` are new runs (run_id, title, action, started) that begin in the same save, so there is never one
+        without the other.
+        """
         crash.point("before_save")
         now = now_ms()
         with self.db:
@@ -158,6 +163,11 @@ class Store:
                 raise LostClaim(f"another worker has taken over {run_id}")
             for i, (step, kind, ref, data) in enumerate(rows, 1):
                 self._add(run_id, last_seq + i, step, kind, ref, data, now)
+            for subagent, title, action, started in subagents:
+                self.db.execute("INSERT INTO runs(run_id,title,status,parent_run,parent_action,trace_id,created_at,last_seq) VALUES "
+                                "(?,?,'running',?,?,(SELECT trace_id FROM runs WHERE run_id=?),?,1)",
+                                (subagent, json.loads(self._clean(json.dumps(title[:200]))), run_id, action, run_id, now))
+                self._add(subagent, 1, 0, "run.started", None, started, now)
             line = summary(self.entries(run_id))
             self.db.execute("UPDATE runs SET status=?,outcome=?,reason=?,spent=?,set_aside=?,wake_at=? WHERE run_id=?",
                             (line["status"], line["outcome"], line["reason"], line["spent"], line["set_aside"],
@@ -185,9 +195,17 @@ class Store:
         return out
 
     def runs(self) -> list[dict]:
-        cols = "run_id,title,status,outcome,reason,spent,set_aside,wake_at,owner,claim_until,created_at,last_seq"
+        cols = "run_id,title,status,outcome,reason,spent,set_aside,wake_at,owner,claim_until,created_at,last_seq,parent_run,parent_action"
         return [dict(zip(cols.split(","), row))
                 for row in self.db.execute(f"SELECT {cols} FROM runs ORDER BY created_at, run_id")]
+
+    def main_run(self, run_id: str) -> str:
+        """The run a subagent works for, or the run itself."""
+        row = self.db.execute("SELECT parent_run FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        return row[0] if row and row[0] else run_id
+
+    def subagents(self, run_id: str) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT run_id FROM runs WHERE parent_run=? ORDER BY created_at, rowid", (run_id,))]
 
     def run_ids(self) -> set[str]:
         return {r[0] for r in self.db.execute("SELECT run_id FROM runs")}
@@ -219,6 +237,9 @@ class Store:
         row = self.db.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if not row or row[0] != "ended":
             raise StoreError("only a run that has ended can be deleted")
-        receipts.run_deleted(run_id)
+        if self.main_run(run_id) != run_id:
+            raise StoreError("a subagent is deleted together with the run that started it")
+        for one in [*self.subagents(run_id), run_id]:
+            receipts.run_deleted(one)
         with self.db:
             self.db.execute("DELETE FROM runs WHERE run_id=? AND status='ended'", (run_id,))

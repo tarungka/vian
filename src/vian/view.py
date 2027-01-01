@@ -14,6 +14,11 @@ Ask for actions by calling tools. vian checks each one, may ask the person to ap
 LAST = "You have reached the step limit, so no more actions are possible. Give your best final answer now: what was done, what was not, and what should happen next."
 
 
+SUBAGENT = """You are a subagent. Another AI, working for the same person, gave you the task below. Your answer goes back to that AI, and it is the only thing it sees of your work, so put everything it needs in it. You can't ask questions. If something is missing, do what you can and say what was missing.
+
+"""
+
+
 def result_text(s: loop.State, a: loop.Action) -> str:
     text, limit = a.result, s.setting("history.big_result_chars")
     if len(text) > limit:
@@ -31,7 +36,7 @@ def result_text(s: loop.State, a: loop.Action) -> str:
 
 def build(s: loop.State, wrap_up: bool = False) -> list[dict]:
     """Turns in order. Later turns are only ever added, which keeps provider caches and saved reasoning valid."""
-    turns = [(0, {"from": "person", "text": s.started["task"]})]
+    turns = [(0, {"from": "person", "text": (SUBAGENT if "subagent_of" in s.started else "") + s.started["task"]})]
     turns += [(seq, {"from": "person", "text": text}) for seq, text in s.messages]
     for d in s.decisions:
         if d.kind == "act":

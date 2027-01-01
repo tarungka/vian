@@ -181,3 +181,19 @@ def test_a_picture_is_shown(chrome, tmp_path):
     chrome.click("#all")
     chrome.wait_for_timeout(800)
     assert "characters of picture]" not in chrome.locator("#talk").inner_text()
+
+
+def test_a_subagents_question_is_answered_in_the_main_chat(chrome, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    begin(chrome, work, {"": [[["start_subagent", {"name": "writer", "task": "HELP"}]], "All done."],
+                         "HELP": [[["write_file", {"path": "new", "text": "x"}]], "Wrote it."]})
+    chrome.wait_for_selector("#ask:has-text('Subagent A1 (writer) asks')", timeout=20000)
+    chrome.click("#yes")
+    chrome.wait_for_selector(".box.ai:has-text('All done.')", timeout=20000)
+    assert (work / "new").read_text() == "x"
+    chrome.click(".subagent-row")
+    chrome.wait_for_selector(".box.ai:has-text('Wrote it.')")
+    assert chrome.locator("#delete").is_hidden()
+    chrome.click("text=go to the main run")
+    chrome.wait_for_selector(".box.ai:has-text('All done.')")

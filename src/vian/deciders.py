@@ -341,7 +341,10 @@ class Rules:
 
 
 class Pretend:
-    """A pretend AI that reads its answers from a list. For demos and tests."""
+    """A pretend AI that reads its answers from a list. For demos and tests.
+
+    The list can also be a dict of lists, each used for a task that holds its name. "" is used for any other task.
+    """
     COST = 1000
 
     def __init__(self, name: str, script: list):
@@ -352,12 +355,14 @@ class Pretend:
             raise NoMoney()
         turn = sum(d.kind not in ("open", "lost") for d in s.decisions)
         undone = [a.result for a in s.actions.values() if not a.reads and a.effect not in (None, "done")]
-        return Request({"turn": turn, "wrap_up": wrap_up, "undone": undone[-1:]}, 2 * self.COST)
+        part = next((k for k in self.script if k and k in s.started["task"]), "") if isinstance(self.script, dict) else None
+        return Request({"turn": turn, "wrap_up": wrap_up, "undone": undone[-1:], "part": part}, 2 * self.COST)
 
     def ask(self, request: Request) -> Answer:
         if request.body["wrap_up"]:
             return Answer("finish", self.name, self.COST, result="I ran out of steps before the end.")
-        step = self.script[min(request.body["turn"], len(self.script) - 1)]
+        script = self.script if request.body["part"] is None else self.script[request.body["part"]]
+        step = script[min(request.body["turn"], len(script) - 1)]
         if isinstance(step, str):
             if step and request.body["undone"]:
                 step = f"I could not do everything. The last problem was: {request.body['undone'][0]}"

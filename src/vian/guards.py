@@ -5,8 +5,11 @@ from . import loop
 from .tools import Tool
 
 
-def check(s: loop.State, a: loop.Action, tool: Tool | None, now: int, unexplained: list[dict]) -> dict:
-    """Returns a verdict (allowed, blocked, ask or stop), the rule that decided it, and why."""
+def check(s: loop.State, a: loop.Action, tool: Tool | None, now: int, unexplained: list[dict], twin: str = "") -> dict:
+    """Returns a verdict (allowed, blocked, ask or stop), the rule that decided it, and why.
+
+    `twin` is another subagent that already made this exact change, if there is one.
+    """
     def say(verdict, rule, reason):
         return {"verdict": verdict, "rule": rule, "reason": reason}
 
@@ -47,6 +50,8 @@ def check(s: loop.State, a: loop.Action, tool: Tool | None, now: int, unexplaine
             if r["action"] == a.id or (r["tool"] == a.tool and r["inputs"] == a.digest):
                 return say("ask", "receipt", "a receipt says this was already done, but the journal has no record of it. "
                                              "The database may come from an old backup")
+        if twin:
+            return say("ask", "same change", f"another subagent, {twin}, already did exactly this")
         if s.stale or now - s.last_time > s.started["ask_after_idle_ms"]:
             return say("ask", "idle", "this run sat still for a long time")
     if tool.needs_approval():

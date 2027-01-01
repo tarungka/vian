@@ -24,6 +24,7 @@ from .pretend import Payments
 from .runtime import Runtime, ledger, user
 from .settings import SettingsError
 from .store import Store, StoreError, now_ms
+from .worker import asking_subagent
 
 PAGE = Path(__file__).with_name("ui.html")
 MARKED = Path(__file__).with_name("vendor") / "marked.js"   # reads markdown. The page builds what it shows itself
@@ -114,8 +115,11 @@ class Api:
     def poll(self, q: dict) -> dict:
         store = Store()
         try:
-            runs = [{**{k: r[k] for k in ("run_id", "title", "status", "outcome", "reason", "created_at")},
+            runs = [{**{k: r[k] for k in ("run_id", "title", "status", "outcome", "reason", "created_at", "parent_run", "parent_action")},
                      "spent": show.money(r["spent"]), "pid": self._owner(store, r)} for r in reversed(store.runs())]
+            asking = {r["parent_run"] for r in runs if r["parent_run"] and r["status"] == "paused"}
+            for r in runs:
+                r["asking"] = r["run_id"] in asking and r["status"] == "running"
             out = {"runs": runs, "run": None}
             if q.get("run") and any(r["run_id"] == q["run"] for r in runs):
                 out["run"] = self._detail(store, q["run"], int(q.get("after") or 0), int(q.get("turn") or 0))
@@ -134,25 +138,31 @@ class Api:
 
     def _detail(self, store: Store, run_id: str, after: int, turn: int) -> dict:
         entries = store.entries(run_id)
-        s, run = loop.fold(entries, run_id), self._run(store, run_id)
-        wait = s.wait and {"ref": s.wait["ref"], "for": s.wait.get("digest"), "kind": s.wait["kind"], "question": show.question(s),
-                           "expires_at": s.wait["expires_at"], "always": s.wait.get("always")}
+        s, run, main = loop.fold(entries, run_id), self._run(store, run_id), store.main_run(run_id)
+        asks = s if s.wait or s.ended else asking_subagent(store, run_id) or s   # a subagent's question is shown with the main run too
+        w = asks.wait
+        wait = w and {"run": asks.run_id, "ref": w["ref"], "for": w.get("digest"), "kind": w["kind"], "question": show.question(asks),
+                      "expires_at": w["expires_at"], "always": w.get("always")}
+        subagents = [r for r in store.runs() if r["parent_run"] == run_id]
         todo = next((a.inputs["items"] for a in reversed(s.actions.values()) if a.tool == "update_todo" and a.effect == "done"), [])
         turn_of = {e["seq"]: n for n, part in enumerate(monitor.split(entries), 1) for e in part}
-        owner, mine, now = self._owner(store, run), bool(self.children.alive(run_id)), now_ms()
+        owner, mine, now = self._owner(store, self._run(store, main)), bool(self.children.alive(main)), now_ms()
         return {
-            "now": now, "turn": monitor.turn(entries, turn or None, now, bool(owner) or mine),
+            "now": now, "turn": monitor.turn(entries, turn or None, now, bool(owner) or mine, asks is not s),
             "run_id": run_id, "task": s.started["task"], "status": run["status"], "ended": s.ended, "wait": wait,
             "pid": owner, "mine": mine, "next": loop.next_step(s, now),
             "step": s.step, "steps": s.setting("limits.steps") + s.extra_steps,
             "spent": s.spent, "set_aside": s.set_aside, "money": s.started["money"],
             "worked_ms": s.worked_ms, "time_ms": s.started["time_ms"],
+            "subagent_of": s.started.get("subagent_of"),
+            "subagents": [{"run_id": r["run_id"], "ref": r["parent_action"], "title": r["title"], "spent": show.money(r["spent"]), "pid": owner,
+                         **{k: r[k] for k in ("status", "outcome", "reason")}} for r in subagents],
             "commands": [{"id": c["id"], "command": c["command"], "going": c["status"] == "running", "text": commands.words(c),
                           "output": commands.output(run_id, c["id"], 2000)} for c in commands.every(run_id)],
             "todo": todo, "always": [f"{t} with exactly the same inputs" if rest else t for t, _, rest in (a.partition(":") for a in s.always)], "failures": s.failures, "deciders": s.started["deciders"], "folder": s.started["folder"],
             "inbox": [{"type": m["type"], "text": m["data"].get("text") or m["data"].get("answer", "")} for m in store.inbox(run_id)],
-            "refunds": sum(r["id"].startswith(run_id + ".") for r in Payments(ledger()).sent()) if s.started["pretend"] else None,
-            "output": self.children.output(run_id),
+            "refunds": sum(r["id"].startswith((run_id + ".", run_id + "-")) for r in Payments(ledger()).sent()) if s.started["pretend"] else None,
+            "output": self.children.output(main),
             "last_seq": s.last_seq,
             "entries": [{**e, "text": show.words(e), "turn": turn_of[e["seq"]]} for e in entries if e["seq"] > after]}
 
@@ -176,13 +186,12 @@ class Api:
 
     def _wake(self, store: Store, run_id: str) -> None:
         """Make sure a process is working on the run, so it reads its messages."""
+        for_run, run_id = run_id, store.main_run(run_id)
         with self.children.lock:
-            p = self.children.alive(run_id)
-            if p and self._state(store, run_id).wait:   # it saved the question and is about to exit
-                try:
-                    p.wait(5)
-                except subprocess.TimeoutExpired:
-                    pass
+            until = time.monotonic() + 5
+            # It may have saved a question and be about to exit. If it stays, it reads the message within a second.
+            while self.children.alive(run_id) and store.inbox(for_run) and time.monotonic() < until:
+                time.sleep(0.05)
             if not self.children.alive(run_id) and not self._owner(store, self._run(store, run_id)):
                 self.children.resume(run_id)
 
@@ -195,7 +204,7 @@ class Api:
 
     def resume(self, store: Store, b: dict) -> None:
         s = self._open(store, b)
-        if self._owner(store, self._run(store, s.run_id)):
+        if self._owner(store, self._run(store, store.main_run(s.run_id))):
             raise Refused("a process is already working on this run")
         self._wake(store, s.run_id)
 
@@ -224,7 +233,7 @@ class Api:
         self._wake(store, s.run_id)
 
     def kill(self, store: Store, b: dict) -> None:
-        p = self.children.alive(b.get("run_id"))
+        p = self.children.alive(store.main_run(b.get("run_id")))
         if not p:
             raise Refused("this page can only kill processes that it started")
         os.kill(p.pid, signal.SIGKILL)

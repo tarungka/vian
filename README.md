@@ -86,6 +86,15 @@ Add your own tools with an MCP server, in `~/.vian/config.toml`:
 
 A tool you don't describe gets the strictest treatment: it runs alone and asks first.
 
+## Subagents
+
+The AI can hand pieces of work to subagents: more of the same AI, working side by side, each sending back one answer. They have
+the same tools and need your approval for the same things, never less. A subagent's question shows up in the main chat.
+
+Each is paid from the chat's own money and gets at most a fifth of it. What it doesn't spend comes back. If two subagents want
+to make exactly the same change, vian asks you about the second. You can set how many may run, or let them only read, or
+turn them off: see `subagents` in `vian settings`. Cancelling the chat stops its subagents, and deleting it deletes theirs too.
+
 ## The web
 
 `open_web_page` gets the text of a public page. vian asks you every time, because an address can carry information out.
@@ -100,7 +109,7 @@ can't remove it, so keep reading what you approve.
 
 ## Not built yet
 
-Shrinking long history, helper agents, backup and restore commands, and tracing.
+Shrinking long history, backup and restore commands, and tracing.
 
 ## Working on it
 

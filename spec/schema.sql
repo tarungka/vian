@@ -23,7 +23,7 @@ CREATE TABLE runs (              -- where each run is now
   claim_until   INTEGER,
   created_at    INTEGER NOT NULL,
   CHECK ((status = 'ended') = (outcome IS NOT NULL)),
-  UNIQUE (parent_run, parent_action)          -- never a second helper
+  UNIQUE (parent_run, parent_action)          -- never a second subagent
 ) STRICT;
 
 CREATE TABLE journal (           -- what happened, only ever added to

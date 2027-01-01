@@ -39,8 +39,9 @@ def _over(e: dict) -> bool:
     return e["type"] == "run.ended" or e["type"] == "wait.opened" and e["data"]["kind"] == "reply"
 
 
-def turn(entries: list[dict], number: int | None, now: int, alive: bool) -> dict:
-    """One turn, the latest if `number` is None. `alive` says whether a process is working on the run right now."""
+def turn(entries: list[dict], number: int | None, now: int, alive: bool, asking: bool = False) -> dict:
+    """One turn, the latest if `number` is None. `alive` says whether a process is working on the run right now.
+    `asking` says whether one of its subagents waits for the person."""
     turns = split(entries)
     n = min(max(number or len(turns), 1), len(turns))
     mine, steps, parts = turns[n - 1], {}, []
@@ -109,7 +110,7 @@ def turn(entries: list[dict], number: int | None, now: int, alive: bool) -> dict
     end = over["time"] if over else max(now, before["time"])
     who = None
     if not over:
-        who = busy() if alive or busy() == "you" else "stopped"
+        who = busy() if alive or busy() == "you" else "you" if asking else "stopped"
         part(who, before["time"], end)
     totals = {}
     for p in parts:

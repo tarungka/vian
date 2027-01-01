@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **0.9 (draft)**, last updated **2027-01-01**.
+> **Running document.** It changes as decisions are made. Version **1.0 (draft)**, last updated **2027-01-01**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -88,6 +88,7 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 | T-10 | Web pages are opened as plain text, one approval per address. Only public addresses, checked again after every redirect, with limits on size and time. Web search uses one service with the user's own key, so it works with every model. | ✅ | User, 2027-01-01 (tool plan) |
 | T-11 | Tool results can hold pictures as well as text. Each one is decoded and saved again in a form every provider accepts. An AI that can't see gets a clear error instead. | ✅ | User, 2027-01-01 (tool plan) |
 | T-12 | A command can keep running while vian waits for a person and its own process is gone. It is stopped when its run ends, is cancelled or is deleted. | ✅ | User, 2027-01-01 (tool plan) |
+| T-13 | A subagent is a run with its own journal, started in the same save as the main run's entry. It is paid from the main run's money, can't start subagents, and never has more permission than the main run. | ✅ | User, L7 and 2027-01-01 (tool plan) |
 
 ### 4.3 Memory
 
@@ -255,7 +256,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 | 2026-12-31 | Decision models are removed from the loop design. | G-02, D-05, D-07 |
 | 2026-12-31 | The proof of concept is written in Python, then ported to the final language. | S-04 |
 | 2026-12-31 | Loop limits, such as the number of steps, are configurable settings. | P-01 to P-04 |
-| 2026-12-31 | Helper agents work as in Codex: they get the main run's permissions, never more, and can make changes side by side. T-03 applies within one run. | T-03, C-03 |
+| 2026-12-31 | Subagents work as in Codex: they get the main run's permissions, never more, and can make changes side by side. T-03 applies within one run. | T-03, C-03 |
 | 2026-12-31 | Finished runs are kept until deleted; no encryption in version 1; the journal saves a recipe of what the AI saw. Old backups must not repeat actions. | R-01, R-09 |
 | 2026-12-24 | The architecture follows the layered diagram (§3). The TRD is a running document at `TRD.md`. | G-04 |
 
@@ -263,6 +264,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 1.0 | 2027-01-01 | T-13 added and built: subagents. |
 | 0.9 | 2027-01-01 | T-12 added and built: commands that keep running. |
 | 0.8 | 2027-01-01 | T-11 added and built: pictures. |
 | 0.7 | 2027-01-01 | T-10 added and built: web pages and web search. |

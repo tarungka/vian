@@ -18,6 +18,7 @@ from .pretend import Payments
 from .runtime import Runtime, ledger, user
 from .settings import SettingsError
 from .store import LostClaim, StoreError
+from .worker import asking_subagent
 from .tools import NotSent
 
 DEMOS = {
@@ -42,7 +43,7 @@ def fail(text) -> int:
 
 
 def find(store, wanted: str) -> str:
-    runs = [r["run_id"] for r in store.runs()]
+    runs = [r["run_id"] for r in store.runs() if not r["parent_run"] or r["run_id"] == wanted]
     if wanted == "last" and runs:
         return runs[-1]
     hits = [r for r in runs if r == wanted] or [r for r in runs if wanted in r]
@@ -117,6 +118,9 @@ def drive(rt: Runtime, worker) -> int:
         return fail(f"stopped safely: {e}\nCarry on with: {command('resume ' + run_id)}")
     if s is None:
         return fail(f"another vian is working on {run_id}")
+    s = s if s.wait or s.ended else asking_subagent(rt.store, run_id) or s
+    if not s.wait and not s.ended:
+        return fail(f"stopped early. Carry on with: {command('resume ' + run_id)}")
     if s.wait and s.wait["kind"] == "reply":
         print(f"\n{show.question(s)}\n\nReply with: {command('say ' + run_id)} \"...\"   (or close)\nThen: {command('resume ' + run_id)}")
         return 0
@@ -143,7 +147,7 @@ def options(args) -> dict:
 
 def runtime(args=None, opts=None) -> Runtime:
     return Runtime(Path(args.folder) if args and getattr(args, "folder", None) else None, opts,
-                   lambda s, e: print(show.line(e), flush=True), lambda t: print(f"      … {t}", flush=True))
+                   lambda s, e: print(show.line(e, s.started.get("subagent_of", {}).get("action", "")), flush=True), lambda t: print(f"      … {t}", flush=True))
 
 
 def cmd_run(args) -> int:
@@ -172,19 +176,23 @@ def cmd_runs(args) -> int:
     rt = runtime()
     for r in rt.store.runs():
         state = r["reason"] and f"{r['outcome']}: {r['reason']}".replace("_", " ") or ("waiting for you" if r["status"] == "paused" else "not finished")
+        if r["parent_run"]:
+            state = f"  subagent {r['parent_action']}, {state}"
         print(f"{r['run_id']}  {state:<32} {show.money(r['spent']):>9}  {show.short(r['title'], 60)}")
     return 0
 
 
 def cmd_show(args) -> int:
     rt = runtime()
-    entries = rt.store.entries(find(rt.store, args.run))
+    run_id = find(rt.store, args.run)
+    entries = rt.store.entries(run_id)
     if args.json:
         for e in entries:
             print(json.dumps(e))
         return 0
     print("\n".join(show.timeline(entries)))
     s = loop.fold(entries)
+    s = s if s.wait or s.ended else asking_subagent(rt.store, run_id) or s
     if s.wait:
         print(f"\n{show.question(s)}")
     elif s.ended and s.ended["result"]:
@@ -196,6 +204,7 @@ def cmd_answer(args) -> int:
     rt = runtime()
     run_id = find(rt.store, args.run)
     s = loop.fold(rt.store.entries(run_id), run_id)
+    s = s if s.wait or s.ended else asking_subagent(rt.store, run_id) or s
     what = {"approve": "approved", "reject": "rejected", "continue": "approved", "close": "closed"}.get(args.command) or args.happened.replace("-", "_")
     fits = {"approve": "approval", "reject": "approval", "continue": "step_limit", "close": "reply", "settle": "unknown_result"}[args.command]
     if not s.wait or (s.wait["kind"] != fits and not (args.command == "reject" and s.wait["kind"] == "step_limit")):

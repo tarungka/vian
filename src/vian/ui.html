@@ -182,6 +182,10 @@ main:not(:has(#chat:not([hidden]))) :is(#life, #life-switch) { display: none; }
 #facts h3 { margin: 0 0 6px; font: 700 15px/1.3 var(--typed); color: var(--lamp); }
 .todo { list-style: none; margin: 0 0 18px; padding: 0; }
 .todo li { padding-left: 4ch; text-indent: -4ch; overflow-wrap: anywhere; }
+.run.subagent { padding-left: 34px; font-size: 12px; }
+.subagent-row { display: block; width: 100%; text-align: left; padding: 4px 0; }
+.subagent-row b { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.subagent-row:hover b { color: var(--lamp); }
 #facts .command { margin: 0 0 4px; overflow-wrap: anywhere; }
 #facts .command .dim { display: block; }
 #facts .command + button { margin-bottom: 8px; }
@@ -366,14 +370,17 @@ function open(id) {
 
 function status(r) {
   if (r.status === "ended") return [r.outcome === "finished" ? "moss" : "rust", r.outcome.replace("_", " ") + ": " + r.reason];
-  if (r.status === "paused") return ["lamp", "waiting for you"];
+  if (r.status === "paused" || r.asking) return ["lamp", "waiting for you"];
   return r.pid ? ["moss", "running, pid " + r.pid] : ["rust", "stopped partway"];
 }
 
 function drawRuns(runs) {
   const focused = document.activeElement?.dataset?.run;
-  $("list").replaceChildren(...runs.map(r => {
-    const b = el("button", "run"), [cls, text] = status(r);
+  // Subagents are listed under the run that started them, while you look at any of that family
+  const main = runs.find(r => r.run_id === run)?.parent_run || run, shown = [];
+  for (const r of runs) if (!r.parent_run) shown.push(r, ...runs.filter(h => h.parent_run === r.run_id && r.run_id === main).reverse());
+  $("list").replaceChildren(...shown.map(r => {
+    const b = el("button", r.parent_run ? "run subagent" : "run"), [cls, text] = status(r);
     b.dataset.run = r.run_id;
     b.setAttribute("aria-current", r.run_id === run);
     b.append(el("b", "", visible(r.title)), el("span", cls, text), el("span", "dim", "  " + r.spent));
@@ -649,6 +656,7 @@ function nowLine(t, now) {
   const open = t.steps.filter(s => s.state === "open"), s = open.find(s => s.who === t.who);
   const names = open.filter(s => s.who === "tool").map(s => s.name).join(", "), took = s && long(Math.max(0, now - s.start));
   if (t.who === "stopped") return ["rust", "No process is working on this. Resume to carry on."];
+  if (t.who === "you" && !s) return ["lamp", "A subagent is waiting for you"];
   if (t.who === "you") return ["lamp", `Waiting for you, ${took}: ${s.name}`];
   if (t.who === "ai") return ["lamp", `${s.name} is thinking, ${took}`];
   if (t.who === "tool") return ["moss", `Running ${names}, ${took}` + (s.limit_ms ? ` of ${long(s.limit_ms)} at most` : "")];
@@ -760,8 +768,8 @@ function drawFacts(r) {
   for (const t of r.todo) list.append(el("li", {done: "dim", doing: "lamp", todo: ""}[t.state], hiddenShown(`${{done: "[x]", doing: "[>]", todo: "[ ]"}[t.state]} ${t.text}`)));
   const dl = el("dl"), add = (name, value, cls) => dl.append(el("dt", "", name), el("dd", cls, visible(value)));
   const {do: next, ...rest} = r.next;
-  const waiting = r.pid && {count_lost_answer: "waiting for the AI", settle: "waiting for the action"}[next];
-  add(waiting ? "Right now" : "Next, the loop will", waiting || next.replaceAll("_", " ") + (rest.wait ? " for you" : rest.actions ? " " + rest.actions.map(a => r.turn?.steps.find(s => s.ref === a)?.name || a).join(", ") : rest.reason ? ": " + rest.reason : ""), "lamp");
+  const waiting = r.pid && {count_lost_answer: "waiting for the AI", settle: "waiting for the action", subagents: "waiting for its subagents"}[next];
+  add(waiting ? "Right now" : "Next, the loop will", waiting || (next === "subagents" ? "carry on with its subagents:" : next.replaceAll("_", " ")) + (rest.wait ? " for you" : rest.actions ? " " + rest.actions.map(a => r.turn?.steps.find(s => s.ref === a)?.name || a).join(", ") : rest.reason ? ": " + rest.reason : ""), "lamp");
   if (r.always.length) add("Allowed without asking", [...new Set(r.always)].join("\n"), "lamp");
   add("Process", r.pid ? `${r.pid}${r.mine ? "" : ", started elsewhere"}` : "none", r.pid ? "moss" : "");
   add(`Steps, ${r.step} of ${r.steps}`, gauge(r.step, r.steps));
@@ -774,6 +782,17 @@ function drawFacts(r) {
   add("Folder", r.folder);
   add("Run", r.run_id);
   const parts = r.todo.length ? [el("h3", "", `To do, ${r.todo.filter(t => t.state === "done").length} of ${r.todo.length} done`), list, dl] : [dl];
+  const link = (text, to) => { const b = el("button", "act", text); b.onclick = () => open(to); return b; };
+  if (r.subagent_of) parts.unshift(el("h3", "", `Subagent ${r.subagent_of.action}`), link("go to the main run", r.subagent_of.run));
+  if (r.subagents.length) {
+    parts.splice(-1, 0, el("h3", "", "Subagents"));
+    for (const h of r.subagents) {
+      const b = el("button", "subagent-row"), [cls, text] = status(h);
+      b.append(el("b", "", visible(h.title)), el("span", cls, h.status === "running" && h.pid ? "working" : text), el("span", "dim", "  " + h.spent));
+      b.onclick = () => open(h.run_id);
+      parts.splice(-1, 0, b);
+    }
+  }
   if (r.commands.length) {
     parts.splice(-1, 0, el("h3", "", "Commands it started"));
     for (const c of r.commands) {
@@ -801,22 +820,22 @@ function drawDesk(r) {
   ask.hidden = !w || turn;
   $("close").hidden = !turn;
   if (turn) $("close").onclick = () => act("answer", {wait: w.ref, for: w.for, answer: "closed"});
-  if (w && !turn && ask.dataset.wait !== w.ref) {
-    ask.dataset.wait = w.ref;
+  if (w && !turn && ask.dataset.wait !== w.run + w.ref) {
+    ask.dataset.wait = w.run + w.ref;
     $("question").replaceChildren(...diffed(w.question.replace(/^A\d+ /, "")));
     $("always").hidden = !w.always;
-    $("always").textContent = `always allow ${w.always} in this chat`;
+    $("always").textContent = `always allow ${w.always} ${/^Subagent /.test(w.question) ? "by this subagent" : "in this chat"}`;
     const [yes, no] = {approval: ["approve", "reject"], unknown_result: ["it happened", "it didn't"], step_limit: ["allow more", "stop here"]}[w.kind];
     $("yes").textContent = yes; $("no").textContent = no;
     const [a, b] = w.kind === "unknown_result" ? ["done", "not_done"] : ["approved", "rejected"];
-    const send = (answer, always) => act("answer", {wait: w.ref, for: w.for, answer, always, note: $("note").value}).then(ok => { if (ok) $("note").value = ""; });
+    const send = (answer, always) => act("answer", {run_id: w.run, wait: w.ref, for: w.for, answer, always, note: $("note").value}).then(ok => { if (ok) $("note").value = ""; });
     $("yes").onclick = () => send(a); $("no").onclick = () => send(b); $("always").onclick = () => send(a, true);
   }
   const ended = r.status === "ended";
   $("say").hidden = $("cancel").hidden = ended;
   $("resume").hidden = ended || !!r.pid || r.mine || !!w;
   $("kill").hidden = !r.mine;
-  $("delete").hidden = !ended;
+  $("delete").hidden = !ended || !!r.subagent_of;   // subagents go together with the main run
 }
 
 let ticking = false;
@@ -836,7 +855,7 @@ async function tick() {
         for (const v of ["chat", "turn", "tape"]) { $(v).hidden = v !== view; $("see-" + v).setAttribute("aria-pressed", v === view); }
         $("tabs").hidden = false; $("codes").hidden = view !== "tape"; $("pick").hidden = !turn;
         $("task").textContent = $("task").title = visible(r.task);
-        const [cls, text] = status({...r, outcome: r.ended?.outcome, reason: r.ended?.reason});
+        const [cls, text] = status({...r, asking: r.wait && r.wait.run !== r.run_id, outcome: r.ended?.outcome, reason: r.ended?.reason});
         $("status").className = cls; $("status").textContent = text;
         working = !!r.pid;
         drawDesk(r); drawTape(r); drawTurn(r); drawLive(r); drawFacts(r);

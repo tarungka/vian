@@ -31,6 +31,9 @@ class Action:
     images: list = field(default_factory=list)   # [{"type", "data"}], the data in base64
     skipped: bool = False
     rejected: bool = False
+    subagent: bool = False     # the work is done by a subagent: another run, with its own journal
+    run: str | None = None   # that run, once it has started
+    set_aside: int = 0       # the money it was given
 
 
 @dataclass
@@ -68,6 +71,9 @@ class State:
     waits: int = 0
     turn: int = 0                   # in a chat, the entry where the person's latest turn began
     closed: dict | None = None      # in a chat, the last answer, once the person has closed the chat
+    subagents: int = 0                # started so far
+    subagents_open: int = 0                # open now
+    subagent_ms: int = 0              # time already counted for the subagents that are open together
     always: dict = field(default_factory=dict)   # what a person always allows in this run -> the wait where they said so
     failures: int = 0
     unreadable: int = 0
@@ -93,8 +99,8 @@ def apply(s: State, e: dict) -> None:
     d, ref, kind = e["data"], e["ref"], e["type"]
     gap = max(0, e["time"] - s.last_time) if s.last_time else 0
     waiting_for_person = s.wait is not None
-    # Time only counts while one process was working. Waiting for a person, or for a restart, is free.
-    if e["worker"] == s.last_worker and not waiting_for_person:
+    # Time only counts while one process was working. Waiting for a person, or for a restart, is free. Subagents count their own.
+    if e["worker"] == s.last_worker and not waiting_for_person and not s.subagents_open:
         s.worked_ms += gap
     if s.started and gap > s.started["ask_after_idle_ms"]:
         s.stale = True
@@ -102,7 +108,7 @@ def apply(s: State, e: dict) -> None:
     s.step = max(s.step, e["step"])
 
     if kind == "run.started":
-        s.started = d
+        s.started, s.always = d, dict(d.get("always", {}))   # a subagent starts with what the main run may always do
     elif kind == "input.received":
         if d["kind"] == "cancel":
             s.cancelled = True
@@ -123,7 +129,7 @@ def apply(s: State, e: dict) -> None:
             s.unreadable = 0
             for a in d["actions"]:
                 s.actions[a["ref"]] = Action(a["ref"], a["id"], a["tool"], a["inputs"], a["digest"], a["reads"],
-                                             a["call_id"], ref, e["seq"])
+                                             a["call_id"], ref, e["seq"], subagent=a.get("subagent", False))
         elif d["kind"] == "unreadable":
             s.unreadable += 1
     elif kind == "check.finished":
@@ -156,8 +162,17 @@ def apply(s: State, e: dict) -> None:
     elif kind == "action.started":
         a = s.actions[ref]
         a.status, a.tries, a.started_at, a.time_limit_ms = "open", d["try"], e["time"], d["time_limit_ms"]
+        if a.subagent:
+            a.run, a.set_aside = d["subagent_run"], d["money"]
+            s.set_aside += a.set_aside
+            s.subagents, s.subagents_open = s.subagents + 1, s.subagents_open + 1
     elif kind == "action.finished":
         a = s.actions[ref]
+        if a.subagent and a.status == "open":   # what it didn't spend comes back
+            s.set_aside, s.spent = s.set_aside - a.set_aside, s.spent + d["cost"]
+            s.worked_ms += max(0, d["worked_ms"] - s.subagent_ms)   # side by side, so only the longest counts
+            s.subagents_open -= 1
+            s.subagent_ms = max(s.subagent_ms, d["worked_ms"]) if s.subagents_open else 0
         a.status, a.effect, a.result, a.images = "finished", d["effect"], d["result"], d.get("images", [])
         a.skipped, a.rejected = d.get("skipped", False), d.get("rejected", False)
         if a.effect == "done" and not d.get("failed"):
@@ -225,6 +240,8 @@ def _next_step(s: State, now: int) -> dict:
         return {"do": "count_lost_answer", "decision": s.decisions[-1].ref}
     for a in s.actions.values():
         if a.status == "open" and not a.reads:
+            if a.subagent:   # also when cancelled: the subagents have to stop first
+                return {"do": "subagents", "actions": [b.ref for b in s.actions.values() if b.subagent and b.status == "open"]}
             return {"do": "settle", "action": a.ref}
 
     # 2. Someone asked to stop.
@@ -254,9 +271,9 @@ def _next_step(s: State, now: int) -> dict:
             if any(a.status == "finished" and not a.reads and a.effect != "done" for a in mine):
                 return {"do": "skip", "actions": [a.ref for a in left], "why": "an earlier change did not go through"}
             group = [left[0]]
-            if left[0].reads:
+            if left[0].reads or left[0].subagent:
                 for a in mine[mine.index(left[0]) + 1:]:
-                    if not a.reads:
+                    if (a.reads, a.subagent) != (left[0].reads, left[0].subagent):
                         break
                     if a.status != "finished":
                         group.append(a)

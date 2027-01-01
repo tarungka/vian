@@ -17,7 +17,7 @@ type = "money"
 min = 0.01
 max = 100000
 project = "lower"
-help = "The most one run may spend, helpers included. You must set this."
+help = "The most one run may spend, subagents included. You must set this."
 
 [limits.time]
 required = true
@@ -118,63 +118,56 @@ max = 50
 project = "lower"
 help = "Reads that run side by side. 1 means one by one."
 
-[helpers.enabled]
+[subagents.enabled]
 default = true
 type = "bool"
 project = "stricter"
-later = true
-help = "Allow the AI to start helpers"
+help = "Allow the AI to start subagents"
 
-[helpers.at_once]
+[subagents.at_once]
 default = 3
 type = "int"
 min = 1
 max = 20
 project = "lower"
-later = true
-help = "Helpers working at the same time"
+help = "Subagents working at the same time"
 
-[helpers.per_run]
+[subagents.per_run]
 default = 10
 type = "int"
 min = 1
 max = 200
 project = "lower"
-later = true
-help = "Helpers one run may start in total"
+help = "Subagents one run may start in total"
 
-[helpers.steps]
+[subagents.steps]
 default = 30
 type = "int"
 min = 1
 max = 10000
 project = "lower"
-later = true
-help = "Step limit for each helper"
+help = "Step limit for each subagent"
 
-[helpers.money_share]
+[subagents.money_share]
 default = 0.2
 type = "share"
 min = 0.01
 max = 1
 project = "lower"
-later = true
-help = "The most of the run’s money one helper may get. 0.20 is 20%."
+help = "The most of the run’s money one subagent may get. 0.20 is 20%."
 
-[helpers.permissions]
+[subagents.permissions]
 default = "same"
 type = "choice"
 choices = ["same", "read_only"]
 project = "stricter"
-later = true
 help = "Same as the main run, or reading only"
 
-[helpers.ask_on_same_change]
+[subagents.ask_on_same_change]
 default = true
 type = "bool"
 project = "no"
-later = true
-help = "Stop and ask if two helpers try the exact same change"
+help = "Stop and ask if two subagents try the exact same change"
 
 [history.shrink_at]
 default = 0.8

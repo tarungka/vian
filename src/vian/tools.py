@@ -524,11 +524,11 @@ def look_up(tool: Tool, all_tools: dict[str, Tool], action_id: str) -> bool | No
 
     The lookup tool must answer with JSON holding "found": true or false. Anything else counts as "can't tell".
     """
-    helper = all_tools.get(tool.lookup_with)
-    if tool.lookup == "none" or helper is None or not helper.only_reads:
+    subagent = all_tools.get(tool.lookup_with)
+    if tool.lookup == "none" or subagent is None or not subagent.only_reads:
         return None
     try:
-        ok, text, *_ = timed(lambda: helper.call({tool.id_input: action_id}, 30), 31)
+        ok, text, *_ = timed(lambda: subagent.call({tool.id_input: action_id}, 30), 31)
         found = json.loads(text)["found"] if ok else None
     except Exception:
         return None

@@ -138,8 +138,8 @@ def test_a_message_reopens_a_finished_answer():
     rt, w = start("allowed")
     real = w._save
 
-    def save(*rows, messages=()):
-        real(*rows, messages=messages)
+    def save(*rows, messages=(), **more):
+        real(*rows, messages=messages, **more)
         if w.s.decisions and w.s.decisions[-1].kind == "finish" and not w.s.messages:
             rt.store.send(w.run_id, "message", "tester", {"text": "one more thing"})
     w._save = save

@@ -9,7 +9,7 @@ from .receipts import Receipts
 from .settings import SettingsError, micros, seconds
 from .store import Store
 from .tools import install
-from .worker import Worker, open_result_tool
+from .worker import SUBAGENT, Worker, subagent_tool, open_result_tool
 
 KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 
@@ -33,10 +33,10 @@ class Runtime:
         self.on_entry, self.on_note = on_entry or (lambda s, e: None), on_note or (lambda text: None)
         self.servers = []
 
-    def _tools(self, folder: Path, pretend: bool, run_id: str) -> dict:
+    def _tools(self, folder: Path, pretend: bool, run_id: str, limit: str) -> dict:
         if pretend:
             return Payments(ledger()).tools(os.environ.get("VIAN_PRETEND_LIMIT", "3s"))
-        found, self.servers, secrets = install(self.settings.extra["tools"], folder, self.settings["actions.time_limit"])
+        found, self.servers, secrets = install(self.settings.extra["tools"], folder, limit)
         self.store.secrets |= {k: v for k, v in secrets.items() if len(v) >= 8}
         return found | {t.name: t for t in commands.tools(run_id, folder)}
 
@@ -54,8 +54,10 @@ class Runtime:
         makers = self._deciders(names)
         pretend = any(n.startswith("pretend:") for n in names)
         run_id = self.store.new_run_id()
-        tools = self._tools(self.folder, pretend, run_id)
+        tools = self._tools(self.folder, pretend, run_id, self.settings["actions.time_limit"])
         shown = {**tools, "open_result": open_result_tool(lambda: None)}
+        if self.settings["subagents.enabled"] and not pretend:
+            shown[SUBAGENT] = subagent_tool()
         self.store.create_run(task, {
             "task": task, "asked_by": user(), "person": person, "chat": chat, "folder": str(self.folder), "pretend": pretend, "deciders": names,
             "tools": {n: t.describe() for n, t in shown.items() if n[0] != "_"}, "settings": self.settings.values,
@@ -64,8 +66,11 @@ class Runtime:
         return Worker(self.store, self.receipts, run_id, tools, makers, self.on_entry, self.on_note)
 
     def resume(self, run_id: str) -> Worker:
+        run_id = self.store.main_run(run_id)   # a subagent is always worked on by the run that started it
         first = loop.fold(self.store.entries(run_id)[:1]).started
-        tools = self._tools(Path(first["folder"]), first["pretend"], run_id)
+        # The limit the run began with, as for its other settings
+        limit = first["settings"].get("actions.time_limit", self.settings["actions.time_limit"])
+        tools = self._tools(Path(first["folder"]), first["pretend"], run_id, limit)
         return Worker(self.store, self.receipts, run_id, tools, self._deciders(first["deciders"]), self.on_entry, self.on_note)
 
     def _deciders(self, names):
@@ -76,8 +81,10 @@ class Runtime:
         return [deciders.make(n, prices) for n in names]
 
     def delete(self, run_id: str) -> None:
+        family = [*self.store.subagents(run_id), run_id]
         self.store.delete(run_id, self.receipts)
-        commands.forget(run_id)
+        for one in family:
+            commands.forget(one)
 
     def close(self):
         for server in self.servers:
