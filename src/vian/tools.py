@@ -482,8 +482,11 @@ def install(config: dict, folder: Path, default_limit: str) -> tuple[dict[str, T
     """All tools for a run: the built-in ones plus those from [tools] in your config file."""
     command = run_command(folder)
     command.time_limit = default_limit
-    tools = {t.name: t for t in [*Files(folder).tools(), command, update_todo()]}
-    servers, secrets = [], {}
+    from . import web
+    key = os.environ.get(web.SEARCH_KEY)   # no key, no search tool
+    found = [*Files(folder).tools(), command, update_todo(), web.open_web_page(), *([web.search_web(key)] if key else [])]
+    tools = {t.name: t for t in found}
+    servers, secrets = [], {web.SEARCH_KEY: key} if key else {}
     try:
         for name, body in config.items():
             command = body.get("command") if isinstance(body, dict) else None

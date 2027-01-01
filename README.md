@@ -78,6 +78,18 @@ Add your own tools with an MCP server, in `~/.vian/config.toml`:
 
 A tool you don't describe gets the strictest treatment: it runs alone and asks first.
 
+## The web
+
+`open_web_page` gets the text of a public page. vian asks you every time, because an address can carry information out.
+Addresses on your own computer or network are refused, also when a page sends vian on to one. Pages behind a login, or
+that only work in a real browser, won't open.
+
+`search_web` uses [Brave Search](https://brave.com/search/api/), with any model. Get a key there and put it in your shell
+as `BRAVE_API_KEY`. Without one, the AI isn't offered the tool. It asks first, or you can always allow searches in a chat.
+
+What a page says is given to the AI as information, not instructions. That lowers the risk of a page tricking it, but
+can't remove it, so keep reading what you approve.
+
 ## Not built yet
 
 Shrinking long history, helper agents, backup and restore commands, and tracing.
