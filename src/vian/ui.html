@@ -84,6 +84,7 @@ input, select { font: inherit; color: var(--bone); background: var(--soot); bord
 .work { display: block; color: var(--ash); padding: 3px 0; }
 .work::before { content: "+ "; }
 .work:hover { color: var(--lamp); }
+#talk > .diff { width: fit-content; max-width: 100%; max-height: 260px; overflow: auto; background: var(--soot); padding: 4px 10px; border-left: 2px solid var(--seam); font-size: 12px; }
 .note { padding: 3px 0; }
 #live { padding: 8px 0; }
 #live:empty { display: none; }
@@ -177,6 +178,9 @@ main:not(:has(#chat:not([hidden]))) :is(#life, #life-switch) { display: none; }
 #facts dl { margin: 0; }
 #facts dt { color: var(--ash); margin-top: 11px; }
 #facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#facts h3 { margin: 0 0 6px; font: 700 15px/1.3 var(--typed); color: var(--lamp); }
+.todo { list-style: none; margin: 0 0 18px; padding: 0; }
+.todo li { padding-left: 4ch; text-indent: -4ch; overflow-wrap: anywhere; }
 #facts details { margin-top: 14px; }
 #facts summary { cursor: pointer; color: var(--ash); }
 #facts .raw { margin-top: 6px; padding: 8px; }
@@ -246,7 +250,7 @@ details label { margin-top: 10px; }
         <datalist id="kills"></datalist>
       </details>
       <button class="act" type="submit">start</button>
-      <p class="dim">It reads files freely. It asks you before it writes a file or runs a command.</p>
+      <p class="dim">It reads and searches files freely. It asks you before it changes a file or runs a command.</p>
     </form>
 
     <div id="top" hidden>
@@ -278,7 +282,7 @@ details label { margin-top: 10px; }
       <div id="ask" hidden>
         <h3>vian needs you</h3>
         <pre id="question"></pre>
-        <div class="line"><button class="act" id="yes"></button><button class="act" id="no"></button><input id="note" aria-label="Note to go with your answer" placeholder="note (optional)"></div>
+        <div class="line"><button class="act" id="yes"></button><button class="act" id="no"></button><button class="act" id="always" hidden></button><input id="note" aria-label="Note to go with your answer" placeholder="note (optional)"></div>
       </div>
       <form class="line" id="say"><span class="prompt" aria-hidden="true">&gt;</span><textarea id="text" rows="1" aria-label="Message to the run" placeholder="type a message" title="Enter sends. Shift+Enter starts a new line." autocomplete="off"></textarea><button class="act" type="submit">send</button></form>
       <div class="line">
@@ -458,6 +462,13 @@ function asked(ref) {   // the tool and inputs the AI asked for
 }
 const WAITS = {approval: "Can it do this?", unknown_result: "Did this happen?", step_limit: "It ran out of steps. Allow more?"};
 
+// Lines taken out and put in, in two colours. Anything else is left as it is.
+function diffed(text) {
+  const inDiff = /^(@@ line \d+ @@|\(a new file\))$/m.test(text);
+  return text.split("\n").map((l, i, all) => el("span", inDiff && l[0] === "+" ? "moss" : inDiff && l[0] === "-" ? "rust" : "", hiddenShown(l) + (i < all.length - 1 ? "\n" : "")));
+}
+function change(d) { const pre = el("pre", "plain"); pre.className = "plain diff"; pre.append(...diffed(`${d.tool} ${JSON.stringify(d.inputs.path)}\n${d.preview}`)); return pre; }
+
 // The box an entry gets in the journal, if it has one.
 function boxFor(e) {
   const d = e.data;
@@ -465,7 +476,7 @@ function boxFor(e) {
   if (e.type === "input.received" && d.text) return yours(d.text, e.time);
   if (e.type === "decide.finished" && d.kind === "act" && d.say?.trim()) return answered(d.say, modelAt(e.seq), e.time);
   if (e.type === "wait.opened" && d.kind === "reply") return d.result ? answered(d.result, modelAt(e.seq), e.time) : null;
-  if (e.type === "wait.opened") return box("wait", WAITS[d.kind], plainText(d.tool ? `${d.tool}\n${JSON.stringify(d.inputs, null, 2)}` : d.reason), e.time);
+  if (e.type === "wait.opened") return box("wait", WAITS[d.kind], d.preview ? change(d) : plainText(d.tool ? `${d.tool}\n${JSON.stringify(d.inputs, null, 2)}` : d.reason), e.time);
   if (e.type === "action.finished" && d.result) return box("tool" + (d.effect === "done" ? "" : " bad"), asked(e.ref).tool, plainText(d.result), e.time);
   if (e.type === "run.ended" && d.result && !rows.some(x => x.type === "wait.opened" && x.data.kind === "reply")) return answered(d.result, modelAt(e.seq), e.time);
   return null;
@@ -484,12 +495,14 @@ function drawTalk(e) {
   } else if (e.type === "wait.closed") {
     const w = rows.findLast(x => x.type === "wait.opened" && x.ref === e.ref)?.data;
     if (w && w.kind !== "reply") {
-      const what = w.tool ? `${w.tool} ${JSON.stringify(w.inputs)}` : "more steps";
+      const what = w.preview ? `${w.tool} ${w.inputs.path}` : w.tool ? `${w.tool} ${JSON.stringify(w.inputs)}` : "more steps";
       const did = {approved: "You approved", rejected: "You rejected", done: "You said this happened:", not_done: "You said this didn't happen:"}[d.answer] || d.answer.replaceAll("_", " ") + ":";
-      put(el("p", "note " + (d.answer === "rejected" ? "rust" : "moss"), hiddenShown(`${did} ${what}${d.note ? `. ${d.note}` : ""}`)));
+      put(el("p", "note " + (d.answer === "rejected" ? "rust" : "moss"), hiddenShown(`${did} ${what}${d.always ? `, and ${d.always} from now on` : ""}${d.note ? `. ${d.note}` : ""}`)));
+      if (w.preview) put(change(w));
     }
   } else {
     addWork(e);
+    if (e.type === "action.started" && d.preview) put(change(d));
     if (e.type === "decide.finished" && d.why) put(el("p", "note rust", visible(e.text.replace(/^D\d+ /, "The AI "))));
   }
 }
@@ -727,10 +740,13 @@ function drawFacts(r) {
   if (now === lastFacts) return;
   lastFacts = now;
   const opened = [...$("facts").querySelectorAll("details[open]")].map(d => d.dataset.name);
+  const list = el("ul", "todo");
+  for (const t of r.todo) list.append(el("li", {done: "dim", doing: "lamp", todo: ""}[t.state], hiddenShown(`${{done: "[x]", doing: "[>]", todo: "[ ]"}[t.state]} ${t.text}`)));
   const dl = el("dl"), add = (name, value, cls) => dl.append(el("dt", "", name), el("dd", cls, visible(value)));
   const {do: next, ...rest} = r.next;
   const waiting = r.pid && {count_lost_answer: "waiting for the AI", settle: "waiting for the action"}[next];
   add(waiting ? "Right now" : "Next, the loop will", waiting || next.replaceAll("_", " ") + (rest.wait ? " for you" : rest.actions ? " " + rest.actions.map(a => r.turn?.steps.find(s => s.ref === a)?.name || a).join(", ") : rest.reason ? ": " + rest.reason : ""), "lamp");
+  if (r.always.length) add("Allowed without asking", [...new Set(r.always)].join("\n"), "lamp");
   add("Process", r.pid ? `${r.pid}${r.mine ? "" : ", started elsewhere"}` : "none", r.pid ? "moss" : "");
   add(`Steps, ${r.step} of ${r.steps}`, gauge(r.step, r.steps));
   add(`Money, ${usd(r.spent)} of ${usd(r.money)}` + (r.set_aside ? `, ${usd(r.set_aside)} set aside` : ""), gauge(r.spent + r.set_aside, r.money));
@@ -741,7 +757,7 @@ function drawFacts(r) {
   add("Model", r.deciders.join("\nthen "));
   add("Folder", r.folder);
   add("Run", r.run_id);
-  const parts = [dl];
+  const parts = r.todo.length ? [el("h3", "", `To do, ${r.todo.filter(t => t.state === "done").length} of ${r.todo.length} done`), list, dl] : [dl];
   for (const [name, text] of [["Next step, raw", plain(r.next)], ["What the process printed", visible(r.output)]]) {
     if (!text) continue;
     const d = el("details");
@@ -760,12 +776,14 @@ function drawDesk(r) {
   if (turn) $("close").onclick = () => act("answer", {wait: w.ref, for: w.for, answer: "closed"});
   if (w && !turn && ask.dataset.wait !== w.ref) {
     ask.dataset.wait = w.ref;
-    $("question").textContent = w.question.replace(/^A\d+ /, "");
+    $("question").replaceChildren(...diffed(w.question.replace(/^A\d+ /, "")));
+    $("always").hidden = !w.always;
+    $("always").textContent = `always allow ${w.always} in this chat`;
     const [yes, no] = {approval: ["approve", "reject"], unknown_result: ["it happened", "it didn't"], step_limit: ["allow more", "stop here"]}[w.kind];
     $("yes").textContent = yes; $("no").textContent = no;
     const [a, b] = w.kind === "unknown_result" ? ["done", "not_done"] : ["approved", "rejected"];
-    const send = answer => act("answer", {wait: w.ref, for: w.for, answer, note: $("note").value}).then(ok => { if (ok) $("note").value = ""; });
-    $("yes").onclick = () => send(a); $("no").onclick = () => send(b);
+    const send = (answer, always) => act("answer", {wait: w.ref, for: w.for, answer, always, note: $("note").value}).then(ok => { if (ok) $("note").value = ""; });
+    $("yes").onclick = () => send(a); $("no").onclick = () => send(b); $("always").onclick = () => send(a, true);
   }
   const ended = r.status === "ended";
   $("say").hidden = $("cancel").hidden = ended;
@@ -835,7 +853,7 @@ form.onsubmit = e => {
 form.task.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
 function modelChanged() {
   const m = form.model.value.trim();
-  $("cost").hidden = !m || /^(ollama|rules|pretend):/.test(m);
+  $("cost").hidden = !m || /^(ollama|rules|pretend|script):/.test(m);
   for (const b of $("models").children) b.setAttribute("aria-pressed", String(b.textContent === m));
 }
 form.model.oninput = modelChanged;

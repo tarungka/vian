@@ -259,6 +259,13 @@ chose to start with the loop, kept as a running artifact.
 - **Tool parity** (user, 2026-12-31): add the tools the other agents have and vian lacks, ordered by effort and
   difficulty: editing part of a file, searching files, a to-do list, web pages, web search, images, background
   commands, helpers. Planned first, then built as pull requests stacked on PR 1.
+- **Tool parity, go-ahead** (user, 2027-01-01): "lgtm please implement this end to end and test it". All five groups
+  are being built with the plan's suggested picks: a web search service with its own key, and "always allow".
+  One pull request per group, each stacked on the one before.
+- **Group 1, files** (2027-01-01): `edit_file`, line ranges and numbers in `read_file`, `search_files`, `update_todo`,
+  and "always allow" for file changes or one exact command. A change that can't work is refused before anyone is asked,
+  and one approved for a file that has changed since is refused too. An edit cut off by a crash asks the person.
+  Tests use `script:<file.json>`, a pretend AI with the real tools.
 - Waiting on the user: whether to ask when two helpers try the
   exact same change (in the plan as a setting, on by default).
 

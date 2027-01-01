@@ -1,12 +1,18 @@
 """Tools: what they say about themselves, where they come from, and how a call is made."""
 import asyncio
+import difflib
+import fnmatch
+import hashlib
 import json
 import os
 import queue
 import re
+import shutil
 import signal
+import stat
 import subprocess
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -40,6 +46,9 @@ class Tool:
     id_input: str = ""
     ignores_repeat_id: bool = False
     time_limit: str = "5m"
+    always: str = ""                   # what "always allow" covers, in words. "" means it isn't offered
+    always_exact: bool = False         # it covers only the very same inputs, not everything of this kind
+    preview: Callable = field(repr=False, compare=False, default=None)   # inputs -> (what would change, a fingerprint of what is there now)
 
     def __post_init__(self):
         if self.approval not in ("", "ask", "allow"):
@@ -56,6 +65,9 @@ class Tool:
 
     def needs_approval(self) -> bool:
         return self.approval == "ask" or (self.approval == "" and not self.only_reads)
+
+    def always_key(self, inputs_digest: str) -> str:
+        return f"{self.name}:{inputs_digest}" if self.always_exact else self.always
 
     def limit_ms(self) -> int:
         return int(seconds(self.time_limit) * 1000)
@@ -75,7 +87,10 @@ class Tool:
 
     def version(self) -> str:
         facts = asdict(self)
-        facts.pop("call")
+        for name in ("call", "preview"):
+            facts.pop(name)
+        for name in ("always", "always_exact"):   # left out when unused, so that older runs still recognise their tools
+            facts[name] or facts.pop(name)
         return digest(facts)[:16]
 
 
@@ -96,6 +111,32 @@ def timed(work: Callable, limit: float):
     if ok:
         return value
     raise value
+
+
+def spelled(text: str) -> str:
+    """Characters that can't be seen, written out, so nothing can hide in what a person approves."""
+    return "".join(c if c.isprintable() or c in "\n\t" else f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}" for c in text)
+
+
+SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
+MOST_MATCHES = 200
+MOST_BYTES = 5_000_000   # bigger files aren't searched
+DIFF_LINES = 4000        # comparing more than this takes too long
+
+
+def _diff(before: str, after: str, first: int = 1) -> str:
+    """The lines taken out and put in. `first` is the line number the two texts start at."""
+    if "\r\n" in before and "\r\n" in after:
+        before, after = before.replace("\r\n", "\n"), after.replace("\r\n", "\n")
+    out = []
+    for text in difflib.unified_diff(*([x for x in re.split(r"(?<=\n)", t) if x] for t in (before, after)), n=3):
+        if not out and text.startswith(("---", "+++")):
+            continue
+        if m := re.match(r"@@ -(\d+)", text):
+            out.append(f"@@ line {max(1, int(m[1])) + first - 1} @@")
+            continue
+        out.append(spelled(text.rstrip("\n")) + ("" if text.endswith("\n") else "\n\\ no line break at the end"))
+    return "\n".join(out)
 
 
 class Files:
@@ -125,35 +166,184 @@ class Files:
                        if not p.name.startswith("."))
         return "\n".join(names) or "(empty)"
 
-    def read_file(self, path: str) -> str:
-        return self._path(path).read_text()
+    def read_file(self, path: str, first: int = 1, last: int | None = None) -> str:
+        lines = self._load(self._path(path)).split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        if not lines:
+            return "(empty)"
+        if first > len(lines):
+            raise ValueError(f"{path} has only {len(lines)} lines")
+        last = min(last or len(lines), len(lines))
+        if last < first:
+            raise ValueError("last must not be before first")
+        text = "\n".join(f"{n}\t{line.rstrip(chr(13))}" for n, line in enumerate(lines[first - 1:last], first))
+        return text + ("" if last - first + 1 == len(lines) else f"\n[Lines {first} to {last} of {len(lines)}]")
 
-    def write_file(self, path: str, text: str) -> str:
-        target = self._path(path)
+    def _load(self, path: Path) -> str:
+        return path.read_bytes().decode()   # not read_text, which would quietly change Windows line endings
+
+    def _save(self, target: Path, text: str) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         # Write a copy and swap it in, so a crash never leaves half a file.
-        copy = target.with_name(f".{target.name}.vian-{os.getpid()}")
-        with open(copy, "w") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(copy, target)
+        copy = target.with_name(f".{target.name}.vian-{os.getpid()}-{threading.get_ident()}")
+        try:
+            with open(copy, "w", newline="") as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())
+            if target.exists():
+                shutil.copymode(target, copy)   # a script stays a script
+            os.replace(copy, target)
+        finally:
+            copy.unlink(missing_ok=True)
+
+    def write_file(self, path: str, text: str) -> str:
+        self._save(self._path(path), text)
         return f"Wrote {len(text)} characters to {path}"
+
+    def _edited(self, path: str, old: str, new: str) -> tuple[Path, str, str, int, int]:
+        """The file, its text before and after, where the change starts and how much it replaces. Refuses anything unclear."""
+        target = self._path(path)
+        before = self._load(target)
+        if "\r\n" in before:
+            old, new = (re.sub(r"(?<!\r)\n", "\r\n", x) for x in (old, new))
+        if not old:
+            raise ValueError("old is empty. To create or replace a whole file, use write_file")
+        if old == new:
+            raise ValueError("old and new are the same")
+        at = before.find(old)
+        if at < 0:
+            raise ValueError(f"the old text is not in {path}. Read the file again and copy it exactly, without the line numbers")
+        if before.find(old, at + 1) >= 0:
+            raise ValueError(f"the old text is in {path} more than once. Include more of the lines around it")
+        return target, before, before[:at] + new + before[at + len(old):], at, len(old)
+
+    def edit_file(self, path: str, old: str, new: str) -> str:
+        target, before, after, at, _ = self._edited(path, old, new)
+        self._save(target, after)
+        return f"Changed {path} at line {before.count(chr(10), 0, at) + 1}"
+
+    def preview_edit(self, inputs: dict) -> tuple[str, str]:
+        _, before, after, at, old_size = self._edited(**inputs)
+        # Only the lines around the change, so a huge file is quick too.
+        start = before.rfind("\n", 0, at) + 1
+        for _ in range(3):
+            start = before.rfind("\n", 0, max(0, start - 1)) + 1
+        end = at + old_size
+        for _ in range(4):
+            end = before.find("\n", end) + 1 or len(before)
+        cut = len(before) - end
+        text = _diff(before[start:end], after[start:len(after) - cut], before.count("\n", 0, start) + 1)
+        return text, _mark(before)
+
+    def preview_write(self, inputs: dict) -> tuple[str | None, str]:
+        target, after = self._path(inputs["path"]), inputs["text"]
+        try:
+            before = self._load(target) if target.exists() else None
+        except UnicodeDecodeError:
+            return None, hashlib.sha256(target.read_bytes()).hexdigest()
+        if (before or "").count("\n") + after.count("\n") > DIFF_LINES:
+            return None, _mark(before)
+        if before is None:
+            return "(a new file)\n" + _diff("", after), ""
+        return _diff(before, after) or "(no change)", _mark(before)
+
+    def search_files(self, limit: float, name: str = "", text: str = "", folder: str = ".") -> str:
+        if not name and not text:
+            raise ValueError("give a name, a text or both")
+        top, stop_at = self._path(folder), time.monotonic() + limit * 0.8
+        if not top.is_dir():
+            raise ValueError(f"{folder} is not a folder")
+        any_case = text == text.lower()
+        found, note = [], ""
+        for here, folders, files in os.walk(top):
+            folders[:] = sorted(f for f in folders if not f.startswith(".") and f not in SKIPPED_FOLDERS)
+            for file in sorted(files):
+                if time.monotonic() > stop_at:
+                    note = "[Stopped, because it took too long. Search a smaller folder]"
+                    break
+                path = Path(here, file)
+                shown = str(path.relative_to(self.root))
+                if file.startswith(".") or name and not fnmatch.fnmatch(shown if "/" in name else file, name):
+                    continue
+                if not text:
+                    found.append(shown)
+                else:
+                    found += [f"{shown}:{n}: {line.strip()[:200]}" for n, line in self._lines(path)
+                              if text in (line.lower() if any_case else line)]
+                if len(found) > MOST_MATCHES:
+                    found, note = found[:MOST_MATCHES], f"[Stopped at {MOST_MATCHES} matches. Search for something more exact]"
+                    break
+            if note:
+                break
+        return "\n".join([*found, note] if note else found) or "(nothing found)"
+
+    def _lines(self, path: Path):
+        try:
+            real = self._path(str(path))
+            facts = real.stat()
+            if not stat.S_ISREG(facts.st_mode) or facts.st_size > MOST_BYTES:
+                return
+            raw = real.read_bytes()
+        except (OSError, ValueError):   # gone, private, or a link that leads outside
+            return
+        if b"\0" not in raw[:8192]:
+            yield from enumerate(raw.decode(errors="replace").split("\n"), 1)
 
     def tools(self) -> list[Tool]:
         def schema(required, **props):
-            return {"type": "object", "properties": {k: {"type": "string", "description": v} for k, v in props.items()},
+            return {"type": "object", "properties": {k: {"type": "string", "description": v} if isinstance(v, str) else v for k, v in props.items()},
                     "required": required, "additionalProperties": False}
+
+        def line(about):
+            return {"type": "integer", "minimum": 1, "description": about}
+
+        def search(inputs, limit):
+            try:
+                return True, self.search_files(limit, **inputs)
+            except (OSError, ValueError) as e:
+                return False, str(e)
         return [
             Tool("list_files", "List the files in a folder of the working folder.",
                  schema([], folder="Folder, relative to the working folder. Leave out for the top."),
                  self._safe(self.list_files), only_reads=True, time_limit="30s"),
-            Tool("read_file", "Read a text file from the working folder.", schema(["path"], path="Relative path"),
+            Tool("read_file", "Read a text file from the working folder, or some of its lines. Each line starts with its number and a tab, "
+                 "which are not part of the file. For a long file, read only the lines you need.",
+                 schema(["path"], path="Relative path", first=line("First line to read"), last=line("Last line to read")),
                  self._safe(self.read_file), only_reads=True, time_limit="30s"),
-            Tool("write_file", "Create or replace a text file in the working folder.",
+            Tool("search_files", "Find files in the working folder by name, by the text inside them, or both. Text is matched exactly as "
+                 "written, not as a pattern, and capitals only matter if you use any. Hidden, binary and very large files and folders "
+                 f"such as node_modules are left out. Stops at {MOST_MATCHES} matches.",
+                 schema([], name="File name such as *.py, or a path such as src/*.py", text="Text to find in a line",
+                        folder="Folder to search. Leave out for all of it."), search, only_reads=True, time_limit="30s"),
+            Tool("edit_file", "Change one place in a text file in the working folder. Read the file first.",
+                 schema(["path", "old", "new"], path="Relative path",
+                        old="The text to replace, exactly as it is in the file, without line numbers. It must be there exactly once.",
+                        new="The text to put in its place"),
+                 self._safe(self.edit_file), time_limit="30s", always="file changes", preview=lambda i: self.preview_edit(i)),
+            Tool("write_file", "Create or replace a text file in the working folder. To change part of a file, use edit_file.",
                  schema(["path", "text"], path="Relative path", text="The whole new content"),
-                 self._safe(self.write_file), ignores_repeat_id=True, time_limit="30s"),   # the same text twice is one write
+                 self._safe(self.write_file), ignores_repeat_id=True, time_limit="30s",   # the same text twice is one write
+                 always="file changes", preview=lambda i: self.preview_write(i)),
         ]
+
+
+def _mark(text: str | None) -> str:
+    return "" if text is None else hashlib.sha256(text.encode()).hexdigest()
+
+
+def update_todo() -> Tool:
+    """A list for long jobs. It lives in the journal, as the inputs of the latest call, so nothing else has to be saved."""
+    def call(inputs, _limit):
+        done = sum(i["state"] == "done" for i in inputs["items"])
+        return True, f"Saved. {done} of {len(inputs['items'])} done."
+    item = {"type": "object", "properties": {"text": {"type": "string"}, "state": {"enum": ["todo", "doing", "done"]}},
+            "required": ["text", "state"], "additionalProperties": False}
+    return Tool("update_todo", "Keep a short to-do list for a job with several steps. The person sees it. Send the whole list each time, "
+                "and update it as you go. Skip it for small jobs.",
+                {"type": "object", "properties": {"items": {"type": "array", "maxItems": 50, "items": item}}, "required": ["items"],
+                 "additionalProperties": False}, call, only_reads=True, time_limit="30s")
 
 
 SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", re.I)
@@ -193,7 +383,8 @@ def run_command(root: Path) -> Tool:
     return Tool("run_command", "Run a shell command in the working folder and get its output. The person approves each one, so prefer the "
                 "file tools for plain reading and writing. It can't answer prompts, and variables that look like secrets are removed.",
                 {"type": "object", "properties": {"command": {"type": "string", "description": "Such as: grep -rn TODO src | head"}},
-                 "required": ["command"], "additionalProperties": False}, call, approval="ask")
+                 "required": ["command"], "additionalProperties": False}, call, approval="ask",
+                always="this exact command", always_exact=True)
 
 
 class McpServer:
@@ -288,10 +479,10 @@ def look_up(tool: Tool, all_tools: dict[str, Tool], action_id: str) -> bool | No
 
 
 def install(config: dict, folder: Path, default_limit: str) -> tuple[dict[str, Tool], list[McpServer], dict[str, str]]:
-    """All tools for a run: the built-in file and command tools plus those from [tools] in your config file."""
+    """All tools for a run: the built-in ones plus those from [tools] in your config file."""
     command = run_command(folder)
     command.time_limit = default_limit
-    tools = {t.name: t for t in [*Files(folder).tools(), command]}
+    tools = {t.name: t for t in [*Files(folder).tools(), command, update_todo()]}
     servers, secrets = [], {}
     try:
         for name, body in config.items():

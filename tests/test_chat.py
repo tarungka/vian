@@ -80,7 +80,7 @@ def test_a_command_needs_approval_and_is_never_repeated_after_a_crash(tmp_path, 
     first = {**w.store.entries(w.run_id)[0]["data"], "pretend": False}
     first["tools"]["run_command"] = tool.describe()
     run_id = rt.store.create_run("x", first)
-    ask = deciders.Pretend("cmd", [[["run_command", {"command": "echo x >> count"}]], "Done."])
+    ask = deciders.Pretend("pretend:cmd", [[["run_command", {"command": "echo x >> count"}]], "Done."])
     w = worker.Worker(rt.store, rt.receipts, run_id, {"run_command": tool}, [ask])
     s = w.work()
     assert s.wait["kind"] == "approval" and not (tmp_path / "count").exists()

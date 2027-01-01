@@ -302,7 +302,7 @@ class Pretend:
     COST = 1000
 
     def __init__(self, name: str, script: list):
-        self.name, self.script = f"pretend:{name}", script
+        self.name, self.script = name, script
 
     def prepare(self, s, tools, money, wrap_up) -> Request:
         if money < 2 * self.COST:
@@ -348,7 +348,12 @@ def make(name: str, prices: dict):
         from .pretend import SCRIPTS
         if name[8:] not in SCRIPTS:
             raise SettingsError(f"no pretend AI called {name[8:]}. There is: {', '.join(SCRIPTS)}")
-        return Pretend(name[8:], SCRIPTS[name[8:]])
+        return Pretend(name, SCRIPTS[name[8:]])
+    if name.startswith("script:"):   # a pretend AI with the real tools, for tests
+        try:
+            return Pretend(name, json.loads(Path(name[7:]).read_text()))
+        except (OSError, ValueError) as e:
+            raise SettingsError(f"{name}: {e}") from None
     if name.startswith("ollama:"):   # runs on this computer, so it costs nothing
         model = OpenAI(name[7:], {"input": 0, "output": 0, "base_url": f"{OLLAMA}/v1"})
         model.name = name

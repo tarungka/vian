@@ -51,8 +51,9 @@ def find(store, wanted: str) -> str:
     return hits[0]
 
 
-def answer(store, s: loop.State, what: str, note: str = "") -> None:
-    store.send(s.run_id, "answer", user(), {"wait": s.wait["ref"], "for": s.wait.get("digest"), "answer": what, "note": note})
+def answer(store, s: loop.State, what: str, note: str = "", always: bool = False) -> None:
+    store.send(s.run_id, "answer", user(), {"wait": s.wait["ref"], "for": s.wait.get("digest"), "answer": what, "note": note,
+                                            **({"always": True} if always else {})})
 
 
 def asker(store):
@@ -66,7 +67,8 @@ def asker(store):
         if s.wait["ref"] not in asked:
             asked.add(s.wait["ref"])
             termios.tcflush(sys.stdin, termios.TCIFLUSH)   # keys typed before the question don't answer it
-            print(f"\n{show.question(s)} [y/n] ", end="", flush=True)
+            more = s.wait.get("always")
+            print(f"\n{show.question(s)} [y/n{f', or a to always allow {more} in this run' if more else ''}] ", end="", flush=True)
         if not select.select([sys.stdin], [], [], 1)[0]:
             return
         line = sys.stdin.readline()
@@ -77,6 +79,8 @@ def asker(store):
             answer(store, s, choices[0])
         elif reply in ("n", "no"):
             answer(store, s, choices[1])
+        elif reply in ("a", "always") and s.wait.get("always"):
+            answer(store, s, choices[0], always=True)
         else:
             print("Please type y or n: ", end="", flush=True)
 
@@ -196,7 +200,10 @@ def cmd_answer(args) -> int:
     fits = {"approve": "approval", "reject": "approval", "continue": "step_limit", "close": "reply", "settle": "unknown_result"}[args.command]
     if not s.wait or (s.wait["kind"] != fits and not (args.command == "reject" and s.wait["kind"] == "step_limit")):
         return fail(f"{run_id} is not waiting for that")
-    answer(rt.store, s, what, args.note or "")
+    always = getattr(args, "always", False)
+    if always and not s.wait.get("always"):
+        return fail(f"{s.wait['tool']} can't be allowed for good. Approve it without --always")
+    answer(rt.store, s, what, args.note or "", always)
     print(f"Saved for {s.wait['ref']}. If vian isn't already working on this run: {command('resume ' + run_id)}")
     return 0
 
@@ -288,7 +295,10 @@ def main(argv=None) -> int:
     add("show", "show what happened in a run", cmd_show, "run").add_argument("--json", action="store_true", help="every entry in full")
     for name, about in (("approve", "allow the waiting action"), ("reject", "refuse it"), ("continue", "allow more steps"),
                         ("close", "end a chat")):
-        add(name, about, cmd_answer, "run").add_argument("--note")
+        c = add(name, about, cmd_answer, "run")
+        c.add_argument("--note")
+        if name == "approve":
+            c.add_argument("--always", action="store_true", help="also allow all file changes, or this exact command, for the rest of the run")
     c = add("settle", "say whether an uncertain action happened", cmd_answer, "run")
     c.add_argument("happened", choices=("done", "not-done"))
     c.add_argument("--note")

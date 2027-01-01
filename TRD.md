@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **0.5 (draft)**, last updated **2026-12-31**.
+> **Running document.** It changes as decisions are made. Version **0.6 (draft)**, last updated **2027-01-01**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -83,6 +83,8 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 | T-05 | Every call records its effect status: pending, confirmed applied, confirmed absent or unknown. A step is never retried automatically once its effect is applied or unknown. | 🟡 | mononest; Research review |
 | T-06 | Tool output and messages from other agents are data, never authority. | 🟡 | Communication explained |
 | T-07 | Tool context is passed explicitly. The tenant comes from the actor, never from tool arguments. | 🟡 | mononest |
+| T-08 | vian has its own file tools: list, read (whole or some lines), search, edit one place, write. A change is shown as lines taken out and put in before it is approved, and is refused if the file has changed since. | ✅ | User, 2027-01-01 (tool plan) |
+| T-09 | A person can always allow file changes, or one exact command, for the rest of a run. Old backups, long idle times and changed tools still ask. | ✅ | User, 2027-01-01 (tool plan) |
 
 ### 4.3 Memory
 
@@ -258,6 +260,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 0.6 | 2027-01-01 | T-08 and T-09 added and built: editing, searching and reading part of files, a to-do list, and "always allow". |
 | 0.5 | 2026-12-31 | The local debugging page has a chat with markdown, and shows each turn: who was busy, tokens, cost, results and what the AI was sent. Token counts are saved with each answer. |
 | 0.4 | 2026-12-31 | Open chats, a command tool that asks every time, Ollama and other OpenAI-style services, and a local debugging page. |
 | 0.3 | 2026-12-31 | Python proof of concept built: the loop, journal, limits, approvals, receipts, crash recovery, Claude, OpenAI, rules files and MCP tools. S-04 decided for the proof of concept. |

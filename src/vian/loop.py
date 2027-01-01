@@ -67,6 +67,7 @@ class State:
     waits: int = 0
     turn: int = 0                   # in a chat, the entry where the person's latest turn began
     closed: dict | None = None      # in a chat, the last answer, once the person has closed the chat
+    always: dict = field(default_factory=dict)   # what a person always allows in this run -> the wait where they said so
     failures: int = 0
     unreadable: int = 0
     messages: list = field(default_factory=list)    # (seq, text) from the person
@@ -143,6 +144,8 @@ def apply(s: State, e: dict) -> None:
             s.stale = False
             if w["kind"] == "approval":
                 s.actions[w["action"]].approved = w
+                if d.get("always"):
+                    s.always[w["always_key"]] = w["ref"]
             elif w["kind"] == "step_limit":
                 s.extra_steps += d["steps"]
         elif d["answer"] == "rejected" and w["kind"] == "step_limit":
@@ -351,6 +354,8 @@ def closing_rows(s: State, message: dict) -> list[tuple]:
     closed = {"answer": answer, "by": by, "note": note}
     if w["kind"] == "step_limit" and answer == "approved":
         closed["steps"] = s.setting("step_limit.continue_adds")
+    if answer == "approved" and d.get("always") and w.get("always"):
+        closed["always"] = w["always"]
     rows = [(s.step, "wait.closed", w["ref"], closed)]
     if w["kind"] == "approval" and answer == "rejected":
         rows.append((s.step, "action.finished", w["action"],

@@ -141,12 +141,21 @@ class Worker:
         self._open_wait("step_limit", reason=f"{self.s.step} steps are used up")
 
     def _open_wait(self, kind, a: loop.Action | None = None, reason="", before=()):
-        tool = self.tools.get(a.tool) if a else None
+        tool, more = self.tools.get(a.tool) if a else None, {}
+        if kind == "approval" and tool:
+            if tool.always and tool.needs_approval():
+                more = {"always": tool.always, "always_key": tool.always_key(a.digest)}
+            if tool.preview:
+                try:
+                    shown, more["saw"] = tool.preview(a.inputs)
+                    more |= {"preview": shown} if shown else {}
+                except (OSError, ValueError):
+                    more["saw"] = "gone"   # it changed this very moment. The approval won't fit, so the AI has to look again
         self._save(*before, ("wait.opened", f"W{self.s.waits + 1}", {
             "kind": kind, "reason": reason, "who": "anyone using this computer account",
             "expires_at": now_ms() + int(seconds(self.s.setting("approvals.expire_after")) * 1000),
             **({"action": a.ref, "action_id": a.id, "tool": a.tool, "inputs": a.inputs, "digest": a.digest,
-                "tool_version": tool.version() if tool else None} if a else {})}))
+                "tool_version": tool.version() if tool else None, **more} if a else {})}))
 
     def _decide(self, step):
         s, started = self.s, self.s.started
@@ -225,10 +234,16 @@ class Worker:
             self._read(ready)
 
     def _starting(self, a, tool):
+        more = {}
+        if tool.preview and not a.approved:   # nobody was shown the change, so keep it for the journal
+            try:
+                more = {"preview": tool.preview(a.inputs)[0]}
+            except (OSError, ValueError):
+                pass
         return ("action.started", a.ref, {
             "action_id": a.id, "tool": a.tool, "inputs": a.inputs, "digest": a.digest, "try": a.tries + 1,
             "time_limit_ms": tool.limit_ms(), "only_reads": tool.only_reads, "can_undo": tool.can_undo,
-            "lookup": tool.lookup, "ignores_repeat_id": tool.ignores_repeat_id})
+            "lookup": tool.lookup, "ignores_repeat_id": tool.ignores_repeat_id, **more})
 
     def _call(self, a, limit):
         tool = self.tools[a.tool]

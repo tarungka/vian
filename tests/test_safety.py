@@ -174,7 +174,7 @@ def test_file_tools_stay_inside_the_folder(tmp_path):
         assert tools["write_file"]({"path": path, "text": "x"}, 1)[0] is False
     assert (tmp_path / "outside.txt").read_text() == "private"
     assert tools["write_file"]({"path": "notes/a.txt", "text": "hello"}, 1)[0]
-    assert tools["read_file"]({"path": "notes/a.txt"}, 1) == (True, "hello") and tools["list_files"]({}, 1)[1] == "link\nnotes/"
+    assert tools["read_file"]({"path": "notes/a.txt"}, 1) == (True, "1\thello") and tools["list_files"]({}, 1)[1] == "link\nnotes/"
 
 
 # Command line

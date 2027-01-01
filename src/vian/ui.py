@@ -136,7 +136,8 @@ class Api:
         entries = store.entries(run_id)
         s, run = loop.fold(entries, run_id), self._run(store, run_id)
         wait = s.wait and {"ref": s.wait["ref"], "for": s.wait.get("digest"), "kind": s.wait["kind"], "question": show.question(s),
-                           "expires_at": s.wait["expires_at"]}
+                           "expires_at": s.wait["expires_at"], "always": s.wait.get("always")}
+        todo = next((a.inputs["items"] for a in reversed(s.actions.values()) if a.tool == "update_todo" and a.effect == "done"), [])
         turn_of = {e["seq"]: n for n, part in enumerate(monitor.split(entries), 1) for e in part}
         owner, mine, now = self._owner(store, run), bool(self.children.alive(run_id)), now_ms()
         return {
@@ -146,7 +147,7 @@ class Api:
             "step": s.step, "steps": s.setting("limits.steps") + s.extra_steps,
             "spent": s.spent, "set_aside": s.set_aside, "money": s.started["money"],
             "worked_ms": s.worked_ms, "time_ms": s.started["time_ms"],
-            "failures": s.failures, "deciders": s.started["deciders"], "folder": s.started["folder"],
+            "todo": todo, "always": [f"{t} with exactly the same inputs" if rest else t for t, _, rest in (a.partition(":") for a in s.always)], "failures": s.failures, "deciders": s.started["deciders"], "folder": s.started["folder"],
             "inbox": [{"type": m["type"], "text": m["data"].get("text") or m["data"].get("answer", "")} for m in store.inbox(run_id)],
             "refunds": sum(r["id"].startswith(run_id + ".") for r in Payments(ledger()).sent()) if s.started["pretend"] else None,
             "output": self.children.output(run_id),
@@ -204,7 +205,8 @@ class Api:
         fits = {"unknown_result": ("done", "not_done"), "reply": ("closed",)}.get(s.wait["kind"], ("approved", "rejected"))
         if b.get("answer") not in fits:
             raise Refused(f"answer with {' or '.join(fits)}")
-        store.send(s.run_id, "answer", user(), {"wait": b["wait"], "for": b.get("for"), "answer": b["answer"], "note": str(b.get("note") or "")})
+        store.send(s.run_id, "answer", user(), {"wait": b["wait"], "for": b.get("for"), "answer": b["answer"], "note": str(b.get("note") or ""),
+                                              **({"always": True} if b.get("always") is True else {})})
         self._wake(store, s.run_id)
 
     def say(self, store: Store, b: dict) -> None:

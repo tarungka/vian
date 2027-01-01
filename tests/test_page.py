@@ -1,4 +1,5 @@
 """The page itself, in a real Chrome: uv run --with playwright pytest tests/test_page.py"""
+import json
 import threading
 
 import pytest
@@ -135,3 +136,32 @@ def test_the_background_stays_still_for_people_who_ask_for_less_motion(chrome):
     chrome.emulate_media(reduced_motion="reduce")
     chrome.reload()
     assert not chrome.evaluate("lifeOn")
+
+
+def begin(chrome, folder, script):
+    """Start a chat with a pretend AI that uses the real tools in `folder`."""
+    folder.mkdir(exist_ok=True)
+    file = folder.parent / "script.json"
+    file.write_text(json.dumps(script))
+    chrome.fill("textarea[name=task]", "Tidy this up")
+    chrome.fill("[name=model]", f"script:{file}")
+    chrome.fill("[name=folder]", str(folder))
+    chrome.click("#new > button")
+
+
+def test_a_file_change_is_shown_and_can_be_always_allowed(chrome, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "a.txt").write_text("one\ntwo\n")
+    todo = [{"text": "look around", "state": "done"}, {"text": "fix <b>it</b>", "state": "doing"}]
+    begin(chrome, work, [[["update_todo", {"items": todo}]], [["edit_file", {"path": "a.txt", "old": "two", "new": "2"}]],
+                         [["write_file", {"path": "b.txt", "text": "new\n"}]], "All tidy."])
+    chrome.wait_for_selector("#ask", state="visible", timeout=20000)
+    assert chrome.locator("#question .rust").inner_text().strip() == "-two" and chrome.locator("#question .moss").inner_text().strip() == "+2"
+    assert chrome.locator(".todo li").all_inner_texts() == ["[x] look around", "[>] fix <b>it</b>"]
+    chrome.click("#always")
+    chrome.wait_for_selector(".box.ai", timeout=20000)
+    assert (work / "a.txt").read_text() == "one\n2\n" and (work / "b.txt").read_text() == "new\n"
+    talk = chrome.locator("#talk").inner_text()
+    assert "file changes always allowed" not in talk and "file changes from now on" in talk and "+new" in talk
+    assert "file changes" in chrome.locator("#facts").inner_text()

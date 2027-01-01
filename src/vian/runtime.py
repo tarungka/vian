@@ -49,7 +49,8 @@ class Runtime:
         names = models or [config["default"], *config.get("fallback", [])] if models or "default" in config else []
         if not names:
             raise SettingsError(f'choose an AI: use --model claude-opus-5-5, or put [models] default = "..." in {paths.user_config()}')
-        names = [f"rules:{Path(n[6:]).expanduser().resolve()}" if n.startswith("rules:") else n for n in names]
+        names = [f"{kind}:{Path(rest).expanduser().resolve()}" if (kind := n.partition(":")[0]) in ("rules", "script") and (rest := n.partition(":")[2])
+                 else n for n in names]
         makers = self._deciders(names)
         pretend = any(n.startswith("pretend:") for n in names)
         tools = self._tools(self.folder, pretend)

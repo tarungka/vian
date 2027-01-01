@@ -24,6 +24,16 @@ def start(script, person=False, chat=False, **opts):
     return rt, rt.start("Refund order 52", [f"pretend:{script}"] if isinstance(script, str) else script, person=person, chat=chat)
 
 
+def real(script, folder, **opts):
+    """A run with a pretend AI and the real tools, working in `folder`."""
+    import json
+    folder.mkdir(exist_ok=True)
+    file = folder.parent / f"{folder.name}-script.json"
+    file.write_text(json.dumps(script))
+    rt = Runtime(folder, {"limits.money_usd": 1, "limits.time": "1h", **{k.replace("__", "."): v for k, v in opts.items()}})
+    return rt, rt.start("Do the job", [f"script:{file}"], person=False, chat=True)
+
+
 def refunds():
     return Payments(ledger()).sent()
 

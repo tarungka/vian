@@ -77,7 +77,7 @@ def test_claude(fake, tmp_path):
                                        claude([{"type": "text", "text": "There is one file."}], cache_read_input_tokens=3000)])
     assert s.ended["result"] == "There is one file."
     one, two = fake.seen
-    assert one["max_tokens"] == 16000 and [t["name"] for t in one["tools"]] == ["list_files", "read_file", "write_file", "run_command", "open_result"]
+    assert one["max_tokens"] == 16000 and {"list_files", "read_file", "write_file", "run_command", "open_result"} <= {t["name"] for t in one["tools"]}
     assert two["messages"][1]["content"][0] == THINK   # saved reasoning goes back unchanged
     assert two["messages"][2]["content"][0] == {"type": "tool_result", "tool_use_id": "toolu_1", "content": "hello.txt\nhome/", "is_error": False}
     assert two["messages"][:1] == one["messages"] and two["tools"] == one["tools"] and two["system"] == one["system"]

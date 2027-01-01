@@ -48,7 +48,11 @@ With Claude, OpenAI or another service, what vian reads is sent to that provider
 
 ## What it can do
 
-It lists and reads text files in the folder on its own. It asks you before it writes a file or runs a shell command.
+It lists, reads and searches text files in the folder on its own. It asks you before it changes a file or runs a shell
+command, and shows the lines that would go and come. If the file changes after you approve, it leaves it alone. Choose
+`always allow` to stop being asked about file changes, or about one exact command, for the rest of the chat. For long jobs
+it can keep a to-do list, which the page shows on the right.
+
 The file tools can't open hidden files, but **a command you approve can do anything you can**, so read it first.
 Variables with names that look like secrets are kept from commands. `vian settings` shows everything you can change.
 

@@ -42,7 +42,7 @@ def words(e: dict) -> str:
     elif kind == "wait.opened":
         text = f"{ref} your turn: {d['reason']}" if d["kind"] == "reply" else f"{ref} waits for you: {d['reason']}"
     elif kind == "wait.closed":
-        text = f"{ref} {d['answer'].replace('_', ' ')} by {d['by']}" + (f": {short(d['note'])}" if d.get("note") else "")
+        text = f"{ref} {d['answer'].replace('_', ' ')}{', and ' + d['always'] + ' always allowed' if d.get('always') else ''} by {d['by']}" + (f": {short(d['note'])}" if d.get("note") else "")
     elif kind == "action.started":
         text = f"{ref} {d['tool']} starts" + (f" (try {d['try']}, same ID)" if d["try"] > 1 else "")
     elif kind == "action.finished":
@@ -71,5 +71,7 @@ def question(s: loop.State) -> str:
         return f"All {s.step} steps are used up. Allow {s.setting('step_limit.continue_adds')} more?"
     # Show every character of the inputs, escaped, so nothing in them can hide or pose as something else.
     inputs = json.dumps(w["inputs"], indent=2, ensure_ascii=True)
+    if w.get("preview"):   # the change itself, already escaped, says all that the inputs do
+        inputs = f"{json.dumps(w['inputs']['path'])}\n{w['preview']}"
     about = f"{w['action']} {w['tool']}\n{inputs}\nWhy you are asked: {w['reason']}"
     return about + ("\nDid it happen?" if w["kind"] == "unknown_result" else "\nAllow it?")

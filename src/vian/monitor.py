@@ -200,12 +200,13 @@ def behind(entries: list[dict], ref: str, run_id: str) -> list[dict]:
         elif kind == "action.started":
             if d["try"] == 1:
                 add("Inputs", _pretty(d["inputs"]), open=True)
+                add("Change", d.get("preview"), open=True)
             else:
                 add(f"Try {d['try']}", "Sent again with the same ID.", open=True)
         elif kind == "action.finished":
             add("Result", d["result"], open=True, bad=d["effect"] != "done")
         elif kind == "wait.opened":
-            add("Question", d["reason"] + (f"\n{d['tool']} {_pretty(d['inputs'])}" if d.get("inputs") is not None else ""), open=True)
+            add("Question", d["reason"] + (f"\n{d['tool']} {d.get('preview') or _pretty(d['inputs'])}" if d.get("inputs") is not None else ""), open=True)
         elif kind == "wait.closed":
             add("Answer", f"{d['answer'].replace('_', ' ')} by {d['by']}" + (f": {d['note']}" if d.get("note") else ""), open=True)
         elif kind == "input.received":
