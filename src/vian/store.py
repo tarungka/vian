@@ -80,8 +80,11 @@ class Store:
 
     # Starting and claiming
 
-    def create_run(self, title: str, started: dict) -> str:
-        run_id = f"run_{time.strftime('%y%m%d')}_{uuid.uuid4().hex[:8]}"
+    def new_run_id(self) -> str:
+        return f"run_{time.strftime('%y%m%d')}_{uuid.uuid4().hex[:8]}"
+
+    def create_run(self, title: str, started: dict, run_id: str | None = None) -> str:
+        run_id = run_id or self.new_run_id()
         now = now_ms()
         crash.point("before_save")
         with self.db:

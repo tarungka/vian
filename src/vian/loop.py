@@ -189,6 +189,8 @@ def repeats(s: State, a: Action) -> int:
     Starts again after a message from the person or after a different change went through, since the
     same read can then give a new answer.
     """
+    if s.started["tools"].get(a.tool, {}).get("can_repeat"):
+        return 1
     since = max([seq for seq, _ in s.messages if seq < a.seq], default=0)
     count = 1
     for b in reversed(s.actions.values()):

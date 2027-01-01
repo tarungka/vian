@@ -273,6 +273,10 @@ chose to start with the loop, kept as a running artifact.
   2,000 pixels wide or high and saved again with Pillow, because one that a provider refuses would block the chat for
   good. Ollama silently drops pictures inside tool results, and the AI then makes up what it "sees", so services other
   than OpenAI and Claude get the picture in a message of its own.
+- **Group 4, commands that keep running** (2027-01-01): `start_command`, `read_command`, `list_commands`, `stop_command`
+  (`src/vian/commands.py`). Each has a small keeper process that outlives vian, holds a lock while it lives, and limits
+  the saved output. After a crash vian checks whether the command started, so nobody is asked and it never starts twice.
+  Tested on Linux only. `can_repeat` marks tools where asking again isn't going in circles.
 - **Real tests use OpenAI** (user, 2027-01-01: "use openai for testing please"). Claude uses `gpt-6-luna` with a limit of
   $0.05 per run.
 - Waiting on the user: whether to ask when two helpers try the

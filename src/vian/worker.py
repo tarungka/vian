@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import apsw
 
-from . import crash, guards, loop
+from . import commands, crash, guards, loop
 from .deciders import NoMoney, ProviderError, TooLong, Unreadable
 from .settings import micros, seconds
 from .store import BUSY_MS, CLAIM_SECONDS, RENEW_SECONDS, LostClaim, digest, now_ms
@@ -117,6 +117,8 @@ class Worker:
     # One method per thing the loop can ask for
 
     def _end(self, step):
+        for c in commands.stop_all(self.run_id):   # before the end is saved, so a crash here can't leave one behind
+            self.on_note(f"Stopped the command {c['command']}")
         self._save(*loop.ending_rows(self.s, step))
 
     def _hand_over(self, step):

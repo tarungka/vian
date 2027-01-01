@@ -3,7 +3,7 @@ import getpass
 import os
 from pathlib import Path
 
-from . import deciders, loop, paths, settings
+from . import commands, deciders, loop, paths, settings
 from .pretend import Payments
 from .receipts import Receipts
 from .settings import SettingsError, micros, seconds
@@ -33,12 +33,12 @@ class Runtime:
         self.on_entry, self.on_note = on_entry or (lambda s, e: None), on_note or (lambda text: None)
         self.servers = []
 
-    def _tools(self, folder: Path, pretend: bool) -> dict:
+    def _tools(self, folder: Path, pretend: bool, run_id: str) -> dict:
         if pretend:
             return Payments(ledger()).tools(os.environ.get("VIAN_PRETEND_LIMIT", "3s"))
         found, self.servers, secrets = install(self.settings.extra["tools"], folder, self.settings["actions.time_limit"])
         self.store.secrets |= {k: v for k, v in secrets.items() if len(v) >= 8}
-        return found
+        return found | {t.name: t for t in commands.tools(run_id, folder)}
 
     def start(self, task: str, models: list[str] | None = None, person: bool = True, chat: bool = False) -> Worker:
         missing = self.settings.missing()
@@ -53,18 +53,19 @@ class Runtime:
                  else n for n in names]
         makers = self._deciders(names)
         pretend = any(n.startswith("pretend:") for n in names)
-        tools = self._tools(self.folder, pretend)
+        run_id = self.store.new_run_id()
+        tools = self._tools(self.folder, pretend, run_id)
         shown = {**tools, "open_result": open_result_tool(lambda: None)}
-        run_id = self.store.create_run(task, {
+        self.store.create_run(task, {
             "task": task, "asked_by": user(), "person": person, "chat": chat, "folder": str(self.folder), "pretend": pretend, "deciders": names,
-            "tools": {n: t.describe() for n, t in shown.items()}, "settings": self.settings.values,
+            "tools": {n: t.describe() for n, t in shown.items() if n[0] != "_"}, "settings": self.settings.values,
             "money": micros(self.settings["limits.money_usd"]), "time_ms": int(seconds(self.settings["limits.time"]) * 1000),
-            "ask_after_idle_ms": int(seconds(self.settings["approvals.ask_after_idle"]) * 1000)})
+            "ask_after_idle_ms": int(seconds(self.settings["approvals.ask_after_idle"]) * 1000)}, run_id)
         return Worker(self.store, self.receipts, run_id, tools, makers, self.on_entry, self.on_note)
 
     def resume(self, run_id: str) -> Worker:
         first = loop.fold(self.store.entries(run_id)[:1]).started
-        tools = self._tools(Path(first["folder"]), first["pretend"])
+        tools = self._tools(Path(first["folder"]), first["pretend"], run_id)
         return Worker(self.store, self.receipts, run_id, tools, self._deciders(first["deciders"]), self.on_entry, self.on_note)
 
     def _deciders(self, names):
@@ -73,6 +74,10 @@ class Runtime:
             if len(os.environ.get(p.get("key", ""), "")) >= 8:
                 self.store.secrets[p["key"]] = os.environ[p["key"]]
         return [deciders.make(n, prices) for n in names]
+
+    def delete(self, run_id: str) -> None:
+        self.store.delete(run_id, self.receipts)
+        commands.forget(run_id)
 
     def close(self):
         for server in self.servers:

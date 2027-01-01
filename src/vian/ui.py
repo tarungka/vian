@@ -19,7 +19,7 @@ from pathlib import Path
 
 import apsw
 
-from . import deciders, loop, monitor, paths, settings, show
+from . import commands, deciders, loop, monitor, paths, settings, show
 from .pretend import Payments
 from .runtime import Runtime, ledger, user
 from .settings import SettingsError
@@ -147,6 +147,8 @@ class Api:
             "step": s.step, "steps": s.setting("limits.steps") + s.extra_steps,
             "spent": s.spent, "set_aside": s.set_aside, "money": s.started["money"],
             "worked_ms": s.worked_ms, "time_ms": s.started["time_ms"],
+            "commands": [{"id": c["id"], "command": c["command"], "going": c["status"] == "running", "text": commands.words(c),
+                          "output": commands.output(run_id, c["id"], 2000)} for c in commands.every(run_id)],
             "todo": todo, "always": [f"{t} with exactly the same inputs" if rest else t for t, _, rest in (a.partition(":") for a in s.always)], "failures": s.failures, "deciders": s.started["deciders"], "folder": s.started["folder"],
             "inbox": [{"type": m["type"], "text": m["data"].get("text") or m["data"].get("answer", "")} for m in store.inbox(run_id)],
             "refunds": sum(r["id"].startswith(run_id + ".") for r in Payments(ledger()).sent()) if s.started["pretend"] else None,
@@ -227,18 +229,24 @@ class Api:
             raise Refused("this page can only kill processes that it started")
         os.kill(p.pid, signal.SIGKILL)
 
+    def stop_command(self, store: Store, b: dict) -> None:
+        self._run(store, b.get("run_id"))
+        if b.get("id") not in [c["id"] for c in commands.every(b["run_id"])]:
+            raise Refused("there is no such command")
+        commands.stop(b["run_id"], b["id"])
+
     def delete(self, store: Store, b: dict) -> None:
         self._run(store, b.get("run_id"))
         rt = Runtime()
         try:
-            rt.store.delete(b["run_id"], rt.receipts)
+            rt.delete(b["run_id"])
         finally:
             rt.close()
 
     def do(self, name: str, b: dict) -> dict:
         if name == "start":
             return self.start(b)
-        if name not in ("resume", "answer", "say", "cancel", "kill", "delete"):
+        if name not in ("resume", "answer", "say", "cancel", "kill", "delete", "stop_command"):
             raise Refused(f"unknown request {name}")
         store = Store()
         try:

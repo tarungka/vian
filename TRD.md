@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **0.8 (draft)**, last updated **2027-01-01**.
+> **Running document.** It changes as decisions are made. Version **0.9 (draft)**, last updated **2027-01-01**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -87,6 +87,7 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 | T-09 | A person can always allow file changes, or one exact command, for the rest of a run. Old backups, long idle times and changed tools still ask. | ✅ | User, 2027-01-01 (tool plan) |
 | T-10 | Web pages are opened as plain text, one approval per address. Only public addresses, checked again after every redirect, with limits on size and time. Web search uses one service with the user's own key, so it works with every model. | ✅ | User, 2027-01-01 (tool plan) |
 | T-11 | Tool results can hold pictures as well as text. Each one is decoded and saved again in a form every provider accepts. An AI that can't see gets a clear error instead. | ✅ | User, 2027-01-01 (tool plan) |
+| T-12 | A command can keep running while vian waits for a person and its own process is gone. It is stopped when its run ends, is cancelled or is deleted. | ✅ | User, 2027-01-01 (tool plan) |
 
 ### 4.3 Memory
 
@@ -262,6 +263,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 0.9 | 2027-01-01 | T-12 added and built: commands that keep running. |
 | 0.8 | 2027-01-01 | T-11 added and built: pictures. |
 | 0.7 | 2027-01-01 | T-10 added and built: web pages and web search. |
 | 0.6 | 2027-01-01 | T-08 and T-09 added and built: editing, searching and reading part of files, a to-do list, and "always allow". |

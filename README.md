@@ -57,6 +57,10 @@ it can keep a to-do list, which the page shows on the right.
 It can look at pictures in the folder: PNG, JPEG, GIF, WebP, BMP and TIFF. Big ones are made smaller first. The picture is
 sent to the AI's provider and kept in the journal. An AI that only reads text is told that it can't see it.
 
+`start_command` keeps a command running while the chat goes on, such as a development server. It goes on while vian waits for
+you, and stops when you end, cancel or delete the chat. The page lists what is running, its output and a `stop` button. The
+newest 1 to 2 MB of output is kept in `~/.vian/commands`, until you delete the chat.
+
 The file tools can't open hidden files, but **a command you approve can do anything you can**, so read it first.
 Variables with names that look like secrets are kept from commands. `vian settings` shows everything you can change.
 

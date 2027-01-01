@@ -221,7 +221,7 @@ def cmd_say(args) -> int:
 def cmd_delete(args) -> int:
     rt = runtime()
     run_id = find(rt.store, args.run)
-    rt.store.delete(run_id, rt.receipts)
+    rt.delete(run_id)
     print(f"Deleted {run_id}. Its receipts stay.")
     return 0
 

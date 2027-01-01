@@ -24,7 +24,7 @@ from .settings import SettingsError, seconds
 from .store import digest
 
 FIELDS = {"only_reads": bool, "can_undo": bool, "approval": str, "lookup": str, "lookup_with": str,
-          "id_input": str, "ignores_repeat_id": bool, "time_limit": str}
+          "id_input": str, "ignores_repeat_id": bool, "can_repeat": bool, "time_limit": str}
 
 
 class NotSent(Exception):
@@ -51,6 +51,7 @@ class Tool:
     time_limit: str = "5m"
     always: str = ""                   # what "always allow" covers, in words. "" means it isn't offered
     always_exact: bool = False         # it covers only the very same inputs, not everything of this kind
+    can_repeat: bool = False           # asking again can give a new answer, so the same call isn't treated as going in circles
     preview: Callable = field(repr=False, compare=False, default=None)   # inputs -> (what would change, a fingerprint of what is there now)
 
     def __post_init__(self):
@@ -86,13 +87,13 @@ class Tool:
 
     def describe(self) -> dict:
         return {"description": self.description, "schema": self.shown_schema(), "only_reads": self.only_reads,
-                "version": self.version()}
+                "version": self.version(), **({"can_repeat": True} if self.can_repeat else {})}
 
     def version(self) -> str:
         facts = asdict(self)
         for name in ("call", "preview"):
             facts.pop(name)
-        for name in ("always", "always_exact"):   # left out when unused, so that older runs still recognise their tools
+        for name in ("always", "always_exact", "can_repeat"):   # left out when unused, so that older runs still recognise their tools
             facts[name] or facts.pop(name)
         return digest(facts)[:16]
 
