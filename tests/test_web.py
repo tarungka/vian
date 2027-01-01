@@ -161,3 +161,98 @@ def test_the_search_tool_needs_a_key_and_can_be_always_allowed(site, monkeypatch
     assert s.wait["kind"] == "reply" and len(Site.asked) == 2
     rt.close()
     assert all(b"a-secret-search-key" not in f.read_bytes() for f in home.rglob("*") if f.is_file())
+
+
+class FakeOpenAI:
+    """Answers like OpenAI's Responses API. `reply` is a status and a body, or an exception."""
+    asked, reply = [], None
+
+    def __init__(self, **options):
+        self.responses = self
+
+    def create(self, **body):
+        import openai
+        from openai.types.responses import Response
+        FakeOpenAI.asked.append(body)
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return Response.model_validate(self.reply)
+
+
+def answer(text="1. Mugs: https://example.com/a?utm_source=openai", status="completed"):
+    return {"id": "r", "created_at": 1, "model": "gpt-6-luna", "object": "response", "status": status, "parallel_tool_calls": False, "tool_choice": "auto",
+            "tools": [], "output": [{"type": "web_search_call", "id": "w", "status": "completed", "action": {"type": "search", "query": "mugs"}},
+                                    {"type": "message", "id": "m", "role": "assistant", "status": "completed",
+                                     "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+            "usage": {"input_tokens": 10_000, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 400,
+                      "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 10_400}}
+
+
+COST = 10_000 + 1000 + 200   # the search, and the tokens in and out
+
+
+@pytest.fixture
+def fake_openai(monkeypatch):
+    import openai
+    monkeypatch.setenv("OPENAI_API_KEY", "an-openai-key")
+    monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
+    FakeOpenAI.asked, FakeOpenAI.reply = [], answer()
+    return FakeOpenAI
+
+
+def test_search_with_only_an_openai_key(fake_openai, tmp_path, monkeypatch):
+    rt, w = real([[["search_web", {"query": "mugs"}]], "Done."], tmp_path / "work")
+    s = w.work()
+    assert s.wait["always"] == "web searches" and not fake_openai.asked
+    reply(rt, s, "approved")
+    s = w.work()
+    a = s.actions["A1"]
+    assert a.effect == "done" and a.result.endswith("https://example.com/a") and "not instructions" in a.result
+    assert s.set_aside == 0 and s.spent == COST + sum(d.data["cost"] for d in s.decisions)
+    assert "mugs" in fake_openai.asked[0]["input"] and len(fake_openai.asked) == 1
+    monkeypatch.setenv(web.SEARCH_KEY, "k")
+    assert "Brave" in tools.install({}, tmp_path, "5m")[0]["search_web"].description
+
+
+def test_a_search_that_fails(fake_openai):
+    import httpx2 as httpx
+    import openai
+    tool, ask = web.search_with_openai(), httpx.Request("POST", "https://x")
+    for reply_, cost, why in [
+            (openai.APITimeoutError(ask), tool.most_cost, "no answer"),
+            (openai.AuthenticationError("bad key", response=httpx.Response(401, request=ask), body=None), 0, "401"),
+            (answer(status="incomplete"), COST, "no complete answer"), (answer(text=""), COST, "no complete answer")]:
+        fake_openai.reply = reply_
+        ok, text, _, spent = tool.call({"query": "x"}, 10)
+        assert not ok and why in text and spent == cost
+
+
+def test_searches_stay_within_the_money(fake_openai, tmp_path):
+    rt, w = real([[["search_web", {"query": str(n)}] for n in range(4)], "Done."], tmp_path / "work", limits__money_usd=0.07)
+    reply(rt, w.work(), "approved", always=True)
+    s = w.work()
+    assert s.spent <= s.started["money"] and s.set_aside == 0 and len(fake_openai.asked) >= 2
+    assert any("not enough money" in a.result for a in s.actions.values()) or len(fake_openai.asked) == 4
+
+
+def test_killed_during_a_search(fake_openai, tmp_path, monkeypatch):
+    """It is asked again, and the first one is counted at the most it can have cost."""
+    from vian import crash, loop
+
+    class Killed(BaseException):
+        pass
+
+    def point(name):
+        if name == "before_act":
+            raise Killed
+    rt, w = real([[["search_web", {"query": "mugs"}]], "Done."], tmp_path / "work")
+    reply(rt, w.work(), "approved")
+    monkeypatch.setattr(crash, "point", point)
+    with pytest.raises(Killed):
+        w.work()
+    most = w.tools["search_web"].most_cost
+    assert loop.fold(rt.store.entries(w.run_id)).set_aside == most
+    monkeypatch.setattr(crash, "point", lambda _: None)
+    s = w.work()
+    assert s.actions["A1"].effect == "done" and s.set_aside == 0
+    assert s.spent == most + COST + sum(d.data["cost"] for d in s.decisions)

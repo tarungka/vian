@@ -87,7 +87,7 @@ def turn(entries: list[dict], number: int | None, now: int, alive: bool, asking:
         elif kind == "action.finished":
             open_now.pop(ref, None)
             if ref in steps:
-                steps[ref].update(end=at, state="ok" if d["effect"] == "done" else "skipped" if d.get("skipped") else "bad")
+                steps[ref].update(end=at, state="ok" if d["effect"] == "done" else "skipped" if d.get("skipped") else "bad", cost=d.get("cost", 0))
                 if d["effect"] != "done":
                     steps[ref]["note"] = show.short(d["result"])
                 else:
@@ -123,7 +123,7 @@ def turn(entries: list[dict], number: int | None, now: int, alive: bool, asking:
             "said": first["data"].get("task") or first["data"].get("text", ""),
             "answer": done.get("result"), "why": None if not over or done["outcome"] == "finished" else show.short(
                 f"{done.get('ended') or done['reason']}" + (f": {done['detail']}" if done.get("detail") else ""), 300),
-            "steps": in_order, "parts": parts, "totals": totals, "calls": len(asked), "cost": sum(s.get("cost", 0) for s in asked),
+            "steps": in_order, "parts": parts, "totals": totals, "calls": len(asked), "cost": sum(s.get("cost", 0) for s in steps.values()),
             "tokens": {k: sum(t[k] for t in counted) for k in ("in", "cached", "out")} if counted else None}
 
 

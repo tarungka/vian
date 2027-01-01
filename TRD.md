@@ -1,6 +1,6 @@
 # vian: Technical Requirements Document
 
-> **Running document.** It changes as decisions are made. Version **1.0 (draft)**, last updated **2027-01-01**.
+> **Running document.** It changes as decisions are made. Version **1.1 (draft)**, last updated **2027-01-01**.
 > The user's intent and decisions live in [SESSION.md](SESSION.md). This document turns them into requirements.
 > When a requirement changes status, update it here, add a line to [Revision history](#16-revision-history), and log the decision in SESSION.md.
 
@@ -85,7 +85,7 @@ The Decider is the one slot where an LLM, a classifier, an RL policy and a rules
 | T-07 | Tool context is passed explicitly. The tenant comes from the actor, never from tool arguments. | 🟡 | mononest |
 | T-08 | vian has its own file tools: list, read (whole or some lines), search, edit one place, write. A change is shown as lines taken out and put in before it is approved, and is refused if the file has changed since. | ✅ | User, 2027-01-01 (tool plan) |
 | T-09 | A person can always allow file changes, or one exact command, for the rest of a run. Old backups, long idle times and changed tools still ask. | ✅ | User, 2027-01-01 (tool plan) |
-| T-10 | Web pages are opened as plain text, one approval per address. Only public addresses, checked again after every redirect, with limits on size and time. Web search uses one service with the user's own key, so it works with every model. | ✅ | User, 2027-01-01 (tool plan) |
+| T-10 | Web pages are opened as plain text, one approval per address. Only public addresses, checked again after every redirect, with limits on size and time. Web search uses OpenAI, or Brave Search if its key is set, with the user's own key, and works with every model. What a search costs at OpenAI counts towards the run's money limit. | ✅ | User, 2027-01-01 (tool plan) |
 | T-11 | Tool results can hold pictures as well as text. Each one is decoded and saved again in a form every provider accepts. An AI that can't see gets a clear error instead. | ✅ | User, 2027-01-01 (tool plan) |
 | T-12 | A command can keep running while vian waits for a person and its own process is gone. It is stopped when its run ends, is cancelled or is deleted. | ✅ | User, 2027-01-01 (tool plan) |
 | T-13 | A subagent is a run with its own journal, started in the same save as the main run's entry. It is paid from the main run's money, can't start subagents, and never has more permission than the main run. | ✅ | User, L7 and 2027-01-01 (tool plan) |
@@ -264,6 +264,7 @@ Mirrors the architecture entries in the [SESSION.md decisions log](SESSION.md#de
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 2027-01-01 | T-10 changed: search works with an OpenAI key. Tools can cost money. |
 | 1.0 | 2027-01-01 | T-13 added and built: subagents. |
 | 0.9 | 2027-01-01 | T-12 added and built: commands that keep running. |
 | 0.8 | 2027-01-01 | T-11 added and built: pictures. |

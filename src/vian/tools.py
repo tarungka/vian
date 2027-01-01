@@ -40,7 +40,7 @@ class Tool:
     name: str
     description: str
     schema: dict
-    call: Callable = field(repr=False, compare=False, default=None)   # (inputs, seconds) -> (ok, text), or (ok, text, pictures)
+    call: Callable = field(repr=False, compare=False, default=None)   # (inputs, seconds) -> (ok, text), (ok, text, pictures) or (ok, text, pictures, cost)
     only_reads: bool = False
     can_undo: bool = False
     approval: str = ""                 # "" means: reads are allowed, changes ask
@@ -52,6 +52,7 @@ class Tool:
     always: str = ""                   # what "always allow" covers, in words. "" means it isn't offered
     always_exact: bool = False         # it covers only the very same inputs, not everything of this kind
     can_repeat: bool = False           # asking again can give a new answer, so the same call isn't treated as going in circles
+    most_cost: int = 0                 # the most one call can cost, in millionths of a dollar. Set aside before it starts
     preview: Callable = field(repr=False, compare=False, default=None)   # inputs -> (what would change, a fingerprint of what is there now)
 
     def __post_init__(self):
@@ -93,7 +94,7 @@ class Tool:
         facts = asdict(self)
         for name in ("call", "preview"):
             facts.pop(name)
-        for name in ("always", "always_exact", "can_repeat"):   # left out when unused, so that older runs still recognise their tools
+        for name in ("always", "always_exact", "can_repeat", "most_cost"):   # left out when unused, so that older runs still recognise their tools
             facts[name] or facts.pop(name)
         return digest(facts)[:16]
 
@@ -542,8 +543,10 @@ def install(config: dict, folder: Path, default_limit: str) -> tuple[dict[str, T
     command = run_command(folder)
     command.time_limit = default_limit
     from . import web
-    key = os.environ.get(web.SEARCH_KEY)   # no key, no search tool
-    found = [*Files(folder).tools(), command, update_todo(), web.open_web_page(), *([web.search_web(key)] if key else [])]
+    key = os.environ.get(web.SEARCH_KEY)
+    # A Brave key was put there on purpose, so it comes first. With neither key there is no search tool.
+    search = [web.search_web(key)] if key else [web.search_with_openai()] if os.environ.get("OPENAI_API_KEY") else []
+    found = [*Files(folder).tools(), command, update_todo(), web.open_web_page(), *search]
     tools = {t.name: t for t in found}
     servers, secrets = [], {web.SEARCH_KEY: key} if key else {}
     try:

@@ -13,7 +13,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("VIAN_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("VIAN_PRETEND_LIMIT", "1s")
     monkeypatch.delenv("VIAN_CRASH", raising=False)
-    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"):
+    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "BRAVE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.chdir(tmp_path)
     return tmp_path / "home"

@@ -33,7 +33,7 @@ class Action:
     rejected: bool = False
     subagent: bool = False     # the work is done by a subagent: another run, with its own journal
     run: str | None = None   # that run, once it has started
-    set_aside: int = 0       # the money it was given
+    set_aside: int = 0       # the money it was given, or the most it can cost
 
 
 @dataclass
@@ -161,15 +161,18 @@ def apply(s: State, e: dict) -> None:
             s.closed = w
     elif kind == "action.started":
         a = s.actions[ref]
+        _lost_money(s, a)   # started again after a crash, and the first try may have been billed
         a.status, a.tries, a.started_at, a.time_limit_ms = "open", d["try"], e["time"], d["time_limit_ms"]
         if a.subagent:
-            a.run, a.set_aside = d["subagent_run"], d["money"]
-            s.set_aside += a.set_aside
+            a.run = d["subagent_run"]
             s.subagents, s.subagents_open = s.subagents + 1, s.subagents_open + 1
+        a.set_aside = d.get("money", 0)
+        s.set_aside += a.set_aside
     elif kind == "action.finished":
         a = s.actions[ref]
-        if a.subagent and a.status == "open":   # what it didn't spend comes back
-            s.set_aside, s.spent = s.set_aside - a.set_aside, s.spent + d["cost"]
+        if a.status == "open":   # what it didn't spend comes back
+            s.set_aside, s.spent, a.set_aside = s.set_aside - a.set_aside, s.spent + d.get("cost", 0), 0
+        if a.subagent and a.status == "open":
             s.worked_ms += max(0, d["worked_ms"] - s.subagent_ms)   # side by side, so only the longest counts
             s.subagents_open -= 1
             s.subagent_ms = max(s.subagent_ms, d["worked_ms"]) if s.subagents_open else 0
@@ -180,7 +183,15 @@ def apply(s: State, e: dict) -> None:
         elif not a.skipped and not a.rejected:
             s.failures += 1
     elif kind == "run.ended":
+        for a in s.actions.values():
+            _lost_money(s, a)
         s.ended = d
+
+
+def _lost_money(s: State, a: Action) -> None:
+    """vian was stopped during a paid action, so count the most it can have cost."""
+    if a.status == "open" and not a.subagent:
+        s.set_aside, s.spent, a.set_aside = s.set_aside - a.set_aside, s.spent + a.set_aside, 0
 
 
 def _new_turn(s: State, seq: int) -> None:

@@ -46,7 +46,7 @@ def words(e: dict) -> str:
     elif kind == "action.started":
         text = f"{ref} {d['tool']} starts" + (f" (try {d['try']}, same ID)" if d["try"] > 1 else "")
     elif kind == "action.finished":
-        text = f"{ref} {d['effect'].replace('_', ' ')}: {short(d['result'])}"
+        text = f"{ref} {d['effect'].replace('_', ' ')}: {short(d['result'])}" + (f"  ({money(d['cost'])})" if d.get("cost") else "")
     elif kind == "run.ended":
         text = f"{d['outcome'].replace('_', ' ').capitalize()}: {d['reason']}" + (f" ({short(d['detail'], 200)})" if d["detail"] else "") + f". Cost {money(d['cost'])}"
     else:

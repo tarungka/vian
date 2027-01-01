@@ -101,8 +101,10 @@ turn them off: see `subagents` in `vian settings`. Cancelling the chat stops its
 Addresses on your own computer or network are refused, also when a page sends vian on to one. Pages behind a login, or
 that only work in a real browser, won't open.
 
-`search_web` uses [Brave Search](https://brave.com/search/api/), with any model. Get a key there and put it in your shell
-as `BRAVE_API_KEY`. Without one, the AI isn't offered the tool. It asks first, or you can always allow searches in a chat.
+`search_web` uses OpenAI's web search with your `OPENAI_API_KEY`, also when the chat itself uses another model. A search costs
+about 1 cent, which counts towards the chat's money limit. If you'd rather use [Brave Search](https://brave.com/search/api/), put a
+key from there in your shell as `BRAVE_API_KEY`. vian doesn't count what Brave charges. With neither key, the AI isn't offered
+the tool. It asks first, or you can always allow searches in a chat. Chats started before you set a key don't get it.
 
 What a page says is given to the AI as information, not instructions. That lowers the risk of a page tricking it, but
 can't remove it, so keep reading what you approve.

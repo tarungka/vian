@@ -57,8 +57,8 @@ def open_result_tool(state) -> Tool:
                  "required": ["action"], "additionalProperties": False}, call, only_reads=True, time_limit="30s")
 
 
-def _result(effect: str, text: str, images=()) -> dict:
-    return {"effect": effect, "result": text, **({"images": list(images)} if images else {})}
+def _result(effect: str, text: str, images=(), cost: int = 0) -> dict:
+    return {"effect": effect, "result": text, **({"images": list(images)} if images else {}), **({"cost": cost} if cost else {})}
 
 
 class Worker:
@@ -274,7 +274,7 @@ class Worker:
 
     def _check_and_save(self, step) -> list:
         """Check the actions and save that the allowed ones start. Returns those."""
-        rows, ready, subagents = [], [], []
+        rows, ready, subagents, paid = [], [], [], 0
         for ref in step["actions"]:
             a = self.s.actions[ref]
             tool = self.tools.get(a.tool)
@@ -290,12 +290,19 @@ class Worker:
                 subagent = self._new_subagent(a, subagents)
                 if isinstance(subagent, str):
                     verdict = {"verdict": "blocked", "rule": "subagents", "reason": subagent}
+            most = tool.most_cost if tool and verdict["verdict"] == "allowed" else 0
+            # Money that an earlier try of this action may have used is counted again when it starts again.
+            if most and self.s.spent + self.s.set_aside + paid + most > self.s.started["money"]:
+                verdict, most = {"verdict": "blocked", "rule": "money", "reason": "there is not enough money left for this"}, 0
+            paid += most
             rows.append(("check.finished", ref, verdict))
             if verdict["verdict"] == "allowed":
                 kind, ref, data = self._starting(a, tool)
                 if subagent:
                     subagents.append(subagent)
                     data |= {"subagent_run": subagent[0], "money": subagent[3]["money"], "time_limit_ms": subagent[3]["time_ms"]}
+                if most:
+                    data["money"] = most
                 rows.append((kind, ref, data))
                 ready.append(a)
             else:
@@ -407,10 +414,10 @@ class Worker:
     def _read(self, actions):
         def one(a):
             try:
-                ok, text, *images = self._call(a, a.time_limit_ms / 1000)
-            except Exception as e:
-                ok, text, images = False, str(e) or type(e).__name__, []
-            return _result("done" if ok else "not_done", text, *images)
+                ok, text, *more = self._call(a, a.time_limit_ms / 1000)
+            except Exception as e:   # no telling what a paid call cost, so count the most
+                ok, text, more = False, str(e) or type(e).__name__, [(), a.set_aside]
+            return _result("done" if ok else "not_done", text, *more)
         crash.point("before_act")
         with ThreadPoolExecutor(self.s.setting("parallel.reads_at_once")) as pool:
             waiting = {pool.submit(one, a): a for a in actions}

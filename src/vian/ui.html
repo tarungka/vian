@@ -740,7 +740,7 @@ function drawTurn(r) {
     if (now !== x.was) {
       x.was = now;
       x.name.textContent = visible(s.name); x.note.textContent = visible(s.note); x.note.className = s.state === "bad" ? "rust" : "";
-      x.used.textContent = s.tokens ? `${k(s.tokens.in)} tokens in, ${k(s.tokens.out)} out, ${usd(s.cost)}` : "";
+      x.used.textContent = s.tokens ? `${k(s.tokens.in)} tokens in, ${k(s.tokens.out)} out, ${usd(s.cost)}` : s.cost ? usd(s.cost) : "";
       x.got.textContent = s.got ? "got back: " + visible(s.got) : "";
       const into = x.box.querySelector(".behind");
       if (into) fillStep(s.ref, into);

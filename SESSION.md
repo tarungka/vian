@@ -269,6 +269,10 @@ chose to start with the loop, kept as a running artifact.
 - **Group 2, the web** (2027-01-01): `open_web_page` and `search_web`, both ask first (`src/vian/web.py`). Search uses Brave
   Search with the user's own `BRAVE_API_KEY` (Claude's choice of service; the user hasn't got a key yet, so it is only
   tested against a pretend service). Only searches can be always allowed: a page address could carry data anywhere.
+- **Search without a Brave key** (user, 2027-01-01: "make web search work without a brave key"). `search_web` uses OpenAI's own
+  web search with the OpenAI key the user already has, through a separate small `gpt-6-luna` request, so it works with any
+  model. Brave is used instead if its key is set. Tools can now cost money: `most_cost` is set aside before the call, and
+  the real cost is counted after it, or all of it if vian can't know.
 - **Group 3, pictures** (2027-01-01): `view_image`, and pictures from MCP tools. Every picture is decoded, made at most
   2,000 pixels wide or high and saved again with Pillow, because one that a provider refuses would block the chat for
   good. Ollama silently drops pictures inside tool results, and the AI then makes up what it "sees", so services other
