@@ -1,0 +1,29 @@
+{
+ "seq": 3,
+ "step": 1,
+ "type": "decide.finished",
+ "version": 1,
+ "ref": "D1",
+ "time": 1000300,
+ "worker": "worker_1",
+ "data": {
+  "kind": "act",
+  "cost": 1000,
+  "model": "pretend:allowed",
+  "raw": null,
+  "say": "",
+  "actions": [
+   {
+    "ref": "A1",
+    "id": "run_1.3.1",
+    "tool": "get_order",
+    "inputs": {
+     "order": "52"
+    },
+    "digest": "879e0cda31b47eacfbf752f0c183785c779e7e677927354d452ae6c35671fc4f",
+    "call_id": "c0",
+    "reads": true
+   }
+  ]
+ }
+}

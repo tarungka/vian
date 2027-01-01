@@ -1,0 +1,29 @@
+[project]
+name = "vian"
+version = "0.1.0"
+description = "A crash-safe, model-agnostic agent loop (proof of concept)"
+requires-python = ">=3.12"
+dependencies = [
+  "apsw>=3.52",
+  "anthropic>=2.25,<3",
+  "openai>=3.77,<4",
+  "mcp>=2.4,<3",
+  "jsonschema>=4.23",
+  "pillow>=12",
+]
+
+[project.scripts]
+vian = "vian.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "hypothesis>=6.179"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vian"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vian implementation plan</title>
+<meta name="claude:search" content="The plan for building vian from its loop and journal designs. An interactive settings editor covers step, money, time, helper and history limits and writes a config file. Then the Python proof of concept and later port, program parts, tool descriptions, SQLite schema, step order, build milestones, commands and open questions. Also called an implementation doc, technical spec, roadmap or configuration reference.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#eef0f4);--mute:light-dark(#4f545e,#aab0bc);--line:light-dark(#d9dce2,#2b313b);--soft:light-dark(#f3f4f6,#181d25);--blue:light-dark(#0a5cff,#6b9dff);--red:light-dark(#d81e17,#ff766f);--amber:light-dark(#ffb400,#ffc234)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header,section,nav{padding-inline:max(16px,calc((100vw - 1180px)/2))}
+header{padding-block:40px 28px}section{padding-block:44px;border-top:1px solid var(--line)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 14px;max-width:20ch}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 12px}
+h3{font-size:19px;line-height:1.25;margin:0 0 6px}
+p,li{max-width:70ch}p{margin:0 0 12px}.meta,.small{font-size:14.5px;color:var(--mute)}
+a{color:var(--blue)}code{font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+nav{display:flex;gap:4px 20px;border-block:1px solid var(--line);background:var(--bg);white-space:nowrap;z-index:2}
+nav a{flex:none;padding:12px 0;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--blue)}
+@media(min-width:900px){nav{position:sticky;top:0}}
+figure{margin:22px 0 0}figure svg{display:block;width:100%;min-width:860px;height:auto}figcaption{color:var(--mute);font-size:15px;margin-top:8px;max-width:80ch}
+svg text{font-family:Figtree,system-ui,sans-serif;fill:var(--ink);font-size:15.5px}svg .n{font-weight:800;font-size:19px}svg .s{fill:var(--mute)}
+.e{fill:none;stroke-width:3;stroke-linejoin:round;opacity:.5;transition:opacity .3s,stroke-width .3s}.e.on{stroke-width:7;opacity:1}
+.b{stroke:var(--blue)}.a{stroke:var(--amber)}.r{stroke:var(--red)}
+.node rect{fill:var(--bg);stroke:var(--ink);stroke-width:2.5;transition:fill .3s,stroke .3s}.node.on rect{fill:var(--blue);stroke:var(--blue)}.node.on text{fill:var(--bg)}
+.node.wait rect{fill:var(--amber);stroke:var(--amber)}.node.wait text{fill:#0c0d10}.node.end rect{fill:var(--red);stroke:var(--red)}
+#dot{fill:var(--ink);stroke:var(--bg);stroke-width:4;opacity:0}#dot.go{opacity:1}
+
+.down 
+#tape rect{fill:var(--soft);stroke:var(--line);stroke-width:1.5}#tape .new rect{stroke:var(--blue);stroke-width:3}#tape .new{animation:in .45s ease-out}#tape .k{font:600 14px ui-monospace,Menlo,Consolas,monospace}#tape .v{font-size:14px;fill:var(--mute)}
+#map.read #tape rect{stroke:var(--blue);stroke-width:3}
+@keyframes in{from{opacity:0;transform:translateX(50px)}}
+.ctl{display:flex;flex-wrap:wrap;gap:8px}button{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}button:hover{border-color:var(--blue)}button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}button[aria-pressed=true],#play{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+#view{margin-top:14px}.now{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;margin-top:10px}#cap{flex:1 1 380px;min-height:3.2em;margin:0;font-size:18px;line-height:1.45}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin-top:14px}th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600;font-size:14.5px}td:first-child{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px}
+.two ul{margin:0;padding-left:1.2em}
+.dec{border-top:4px solid var(--amber);padding:16px 0 26px}.dec .pick{background:var(--soft);padding:12px 16px;border-radius:10px;margin-top:10px}
+.dec ul{margin:8px 0;padding-left:1.2em}
+.tag{display:inline-block;font-size:13.5px;font-weight:600;background:var(--amber);color:#0c0d10;border-radius:99px;padding:2px 10px;vertical-align:3px}
+ol.log{list-style:none;margin:16px 0 0;padding:0;border-left:6px solid var(--blue)}ol.log li{padding:5px 0 5px 18px;max-width:none}ol.log code{display:inline-block;min-width:12.5em;font-weight:600}
+ol.log li.w{background:var(--soft)}
+.bars{display:grid;gap:14px;margin-top:20px}.bars>div>b{display:block;font-size:15px;margin-bottom:5px}.bar{display:flex;gap:3px;height:52px}.bar span{display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1.15;font-weight:600;border-radius:6px;padding:2px 6px;background:var(--soft);border:1.5px solid var(--line);overflow:hidden}.bar .bl{background:var(--blue);border-color:var(--blue);color:var(--bg)}.bar .am{background:var(--amber);border-color:var(--amber);color:#0c0d10}.bar .fr{border-style:dashed;background:none;color:var(--mute);font-weight:400}
+.lane{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:12px;align-items:center;margin-top:8px;font-size:15px}.lane .bar{height:40px;gap:0}.lane .bar i{flex:none}
+.rule{font-size:clamp(20px,2.4vw,26px);line-height:1.3;font-weight:600;max-width:36ch;margin:6px 0 18px}
+@media(max-width:600px){.lane{grid-template-columns:1fr;gap:3px}.lane .bar{height:34px}.lane .bar span{white-space:nowrap}table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-weight:400}.stack td:empty{display:none}}
+
+pre{background:var(--soft);border-radius:12px;padding:16px 18px;overflow-x:auto;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:14px 0 0}
+.set{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px 36px;margin-top:20px}.set aside{position:sticky;top:64px;align-self:start}.set aside pre{max-height:70vh;overflow:auto;margin-top:10px}
+fieldset{border:0;border-top:2px solid var(--ink);margin:0 0 22px;padding:0}legend{font-weight:800;font-size:18px;padding:0 10px 0 0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 18px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}.row label{font-size:15.5px}.row label code{display:block;font-weight:600}.row small{grid-column:1/-1;color:var(--red);font-weight:600;font-size:14.5px}.row small:empty{display:none}
+.row input,.row select{font:15px Figtree,system-ui,sans-serif;width:100%;min-height:42px;padding:0 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}.row input[type=checkbox]{width:24px;min-height:24px;accent-color:var(--blue)}.row input[aria-invalid=true]{border-color:var(--red)}.row :focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+#state{font-weight:600;margin:0 0 10px}
+ol.build{padding-left:1.4em}ol.build li{margin-bottom:16px;max-width:76ch}ol.build li p{margin:2px 0}
+@media(max-width:860px){.set{grid-template-columns:1fr}.set aside{position:static}}@media(max-width:480px){.row{grid-template-columns:minmax(0,1fr) 116px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex]?.textContent||''}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<header>
+<p class="meta">vian · implementation plan · version 0.3, 31 Dec 2026 · steps 1 to 4 are built</p>
+<h1>How to build vian</h1>
+<p>This turns the <a href="https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15">loop</a> and <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">journal</a> designs into a plan someone can build from. Limits are settings with safe defaults, so people can change them without touching the code.</p>
+<p><b>We build a proof of concept in Python first,</b> then <a href="#language">port it</a> to the final language, which we pick later.</p>
+</header>
+<nav class="scroll" aria-label="Sections"><a href="#built">What works now</a><a href="#settings">Settings</a><a href="#rules">Setting rules</a><a href="#language">Python, then port</a><a href="#parts">Parts</a><a href="#tools">Tools</a><a href="#database">Database</a><a href="#step">One step</a><a href="#build">Build order</a><a href="#commands">Commands</a><a href="#open">Still open</a><a href="#log">Change log</a></nav>
+
+<section id="built"><h2>The loop works. Try it.</h2>
+<p>The Python version runs the whole loop. These need no keys and no money. Run them in the repo folder.</p>
+<pre tabindex="0"><code>uv sync
+uv run vian demo crash     # killed right after a refund leaves
+uv run vian demo blind     # same, but the service can't be asked
+uv run vian demo refund    # you approve the refund
+uv run vian demo steps     # you decide at the step limit</code></pre>
+<p style="margin-top:14px">With a real AI, it can read and write files in a folder you choose, and asks before every write:</p>
+<pre tabindex="0"><code>uv run vian run "Summarise the files here in summary.txt" --folder ~/some/folder \
+    --model claude-opus-5-5 --money 0.50 --time 10m</code></pre>
+<h3 style="margin-top:26px">How it was tested</h3>
+<table class="stack"><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>
+<tr><td>Killed at every place it saves, asks or acts, in five kinds of run</td><td>No refund was sent twice</td></tr>
+<tr><td>Killed three times in a row, in 80 random plans</td><td>Same</td></tr>
+<tr><td>Random AI answers with random crashes, 300 cases a run</td><td>Every run ended with a reason and stayed within its money</td></tr>
+<tr><td>Protections removed on purpose, nine ways</td><td>The tests noticed all nine</td></tr>
+<tr><td>Claude and OpenAI, using their real libraries and a fake server</td><td>Works. <b>Not yet tried with the real services,</b> because that costs money.</td></tr>
+<tr><td>Power cut to a real machine</td><td><b>Not tested.</b> Killing the program is not the same.</td></tr>
+</tbody></table>
+<h3 style="margin-top:26px">Where building it changed the plan</h3>
+<ul><li>A step takes three saves instead of two. Each result is saved as soon as it arrives, which is simpler and safer.</li>
+<li>When a provider has a passing problem, the loop itself asks again. That way every paid call passes the money check.</li>
+<li>If the old process is certainly gone, a new one takes over at once instead of waiting 30 seconds.</li>
+<li>A lookup tool must answer with <code>{"found": true}</code> or <code>{"found": false}</code>. Anything else counts as "can’t tell".</li>
+<li>If a tool clearly says a change failed, vian records it as not done, after a lookup if there is one.</li>
+<li>After three tries at the same change, vian asks a person.</li></ul></section>
+
+<section id="settings"><h2>Change any limit here</h2>
+<p>These are all the settings, with their defaults. Edit one and the config file updates. It lives at <code>~/.vian/config.toml</code> and only needs the values you change.</p>
+<div class="set"><form id="form" onsubmit="return false"></form>
+<aside><p id="state" role="status"></p><div class="ctl"><button id="copy" type="button">Copy file</button><button id="reset" type="button">Reset</button></div><pre id="out" tabindex="0" aria-label="Config file"></pre></aside></div>
+<p class="small">The defaults are starting points, not proven values. Test them on real work.</p></section>
+
+<section id="rules"><h2>How settings work</h2>
+<p>vian reads them in this order. Later ones win, with one exception for project files.</p>
+<ol><li><b>Built-in defaults</b></li><li><b>Your file:</b> <code>~/.vian/config.toml</code></li><li><b>A project’s file:</b> <code>.vian/config.toml</code> inside a folder. It can only make limits <b>stricter</b>. You may have downloaded that folder from a stranger.</li><li><b>Options for one run,</b> such as <code>--steps 100</code></li></ol>
+<div class="two" style="margin-top:22px"><div><h3>Fixed when a run starts</h3><p>The final settings are saved in <code>run.started</code>. Changing the file later affects new runs only, so a restarted run follows the same rules.</p></div>
+<div><h3>The AI can’t change them</h3><p>Only a person can. Choosing "continue" at the step limit is saved in the journal with who chose it.</p></div>
+<div><h3>Mistakes stop vian early</h3><p>A misspelled name or a value out of range is an error before the run starts. vian never quietly ignores it.</p></div></div>
+<h3 style="margin-top:26px">Money needs a price list</h3>
+<p>To enforce a money limit, vian must know what each model costs. It ships with a price list, and you can add or correct prices under <code>[prices]</code>. <b>A model with no price can’t start,</b> because the limit would mean nothing. Before each call, vian sets aside the most it could cost: the input size plus the longest allowed answer.</p>
+<h3 style="margin-top:26px">Not settings, on purpose</h3>
+<table class="stack"><thead><tr><th>Always on</th><th>Why it can’t be turned off</th></tr></thead><tbody>
+<tr><td>Limits on steps, money and time</td><td>You can raise them, but not remove them</td></tr>
+<tr><td>Saving before every action</td><td>Crash recovery depends on it</td></tr>
+<tr><td>The safest disk setting</td><td>A faster one could lose the row that says "about to send"</td></tr>
+<tr><td>A rule or a person for actions that can’t be undone</td><td>You can allow a tool ahead of time, which is itself a rule</td></tr>
+<tr><td>Helpers can’t start helpers</td><td>Left out of version 1</td></tr>
+<tr><td>Worker timing: claims last 30 seconds and renew every 10, 5 seconds for a busy file, 1 second between inbox checks</td><td>Wrong values could cause subtle faults. They live in one place in the code.</td></tr>
+</tbody></table></section>
+
+<section id="language"><h2>Python first, then port <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h2>
+<p>The proof of concept has one job: <b>show that the loop and journal survive crashes without repeating an action.</b> Python is quick to write and change while we find out what the design got wrong.</p>
+<h3 style="margin-top:24px">What we use</h3>
+<table class="stack"><thead><tr><th>Piece</th><th>Choice</th><th>Why</th></tr></thead><tbody>
+<tr><td>Python</td><td>3.12 or newer</td><td>It can read the config file without an extra library</td></tr>
+<tr><td>SQLite</td><td><code>apsw</code></td><td>Python’s own version uses whatever SQLite the computer has. This computer has 3.40.1, and we need 3.51.3 or newer. APSW brings its own.</td></tr>
+<tr><td>Tests</td><td><code>pytest</code> and <code>hypothesis</code></td><td>Hypothesis makes up unusual cases that people miss</td></tr>
+<tr><td>AI and tools</td><td>The official Anthropic, OpenAI and MCP libraries</td><td>Needed from step 4 only</td></tr>
+<tr><td>Agent framework</td><td>None</td><td>The loop is the thing we are testing</td></tr>
+</tbody></table>
+<h3 style="margin-top:26px">What carries over to the final version</h3>
+<p>Python code can’t be reused in another language. These plain files can, so <b>they are the real product of the proof of concept.</b></p>
+<table class="stack"><thead><tr><th>File</th><th>What it holds</th></tr></thead><tbody>
+<tr><td><code>spec/schema.sql</code></td><td>The database tables</td></tr>
+<tr><td><code>spec/settings.toml</code></td><td>Every setting, its default and its allowed range</td></tr>
+<tr><td><code>spec/entries/</code></td><td>One example of each kind of journal entry</td></tr>
+<tr><td><code>spec/loop/</code></td><td>Test cases: a journal goes in, and the expected next step comes out</td></tr>
+<tr><td><code>spec/crashes/</code></td><td>Where to kill the program, and what must be true after it restarts</td></tr>
+</tbody></table>
+<p style="margin-top:14px">The Python code reads these files too, so they can’t drift apart. The port is finished when it passes the same cases, and can open a database that the Python version made.</p>
+<div class="two" style="margin-top:26px"><div><h3>Three rules that keep it easy to port</h3><ul><li>Journal entries are plain JSON. Never save Python objects.</li><li><code>loop</code> uses only simple data, with no clock, network or disk.</li><li>Money is whole numbers, in millionths of a dollar.</li></ul></div>
+<div><h3>When to port</h3><ul><li>Steps 1 to 4 pass their tests.</li><li>We have used it on a real task and fixed what the design got wrong.</li><li>Not before, or we would port the mistakes too.</li></ul></div>
+<div><h3>Which language next</h3><p>Pick it at that point. <b>Go is still my suggestion,</b> because people get one file with SQLite inside. Rust also gives one file.</p></div></div></section>
+
+<section id="parts"><h2>Ten parts, each with one job</h2>
+<table class="stack"><thead><tr><th>Part</th><th>Its job</th><th>It must never</th></tr></thead><tbody>
+<tr><td><code>settings</code></td><td>Read, check and combine settings</td><td>Let a project loosen a limit</td></tr>
+<tr><td><code>store</code></td><td>The only part that touches the database</td><td>Edit a journal row</td></tr>
+<tr><td><code>receipts</code></td><td>Add to and check the receipts file</td><td>Let a change start without a receipt</td></tr>
+<tr><td><code>loop</code></td><td>Read the journal and say what to do next</td><td>Call an AI, a tool or the disk itself</td></tr>
+<tr><td><code>worker</code></td><td>Claim runs, do what the loop says, renew claims, read the inbox</td><td>Act before a save is confirmed</td></tr>
+<tr><td><code>guards</code></td><td>Limits, repeats, permissions and approvals</td><td>Trust the AI’s word</td></tr>
+<tr><td><code>view</code></td><td>Build what the decider sees, and shrink it</td><td>Change the journal</td></tr>
+<tr><td><code>deciders</code></td><td>Talk to each AI provider or rules engine and return a decision</td><td>Run a tool</td></tr>
+<tr><td><code>actions</code></td><td>Run tools, enforce time limits, look up uncertain results</td><td>Retry a change on its own</td></tr>
+<tr><td><code>cli</code></td><td>Commands for people</td><td>Write to the journal. It uses the inbox.</td></tr>
+</tbody></table>
+<p style="margin-top:16px"><b>Keep <code>loop</code> pure.</b> The same journal must always give the same answer. Then most crash tests need no AI, no network and no waiting.</p>
+<h3 style="margin-top:24px">What a decider returns</h3>
+<table class="stack"><thead><tr><th>Answer</th><th>Contains</th></tr></thead><tbody>
+<tr><td><code>act</code></td><td>One or more actions, each with a tool name and inputs</td></tr>
+<tr><td><code>finish</code></td><td>The result</td></tr>
+<tr><td><code>unsure</code></td><td>Why. vian then tries the backup decider, if there is one.</td></tr>
+</tbody></table>
+<p style="margin-top:12px">Every answer also includes its cost, the exact model version and the raw reply.</p></section>
+
+<section id="tools"><h2>Every tool must describe itself</h2>
+<p>vian can only recover safely if it knows what a tool does. The person who installs the tool sets this, not the AI. <b>This section is new and still a proposal.</b></p>
+<pre tabindex="0"><code>[tools.payments]                 # one MCP server
+command = [&quot;payments-mcp&quot;]
+
+[tools.payments.refund]          # one tool on it
+only_reads        = false
+can_undo          = false
+approval          = &quot;ask&quot;        # &quot;ask&quot; or &quot;allow&quot;
+lookup            = &quot;complete&quot;   # &quot;none&quot;, &quot;partial&quot; or &quot;complete&quot;
+lookup_with       = &quot;get_refund&quot; # the tool that looks it up
+id_input          = &quot;request_id&quot; # where vian puts its action ID
+ignores_repeat_id = true
+time_limit        = &quot;30s&quot;</code></pre>
+<table class="stack"><thead><tr><th>Field</th><th>If you leave it out</th><th>What it changes</th></tr></thead><tbody>
+<tr><td><code>only_reads</code></td><td>false</td><td>True lets it run beside other reads, and run again after a crash</td></tr>
+<tr><td><code>can_undo</code></td><td>false</td><td>False means it needs approval, unless you allow it ahead of time</td></tr>
+<tr><td><code>approval</code></td><td>"ask", or "allow" if it only reads</td><td>"allow" is your rule that it may run without asking</td></tr>
+<tr><td><code>lookup</code></td><td>"none"</td><td>"complete" means the service can say for certain that an action did or didn’t happen. "partial" can only confirm that it did.</td></tr>
+<tr><td><code>lookup_with</code></td><td>none</td><td>The tool vian calls to look up an action. It must answer with "found": true or false.</td></tr>
+<tr><td><code>id_input</code></td><td>none</td><td>The input that carries vian’s action ID. Without it, vian can’t look up or safely resend an action.</td></tr>
+<tr><td><code>ignores_repeat_id</code></td><td>false</td><td>True means sending the same ID twice does it once</td></tr>
+<tr><td><code>time_limit</code></td><td>2 minutes</td><td>After this, the result counts as unknown</td></tr>
+</tbody></table>
+<p style="margin-top:14px"><b>A tool with no description gets the strictest treatment:</b> it runs alone, asks first, and pauses for a person if its result is unknown. An outside tool server can suggest these values, but they don’t count until you accept them.</p></section>
+
+<section id="database"><h2>The database layout</h2>
+<p>This follows the <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">journal design</a>. We ran it through SQLite and checked that it refuses edits to the journal, repeated row numbers and a second copy of the same helper.</p>
+<pre tabindex="0"><code>CREATE TABLE meta (              -- file ID, layout version, times restored
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE runs (              -- where each run is now
+  run_id        TEXT PRIMARY KEY,
+  title         TEXT NOT NULL,
+  status        TEXT NOT NULL CHECK (status IN (&#x27;running&#x27;,&#x27;paused&#x27;,&#x27;ended&#x27;)),
+  outcome       TEXT CHECK (outcome IN (&#x27;finished&#x27;,&#x27;cut_short&#x27;,&#x27;failed&#x27;,&#x27;cancelled&#x27;)),
+  reason        TEXT,
+  parent_run    TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
+  parent_action TEXT,
+  last_seq      INTEGER NOT NULL DEFAULT 0,
+  spent         INTEGER NOT NULL DEFAULT 0,   -- millionths of a dollar
+  set_aside     INTEGER NOT NULL DEFAULT 0,
+  wake_at       INTEGER,                      -- times are milliseconds, UTC
+  trace_id      TEXT NOT NULL,
+  owner         TEXT,
+  claim_no      INTEGER NOT NULL DEFAULT 0,
+  claim_until   INTEGER,
+  created_at    INTEGER NOT NULL,
+  CHECK ((status = &#x27;ended&#x27;) = (outcome IS NOT NULL)),
+  UNIQUE (parent_run, parent_action)          -- never a second helper
+) STRICT;
+
+CREATE TABLE journal (           -- what happened, only ever added to
+  run_id  TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+  seq     INTEGER NOT NULL,
+  step    INTEGER NOT NULL,
+  type    TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  ref     TEXT,                               -- D1, A1, W1
+  time    INTEGER NOT NULL,
+  worker  TEXT NOT NULL,
+  data    TEXT NOT NULL CHECK (json_valid(data)),
+  PRIMARY KEY (run_id, seq)
+) STRICT;
+
+CREATE TRIGGER journal_never_changes BEFORE UPDATE ON journal
+BEGIN SELECT RAISE(ABORT, &#x27;journal rows are never edited&#x27;); END;
+
+CREATE TABLE blobs (             -- big content
+  run_id  TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+  hash    TEXT NOT NULL,
+  content BLOB NOT NULL,
+  PRIMARY KEY (run_id, hash)
+) STRICT;
+
+CREATE TABLE inbox (             -- messages waiting for a run
+  message_id TEXT PRIMARY KEY,
+  run_id     TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+  type       TEXT NOT NULL,
+  sender     TEXT NOT NULL,
+  data       TEXT NOT NULL CHECK (json_valid(data)),
+  created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX runs_to_pick_up ON runs(status, claim_until);
+CREATE INDEX inbox_by_run ON inbox(run_id, created_at);</code></pre>
+<h3 style="margin-top:26px">Set these every time the file is opened</h3>
+<table class="stack"><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody>
+<tr><td><code>journal_mode</code></td><td>WAL</td></tr>
+<tr><td><code>synchronous</code></td><td>FULL</td></tr>
+<tr><td><code>fullfsync</code></td><td>on, for Macs</td></tr>
+<tr><td><code>foreign_keys</code></td><td>on</td></tr>
+<tr><td><code>busy_timeout</code></td><td>5000</td></tr>
+<tr><td><code>secure_delete</code></td><td>on, so deleted runs are overwritten</td></tr>
+</tbody></table>
+<h3 style="margin-top:26px">Every save follows the same steps</h3>
+<ol><li>Start a write transaction.</li><li>Update the run’s row <b>only where the owner and claim number still match</b>. If no row changed, undo everything and stop.</li><li>Add the journal rows and big content.</li><li>Commit. Carry on only once that succeeds.</li></ol></section>
+
+<section id="step"><h2>What <code>loop</code> decides, in order</h2>
+<p>It reads the journal and returns the first of these that applies.</p>
+<ol><li><b>The run has ended.</b> Do nothing.</li><li><b>Something was left open by a crash.</b> Settle it.</li><li><b>Someone asked to cancel.</b> Start nothing new, let any change finish, then end.</li><li><b>A wait is open.</b> Keep waiting, or close it if it was answered or expired.</li><li><b>This decision still has actions to do.</b> Check and run the next change, or the next group of reads.</li><li><b>The decider said finish.</b> Check the result, then end or ask again.</li><li><b>A limit is reached.</b> Pause or end.</li><li><b>The view is too full.</b> Shrink it.</li><li><b>Otherwise,</b> ask the decider.</li></ol>
+<h3 style="margin-top:24px">When it saves</h3>
+<table class="stack"><thead><tr><th>Before this happens</th><th>These must be saved</th></tr></thead><tbody>
+<tr><td>Asking an AI</td><td><code>decide.started</code>, with the money set aside</td></tr>
+<tr><td>An action that only reads</td><td><code>decide.finished</code>, <code>check.finished</code>, <code>action.started</code></td></tr>
+<tr><td>An action that changes something</td><td>The same three, <b>then a receipt</b></td></tr>
+<tr><td>Starting a helper</td><td><code>action.started</code>, the money moved, and the helper’s <code>run.started</code>, all in one save</td></tr>
+<tr><td>Waiting for a person</td><td><code>wait.opened</code></td></tr>
+<tr><td>Writing a summary</td><td><code>shrink.started</code>, with the money set aside</td></tr>
+</tbody></table></section>
+
+<section id="build"><h2>Build it in eight steps</h2>
+<p>Finish each step’s tests before starting the next. <b>Steps 1 to 4 are the Python proof of concept.</b> Then we port it, and build steps 5 to 8 once, in the final language.</p>
+<ol class="build">
+<li><b>Settings and an empty program.</b><p>Reads the files, checks them and shows where each value came from.</p><p><b>Done when:</b> bad values are refused, and a project file can’t raise a limit.</p></li>
+<li><b>The store.</b><p>The database, claims, inbox and safe saving.</p><p><b>Done when:</b> we kill it at random thousands of times and no confirmed save is ever lost, and an old worker’s save is refused.</p></li>
+<li><b>The loop, with a pretend AI and a pretend payment service.</b><p>All states, limits, approvals, receipts and crash recovery. No real money or AI.</p><p><b>Done when:</b> we kill it before and after every save, and no refund is ever sent twice.</p></li>
+<li><b>Real AI and real tools.</b><p>One AI provider, then a second to prove we aren’t tied to the first. Tools through MCP. The price list.</p><p><b>Done when:</b> the same task runs on both providers, and spending never passes the limit.</p></li>
+<li><b>Old backups.</b><p>Backup, restore, and the checks at every start.</p><p><b>Done when:</b> restoring an old file, with the command or by hand, never repeats an action.</p></li>
+<li><b>Long history.</b><p>Storing big results apart, clearing old ones and writing summaries.</p><p><b>Done when:</b> a run of several hundred steps still knows its task and can reopen an old result.</p></li>
+<li><b>Reads side by side, then helpers.</b><p>Reads first, because helpers use the same waiting and budget code.</p><p><b>Done when:</b> a crash with three helpers working brings back the same three, and the money still adds up.</p></li>
+<li><b>Seeing what happens.</b><p>A timeline of a run, export as text, and optional OpenTelemetry built from the journal.</p><p><b>Done when:</b> you can find out why any test run stopped without reading code, and private text stays out unless you turn it on.</p></li>
+</ol>
+<p><b>Receipts come in step 3, before any real tool.</b> The first real action must already be protected.</p></section>
+
+<section id="commands"><h2>Commands people will use</h2>
+<p>All of these work, except where marked.</p>
+<table class="stack"><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>vian run "task"</code></td><td>Start a run. Any limit can be changed for this run, such as <code>--steps 100</code>.</td></tr>
+<tr><td><code>vian runs</code></td><td>List runs and what is waiting for you</td></tr>
+<tr><td><code>vian show &lt;run&gt;</code></td><td>Show the timeline and why it stopped</td></tr>
+<tr><td><code>vian approve &lt;wait&gt;</code> or <code>reject</code></td><td>Answer an approval</td></tr>
+<tr><td><code>vian settle &lt;action&gt; done</code> or <code>not-done</code></td><td>Tell vian what happened when it couldn’t find out</td></tr>
+<tr><td><code>vian continue &lt;run&gt;</code></td><td>Add steps after the step limit, or carry on after a restore</td></tr>
+<tr><td><code>vian cancel &lt;run&gt;</code></td><td>Stop a run safely</td></tr>
+<tr><td><code>vian resume &lt;run&gt;</code></td><td>Carry on after a stop, a crash or an answer</td></tr>
+<tr><td><code>vian say &lt;run&gt; "text"</code></td><td>Send a message to a run</td></tr>
+<tr><td><code>vian show &lt;run&gt; --json</code></td><td>Print every entry in full, as text</td></tr>
+<tr><td><code>vian backup</code> and <code>vian restore</code></td><td>Copy the database, or go back to a copy. <b>Not built yet.</b></td></tr>
+<tr><td><code>vian delete &lt;run&gt;</code></td><td>Remove a finished run and its helpers</td></tr>
+<tr><td><code>vian settings</code></td><td>Show every setting, its value and where it came from</td></tr>
+</tbody></table></section>
+
+<section id="open"><h2>Still open</h2>
+<table class="stack"><thead><tr><th>Question</th><th>My suggestion</th><th>Needed by</th></tr></thead><tbody>
+<tr><td>Which final language?</td><td>Go, for the single file</td><td>The port, after step 4</td></tr>
+<tr><td>Stop two helpers making the exact same change?</td><td>Yes. It is a setting, on by default.</td><td>Step 7</td></tr>
+<tr><td>Are the tool fields right?</td><td>Try them on five real tools before fixing them</td><td>Step 4</td></tr>
+<tr><td>Which two AI providers first?</td><td>Anthropic and OpenAI, because both have official Python and Go libraries</td><td>Step 4</td></tr>
+<tr><td>Who may approve?</td><td>Anyone using this computer account, for version 1</td><td>Step 3</td></tr>
+<tr><td>How are tools kept from harming the computer?</td><td>Not designed yet. Until it is, only install tools you trust.</td><td>Step 4</td></tr>
+</tbody></table>
+<p style="margin-top:16px"><b>Not in this plan:</b> several computers sharing runs, streaming text to a screen, scoring how good answers are, and agents run by other companies.</p></section>
+
+<section id="log"><h2>Change log</h2>
+<table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.3</td><td>31 Dec 2026</td><td>Steps 1 to 4 are built and tested. Added how to try them and what building them changed.</td></tr>
+<tr><td>0.2</td><td>31 Dec 2026</td><td>Python is chosen for the proof of concept, to be ported later. Added what carries over and when to port.</td></tr>
+<tr><td>0.1</td><td>31 Dec 2026</td><td>First plan: settings, language choice, parts, tool descriptions, database layout and build order.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:14px">Built from the <a href="https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15">loop architecture</a>, <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">journal design</a> and <a href="https://claude.ai/artifact/MSmj5b6Dvor2RLHawpiihU">loop comparison</a>. Library facts checked on 31 Dec 2026: <a href="https://pypi.org/project/apsw/">APSW</a>, <a href="https://gitlab.com/cznic/sqlite">modernc.org/sqlite</a>, <a href="https://github.com/modelcontextprotocol/go-sdk">MCP Go SDK</a>, <a href="https://github.com/anthropics/anthropic-sdk-go">Anthropic Go SDK</a>, <a href="https://github.com/openai/openai-go">OpenAI Go SDK</a>. Page source: <code>artifacts/implementation/index.html</code>.</p></section>
+<script>{
+// section, key, default, type, min or choices, max, description, project file: 0 can't set, 1 lower only, 2 stricter only
+const S=[["limits", "steps", 50, "int", 1, 10000, "Trips around the loop before it stops or asks", 1], ["limits", "money_usd", "", "money", 0.01, 100000, "The most one run may spend, helpers included. You must set this.", 1], ["limits", "time", "", "time", 0, 0, "The longest a run may work, not counting waiting for a person. You must set this.", 1], ["limits", "actions_per_decision", 10, "int", 1, 100, "Actions the AI may ask for at once", 1], ["limits", "failures_in_a_row", 5, "int", 1, 100, "Failed actions in a row before the run ends as stuck", 1], ["limits", "unreadable_answers", 3, "int", 1, 20, "Broken AI answers in a row before the run ends", 1], ["limits", "fallbacks_per_step", 2, "int", 0, 10, "Backup deciders to try when one is unsure", 1], ["repeats", "note_at", 2, "int", 2, 50, "Same action this many times: tell the AI", 1], ["repeats", "block_at", 3, "int", 2, 50, "Same action this many times: block it", 1], ["repeats", "stop_at", 6, "int", 3, 100, "Same action this many times: end the run", 1], ["step_limit", "person_present", "pause", "choice", ["pause", "end"], 0, "At the step limit, when someone is there", 0], ["step_limit", "continue_adds", 50, "int", 1, 10000, "Extra steps when you choose to continue", 1], ["step_limit", "wrap_up_call", false, "bool", 0, 0, "When nobody is there, allow one last answer with no actions", 0], ["step_limit", "wrap_up_usd", 0.1, "money", 0.01, 100, "Money set aside at the start for that last answer", 1], ["parallel", "reads_at_once", 5, "int", 1, 50, "Reads that run side by side. 1 means one by one.", 1], ["helpers", "enabled", true, "bool", 0, 0, "Allow the AI to start helpers", 2], ["helpers", "at_once", 3, "int", 1, 20, "Helpers working at the same time", 1], ["helpers", "per_run", 10, "int", 1, 200, "Helpers one run may start in total", 1], ["helpers", "steps", 30, "int", 1, 10000, "Step limit for each helper", 1], ["helpers", "money_share", 0.2, "share", 0.01, 1, "The most of the run’s money one helper may get. 0.20 is 20%.", 1], ["helpers", "permissions", "same", "choice", ["same", "read_only"], 0, "Same as the main run, or reading only", 2], ["helpers", "ask_on_same_change", true, "bool", 0, 0, "Stop and ask if two helpers try the exact same change. Suggested by us, not yet approved.", 0], ["history", "shrink_at", 0.8, "share", 0.3, 0.95, "How full the AI’s view gets before shrinking", 0], ["history", "shrink_to", 0.5, "share", 0.1, 0.9, "How full it should be afterwards", 0], ["history", "keep_steps", 5, "int", 1, 100, "Latest steps always kept word for word", 0], ["history", "big_result_chars", 8000, "int", 1000, 200000, "Longer results are stored apart, with a preview for the AI", 0], ["history", "preview_chars", 500, "int", 100, 10000, "Length of that preview", 0], ["history", "summary_model", "", "text", 0, 0, "Model that writes summaries. Empty means the run’s own model.", 0], ["approvals", "expire_after", "24h", "time", 0, 0, "How long an approval request stays open", 0], ["approvals", "ask_after_idle", "24h", "time", 0, 0, "Ask before the next change if a run sat still this long", 0], ["actions", "time_limit", "2m", "time", 0, 0, "For tools that don’t state their own", 1], ["storage", "receipts_file", "", "text", 0, 0, "Where receipts go. Empty means the normal app folder.", 0], ["storage", "delete_finished_after", "never", "timenever", 0, 0, "Remove finished runs automatically, for example 90d", 0], ["storage", "save_full_view", false, "bool", 0, 0, "Save everything the AI saw, for debugging. Uses a lot of space.", 0]];
+const T={limits:'Limits',repeats:'Going in circles',step_limit:'At the step limit',parallel:'Reads side by side',helpers:'Helpers',history:'Long history',approvals:'Approvals',actions:'Actions',storage:'Storage'};
+const $=i=>document.getElementById(i),id=s=>s[0]+'.'+s[1],get=s=>{const e=$(id(s));return s[3]==='bool'?e.checked:e.value.trim()};
+const show=s=>s[3]==='share'||s[3]==='money'&&s[2]!==''?Number(s[2]).toFixed(2):s[2];
+const build=()=>{$('form').innerHTML=Object.keys(T).map(k=>`<fieldset><legend>${T[k]}</legend>${S.filter(s=>s[0]===k).map(s=>{const i=id(s),t=s[3];
+const f=t==='bool'?`<input type="checkbox" id="${i}"${s[2]?' checked':''}>`:t==='choice'?`<select id="${i}">${s[4].map(o=>`<option${o===s[2]?' selected':''}>${o}</option>`).join('')}</select>`:`<input id="${i}" value="${show(s)}" ${['int','money','share'].includes(t)?'inputmode="decimal"':''} placeholder="${t==='money'?'e.g. 5':t==='time'?'e.g. 1h':t==='text'?'default':''}" aria-describedby="${i}-e" autocomplete="off" spellcheck="false">`;
+return `<div class="row"><label for="${i}"><code>${s[1]}</code>${s[6]}</label>${f}<small id="${i}-e"></small></div>`}).join('')}</fieldset>`).join('')};
+const check=s=>{const v=get(s),t=s[3];if(['money','time'].includes(t)&&v==='')return 'Needed';if(t==='int'&&!/^\d+$/.test(v))return 'Use a whole number';
+if(['int','money','share'].includes(t)){if(!/^\d+(\.\d+)?$/.test(v))return 'Use a number';if(+v<s[4]||+v>s[5])return `Use ${s[4]} to ${s[5]}`}
+if(t.startsWith('time')&&!(t==='timenever'&&v==='never')&&!/^[1-9]\d*[smhd]$/.test(v))return 'Use a time such as 30s, 5m, 2h or 7d';return ''};
+const val=k=>+$(k).value;
+const draw=()=>{const err={};for(const s of S)err[id(s)]=check(s);
+const cross=(a,b,m)=>{if(!err[a]&&!err[b]&&val(a)>=val(b))err[b]=m};
+cross('repeats.note_at','repeats.block_at','Must be more than note_at');cross('repeats.block_at','repeats.stop_at','Must be more than block_at');cross('history.preview_chars','history.big_result_chars','Must be more than preview_chars');
+if(!err['history.shrink_to']&&!err['history.shrink_at']&&val('history.shrink_to')>=val('history.shrink_at'))err['history.shrink_to']='Must be less than shrink_at';
+if(!err['step_limit.wrap_up_usd']&&!err['limits.money_usd']&&$('step_limit.wrap_up_call').checked&&val('step_limit.wrap_up_usd')>=val('limits.money_usd'))err['step_limit.wrap_up_usd']='Must be less than money_usd';
+let bad=0,need=0,out=[],changed=0;for(const s of S){const i=id(s),e=err[i],empty=e==='Needed';$(i+'-e').textContent=empty?'':e;$(i).setAttribute('aria-invalid',!!e&&!empty);if(empty)need++;else if(e)bad++}
+for(const k in T){const l=S.filter(s=>s[0]===k&&String(get(s))!==String(show(s))||s[2]===''&&s[3]!=='text'&&s[0]===k).map(s=>{const v=get(s);if(s[2]!==''||v)changed++;return v===''?`# ${s[1]} = needs a value`:`${s[1]} = ${['int','money','share','bool'].includes(s[3])?v:JSON.stringify(v)}`});if(l.length)out.push(`[${k}]\n${l.join('\n')}`)}
+$('out').textContent=out.join('\n\n');$('copy').disabled=!!(bad||need);
+$('state').textContent=bad?`${bad} value${bad>1?'s':''} to fix`:need?'Set money_usd and time to finish':'Ready to use'};
+build();draw();$('form').addEventListener('input',draw);$('reset').onclick=()=>{build();draw()};
+$('copy').onclick=async()=>{const b=$('copy');try{await navigator.clipboard.writeText($('out').textContent+'\n');b.textContent='Copied'}catch{getSelection().selectAllChildren($('out'));b.textContent='Selected, now copy'}setTimeout(()=>b.textContent='Copy file',1800)};
+}</script>
+</body></html>

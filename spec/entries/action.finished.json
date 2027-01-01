@@ -1,0 +1,13 @@
+{
+ "seq": 6,
+ "step": 1,
+ "type": "action.finished",
+ "version": 1,
+ "ref": "A1",
+ "time": 1000600,
+ "worker": "worker_1",
+ "data": {
+  "effect": "done",
+  "result": "{\"order\": \"52\", \"paid\": 20, \"refunded\": 0, \"item\": \"a blue mug, arrived broken\"}"
+ }
+}

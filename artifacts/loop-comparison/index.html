@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vian loop comparison</title>
+<meta name="claude:search" content="A side-by-side comparison of the proposed vian agent loop with Claude Code, OpenAI Codex, LangGraph, OpenHands and goose. A colour-coded scorecard covers nine questions, a head-to-head picker compares vian with one loop at a time, and later sections show what happens after a crash, where vian is behind and what to borrow. Sky blue, white and orange.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#e9f1f9);--soft:light-dark(#46586e,#a9bbcd);--line:light-dark(#d3dee8,#26394f);--sky:light-dark(#4fb3e8,#123f5e);--skyink:light-dark(#10223a,#e9f1f9);--panel:light-dark(#fff,#0b1726);--yes:light-dark(#0f6ea8,#5cc0f2);--yesink:light-dark(#fff,#08182a);--half:light-dark(#c6e5f7,#1d4a69);--halfink:light-dark(#10223a,#e9f1f9);--no:light-dark(#fff,#0b1726);--hot:light-dark(#ff7a1a,#ff8c3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,4vw,60px) max(5vw,16px)}.band>*{max-width:1240px;margin-inline:auto}
+.top{background:var(--sky);color:var(--skyink)}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05}h2{font-size:clamp(26px,3vw,34px)}h3{font-size:20px}
+.top p,.lead{max-width:68ch;margin:14px 0 0}.band>.lead,.top>p,.band>h1,.band>h2{margin-inline:auto}.lead{color:var(--soft)}
+.band>.lead,.top>p{max-width:1240px}.lead span,.top>p span{display:block;max-width:68ch}
+.scroll{overflow-x:auto}
+.top .scroll{margin-top:26px;background:var(--panel);color:var(--ink);border-radius:10px;padding:6px}
+table{border-collapse:separate;border-spacing:3px;width:100%}
+#grid{min-width:940px;table-layout:fixed}
+#grid th{text-align:start;font-weight:600;padding:9px 10px;font-size:15px}
+#grid th.name{width:220px;background:var(--panel)}
+#grid td{padding:9px 10px;font-size:14px;line-height:1.35;border-radius:5px;height:58px;vertical-align:middle}
+.yes{background:var(--yes);color:var(--yesink)}.half{background:var(--half);color:var(--halfink)}
+.no{background:var(--no);box-shadow:inset 0 0 0 1px var(--line)}.unk{background:var(--no);box-shadow:inset 0 0 0 1px var(--line);color:var(--soft);font-style:italic}
+#grid thead th.v{color:var(--ink);box-shadow:inset 0 -4px 0 var(--hot)}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px;font-size:14px}.key i{display:inline-block;width:16px;height:16px;border-radius:4px;margin-inline-end:7px;vertical-align:-3px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:22px;border:1.5px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.sum{margin-top:20px;font-size:18px}.sum p{margin:0;max-width:70ch}
+#duel{margin-top:18px}
+.row{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,1fr);gap:8px 28px;padding:16px 0;border-top:1px solid var(--line)}
+.row b{font-weight:600}.row p{margin:0}.row.h{border:0;padding-block:0 10px;font-family:Outfit,sans-serif;font-size:20px}
+.row small{display:none}
+.crash{margin-top:24px;display:grid;gap:10px}
+.crash div{display:grid;grid-template-columns:150px minmax(0,1fr) 190px;gap:6px 24px;align-items:center;padding:14px 18px;border-radius:8px;background:var(--panel)}
+.crash p{margin:0}.crash em{font-style:normal;font-weight:600;font-size:15px}.crash .v{box-shadow:inset 0 0 0 3px var(--hot)}
+.crash>div{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 56px;margin-top:26px}
+.two h3{margin-bottom:6px}.two p{margin:0;max-width:62ch}
+.two .src{font-size:14px;color:var(--soft);margin-top:6px}
+ul{padding-inline-start:20px;margin:12px 0 0}li{margin-bottom:7px}a{color:inherit;text-underline-offset:3px}
+.foot{font-size:15px}
+@media(max-width:760px){
+#grid{min-width:860px}#grid th.name{width:132px;position:sticky;inset-inline-start:0;font-size:14px}
+.row{grid-template-columns:1fr;gap:6px}.row.h{display:none}.row small{display:block;font-size:13px;font-weight:600;color:var(--soft)}
+.crash div{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+</style></head><body>
+
+<header class="band top">
+<h1>vian is safest on paper. The others already work.</h1>
+<p><span>All six loops do the same basic thing: ask the AI, run the action, save the result, repeat. They differ in what happens when something goes wrong. vian’s column is a design with no code yet, so read it as “planned”.</span></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Scorecard, scrolls sideways on small screens"><table id="grid"></table></div>
+<div class="key"><span><i class="yes"></i>Yes</span><span><i class="half"></i>Partly, or you set it up</span><span><i class="no"></i>No, or none found</span><span>Ratings are our judgement. Sources are at the end.</span></div>
+</header>
+
+<main>
+<section class="band" id="head-to-head">
+<h2>Compare vian with one loop at a time</h2>
+<div class="pick" id="pick" role="group" aria-label="Loop to compare with vian"></div>
+<div class="sum" id="sum" aria-live="polite"></div>
+<div id="duel"></div>
+</section>
+
+<section class="band top" id="crash">
+<h2>The test that separates them: a crash halfway through a refund</h2>
+<p><span>The refund was sent, then the server died before saving the result. Did it go through? Here is what each loop does when it comes back.</span></p>
+<div class="crash" id="crashrows"></div>
+</section>
+
+<section class="band" id="behind">
+<h2>Where vian is behind</h2>
+<div class="two">
+<div><h3>Nothing has been built</h3><p>The other five run today. Until vian passes real crash tests, its advantages are only claims.</p></div>
+<div><h3>Long history is untested</h3><p>Claude Code, Codex, OpenHands and goose already shrink old history. vian now has a design for it, but we don’t yet know how good its summaries will be.</p></div>
+<div><h3>Changes are still one at a time</h3><p>vian plans to run reads side by side, like Claude Code. Actions that change things wait their turn. LangGraph can run several steps at once and leaves the safety to you.</p></div>
+<div><h3>Helpers are more limited</h3><p>Codex can send messages to a running helper. A vian helper only gets a task and returns an answer, and it can’t start helpers of its own.</p></div>
+</div>
+</section>
+
+<section class="band" id="borrow" style="padding-top:0">
+<h2>What vian should borrow</h2>
+<div class="two" id="ideas"></div>
+</section>
+
+<section class="band top foot" id="sources">
+<h2>How this was checked</h2>
+<p><span>Checked on 31 December 2026 against official docs and the current source code. We read the code and did not run crash tests. “None found” means we looked and saw nothing, not that it can’t exist. Claude Code is closed source, so its column relies on Anthropic’s docs.</span></p>
+<ul>
+<li>Claude Code: <a href="https://code.claude.com/docs/en/agent-sdk/agent-loop">agent loop</a>, <a href="https://code.claude.com/docs/en/agent-sdk/sessions">sessions</a>, <a href="https://code.claude.com/docs/en/hooks">hooks, including “defer”</a></li>
+<li>Codex, commit cfbdbdc: <a href="https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs">turn.rs</a>, <a href="https://github.com/openai/codex/blob/main/codex-rs/core/src/context_manager/normalize.rs">normalize.rs</a>, <a href="https://github.com/openai/codex/blob/main/codex-rs/core/src/rollout_budget.rs">rollout_budget.rs</a></li>
+<li>LangGraph, commit 0c679ad: <a href="https://docs.langchain.com/oss/python/langgraph/interrupts">interrupts</a>, <a href="https://docs.langchain.com/oss/python/langgraph/checkpointers">checkpointers</a>, <a href="https://docs.langchain.com/oss/python/langgraph/thinking-in-graph-api">restart behaviour</a>, <a href="https://github.com/langchain-ai/langgraph/blob/main/libs/langgraph/langgraph/_internal/_config.py">default step limit</a></li>
+<li>OpenHands, commit de083aa: <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py">run loop</a>, <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-sdk/openhands/sdk/conversation/stuck_detector.py">stuck detector</a>, <a href="https://github.com/OpenHands/software-agent-sdk/blob/main/openhands-agent-server/openhands/agent_server/event_service.py">restart recovery</a></li>
+<li>goose, commit 250d77d: <a href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/machine.rs">machine.rs</a>, <a href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/max_turns.rs">max_turns.rs</a>, <a href="https://github.com/block/goose/blob/main/crates/oi-kit-agent/src/tool_approval.rs">tool_approval.rs</a>, <a href="https://github.com/block/goose/blob/main/crates/goose/src/tool_monitor.rs">tool_monitor.rs</a></li>
+<li>vian: the <a href="https://claude.ai/artifact/Xgd1oRFnQmo5tHwaYoej15">loop architecture</a> page, v0.10. Its main decisions are made. A Python proof of concept covers the basic loop, but not helpers or long history.</li>
+</ul>
+</section>
+</main>
+
+<script>{
+const names=['vian','Claude Code','Codex','LangGraph','OpenHands','goose'];
+// rating, short label, longer explanation; order follows names
+const rows=[
+['Running today',['no','Design only','A design on paper. No code yet.'],['yes','Yes','A shipped product, with an SDK for building your own agents on the same loop.'],['yes','Yes','A shipped product with open source code.'],['yes','Yes','A shipped, open source library.'],['yes','Yes','A shipped, open source SDK.'],['yes','Yes','A shipped, open source agent.']],
+['Limits on by default',['yes','50 steps, money and time','50 steps. Every run must also be given a money limit and a time limit.'],['half','Optional','You can cap turns and spending, but both default to no limit. Spending is compared after each response, so it can go slightly over.'],['half','Optional budget','A token budget can be switched on. Once it is used up, new work is refused. We found no step limit.'],['half','10,007 steps','A limit exists, but it is so high that it only catches extreme runaways.'],['yes','500 steps','Stops with an error at 500 steps. A money limit is optional.'],['yes','1,000 turns, then asks','At 1,000 turns it stops and asks whether to continue.']],
+['Stops pointless repeats',['yes','Warn, block, stop','Notes the 2nd identical action, blocks the 3rd and stops at the 6th.'],['no','None found','We found no built-in check in the docs. A turn limit is the backstop.'],['no','None found','We found no check in the source code.'],['no','Not built in','You would add your own.'],['yes','On by default','Looks for repeated actions, repeated errors, back-and-forth patterns and the AI talking to itself, then marks the run as stuck.'],['half','Off by default','You can set a maximum number of identical calls in a row.']],
+['Can wait days for a person',['yes','Saved pause','The run is saved and shut down, then picks up when an answer arrives.'],['half','In headless mode','A hook can “defer” an action and end the turn. You resume it later. Normal approvals wait in the live session.'],['half','While it is running','It asks and waits inside the running session. We found no saved approval that survives a restart.'],['yes','Saved pause','Waits as long as needed if you use durable storage. The paused step then restarts from its beginning.'],['yes','Saved pause','Stops in a “waiting for confirmation” state. The next run carries out the pending action.'],['yes','Saved in the chat','The question is saved as a message and the loop stops. It continues when you answer.']],
+['Handles an action cut off by a crash',['yes','Check, then ask','Looks up whether it happened. If it still can’t tell, it pauses for a person.'],['unk','Not documented','The conversation is restored, but the docs we read don’t say what happens to an action that was running.'],['half','Marked “aborted”','A missing result is filled in as “aborted”. The AI then decides what to do.'],['no','Step runs again','The unfinished step restarts from its beginning. You must make repeat actions safe yourself.'],['half','Marked as an error','Its server records that a restart hid the result and stops with an error. Without that server, the SDK code appears to run the unfinished action again.'],['unk','Not confirmed','A cancelled action is marked “interrupted”. We could not confirm what a sudden crash does.']],
+['Works without an LLM',['yes','Any decider','The AI, a rules engine or an RL policy can all fill the same slot.'],['no','Claude models','Built around Claude.'],['no','LLM','Built around a language model that calls tools.'],['yes','Any code','A step can be any code, so any decider fits. You design the contract yourself.'],['no','LLM','Works with many language models, but expects one.'],['no','LLM','Works with many language models, but expects one.']],
+['Runs actions in parallel',['yes','Read-only actions','Read-only actions run together. Actions that change things run alone.'],['yes','Read-only actions','Read-only actions can run together. Actions that change things run one by one.'],['yes','Safe actions','Safe actions run together. Others wait their turn.'],['yes','Yes','Several steps can run in the same round.'],['half','Off by default','Runs one at a time unless you raise the limit.'],['unk','Not confirmed','We did not confirm this for its current loop.']],
+['Shrinks long history',['yes','Automatic','Clears old results first, then summarises. The journal keeps every original.'],['yes','Automatic','Summarises older history when space runs low.'],['yes','Automatic','Can shrink history in the middle of a task.'],['half','Add-on','Comes from LangChain’s add-ons, not LangGraph itself.'],['yes','Automatic','Summarises older events when the history gets too long.'],['yes','Automatic','Shrinking is one of the steps in its loop.']],
+['Uses helper agents',['yes','Yes','Up to 3 at once, with the main run’s permissions and paid from its budget. They can make changes, as in Codex.'],['yes','Yes','Helpers return only their final answer and share the budget.'],['yes','Yes','Can start, message and stop other agents.'],['yes','Nested graphs','A graph can run inside another graph.'],['yes','Yes','Can start a helper agent for a task.'],['yes','Yes','Can start helpers, with a limit on how many run at once.']]];
+const sums={'Claude Code':'Claude Code is the more capable loop today, especially for long coding jobs. vian’s plan is stricter about limits, repeats and unfinished actions.','Codex':'Codex is strong at fast, parallel work with helper agents. vian’s plan adds saved approvals and a proper answer to “did that action happen?”','LangGraph':'LangGraph is the closest match on flexibility, because any code can be a step. It gives you building blocks. vian would give you the safety rules already in place.','OpenHands':'OpenHands is the closest match on safety: step limits, repeat checks, saved approvals and honest crash errors, all working today. Study this one first.','goose':'goose is the closest match in structure: it reloads saved state every step and runs a fixed order of checks. vian’s plan is stricter about repeats and crashes.'};
+const crash=[['vian','Looks for proof using the action’s ID. If there is none, it pauses and asks a person.','Safest, if it works','v'],['OpenHands','Its server records that a restart hid the result, then stops with an error. The SDK alone appears to run the action again.','Honest, then up to you'],['Codex','Fills in the missing result as “aborted”. The AI decides what to do next.','AI may send it again'],['LangGraph','Runs the unfinished step again from its start.','Can pay twice unless you prevent it'],['Claude Code','Restores the conversation. The docs we read don’t cover the running action.','Not documented'],['goose','Handles cancelled actions clearly. We could not confirm a sudden crash.','Not confirmed']];
+const ideas=[['Tell the AI what budget is left','goose starts showing the AI its turn count at the halfway mark. That helps it wrap up in time, with no extra AI call.','From goose. Fits decision L5.'],['Ask before giving up at the step limit','goose asks “Would you like me to continue?” instead of just failing. This supports pausing when a person is there.','From goose. Matches decision L5.'],['Look for more kinds of “stuck”','vian only plans to catch identical actions and failures in a row. OpenHands also catches back-and-forth patterns and the AI talking to itself.','From OpenHands. A new addition to the limits section.'],['Shrink history from the start','Four of the five do this automatically. vian’s design now includes it.','From Claude Code, Codex, OpenHands and goose. Added in v0.3.']];
+const $=i=>document.getElementById(i);
+$('grid').innerHTML='<thead><tr><th class="name"></th>'+names.map((n,i)=>`<th scope="col"${i?'':' class="v"'}>${n}${i?'':' (planned)'}</th>`).join('')+'</tr></thead><tbody>'+rows.map(([q,...c])=>`<tr><th class="name" scope="row">${q}</th>${c.map(x=>`<td class="${x[0]}">${x[1]}</td>`).join('')}</tr>`).join('')+'</tbody>';
+$('crashrows').innerHTML=crash.map(c=>`<div class="${c[3]||''}"><h3>${c[0]}</h3><p>${c[1]}</p><em>${c[2]}</em></div>`).join('');
+$('ideas').innerHTML=ideas.map(i=>`<div><h3>${i[0]}</h3><p>${i[1]}</p><p class="src">${i[2]}</p></div>`).join('');
+const show=n=>{const k=names.indexOf(n);
+$('pick').innerHTML=names.slice(1).map(x=>`<button id="b-${x.replace(' ','-')}" aria-pressed="${x===n}" data-n="${x}">${x}</button>`).join('');
+$('sum').innerHTML=`<p>${sums[n]}</p>`;
+$('duel').innerHTML=`<div class="row h"><span></span><span>vian (planned)</span><span>${n}</span></div>`+rows.map(r=>`<div class="row"><b>${r[0]}</b><p><small>vian (planned)</small>${r[1][2]}</p><p><small>${n}</small>${r[k+1][2]}</p></div>`).join('')};
+$('pick').addEventListener('click',e=>{const b=e.target.closest('button');if(b){const id=b.id;show(b.dataset.n);$(id).focus()}});
+show('OpenHands');
+}</script>
+</body></html>

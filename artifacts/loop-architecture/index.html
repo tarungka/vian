@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vian loop architecture</title>
+<meta name="claude:search" content="A running architecture document for the vian agent loop. It opens with an animated map of the loop, where a reader picks a run and watches it move while a journal fills, then covers each state, the journal, crash recovery, limits, shrinking long history, parallel actions, helper agents, a worked example, open decisions and a change log. White page with blue, amber and red lines. Also called a design doc, state machine spec or technical design.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#eef0f4);--mute:light-dark(#4f545e,#aab0bc);--line:light-dark(#d9dce2,#2b313b);--soft:light-dark(#f3f4f6,#181d25);--blue:light-dark(#0a5cff,#6b9dff);--red:light-dark(#d81e17,#ff766f);--amber:light-dark(#ffb400,#ffc234)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header,section,nav{padding-inline:max(16px,calc((100vw - 1180px)/2))}
+header{padding-block:40px 28px}section{padding-block:44px;border-top:1px solid var(--line)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 14px;max-width:20ch}
+h2{font-size:clamp(25px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 12px}
+h3{font-size:19px;line-height:1.25;margin:0 0 6px}
+p,li{max-width:70ch}p{margin:0 0 12px}.meta,.small{font-size:14.5px;color:var(--mute)}
+a{color:var(--blue)}code{font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+nav{display:flex;gap:4px 20px;border-block:1px solid var(--line);background:var(--bg);white-space:nowrap;z-index:2}
+nav a{flex:none;padding:12px 0;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}nav a:hover{color:var(--blue)}
+@media(min-width:900px){nav{position:sticky;top:0}}
+figure{margin:22px 0 0}figure svg{display:block;width:100%;min-width:860px;height:auto}figcaption{color:var(--mute);font-size:15px;margin-top:8px;max-width:80ch}
+svg text{font-family:Figtree,system-ui,sans-serif;fill:var(--ink);font-size:15.5px}svg .n{font-weight:800;font-size:19px}svg .s{fill:var(--mute)}
+.e{fill:none;stroke-width:3;stroke-linejoin:round;opacity:.5;transition:opacity .3s,stroke-width .3s}.e.on{stroke-width:7;opacity:1}
+.b{stroke:var(--blue)}.a{stroke:var(--amber)}.r{stroke:var(--red)}
+.node rect{fill:var(--bg);stroke:var(--ink);stroke-width:2.5;transition:fill .3s,stroke .3s}.node.on rect{fill:var(--blue);stroke:var(--blue)}.node.on text{fill:var(--bg)}
+.node.wait rect{fill:var(--amber);stroke:var(--amber)}.node.wait text{fill:#0c0d10}.node.end rect{fill:var(--red);stroke:var(--red)}
+#dot{fill:var(--ink);stroke:var(--bg);stroke-width:4;opacity:0}#dot.go{opacity:1}
+#boom{opacity:0;transition:opacity .2s}#boom rect{fill:var(--red)}#boom text{fill:var(--bg);font-weight:800;font-size:20px}
+.down #boom{opacity:1}.down .node,.down .e,.down>.s{opacity:.18}
+#tape rect{fill:var(--soft);stroke:var(--line);stroke-width:1.5}#tape .new rect{stroke:var(--blue);stroke-width:3}#tape .new{animation:in .45s ease-out}#tape .k{font:600 14px ui-monospace,Menlo,Consolas,monospace}#tape .v{font-size:14px;fill:var(--mute)}
+#map.read #tape rect{stroke:var(--blue);stroke-width:3}
+@keyframes in{from{opacity:0;transform:translateX(50px)}}
+.ctl{display:flex;flex-wrap:wrap;gap:8px}button{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:99px;background:var(--bg);color:var(--ink);cursor:pointer}button:hover{border-color:var(--blue)}button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}button[aria-pressed=true],#play{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+#view{margin-top:14px}.now{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;margin-top:10px}#cap{flex:1 1 380px;min-height:3.2em;margin:0;font-size:18px;line-height:1.45}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin-top:14px}th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600;font-size:14.5px}td:first-child{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px}
+.two ul{margin:0;padding-left:1.2em}
+.dec{border-top:4px solid var(--amber);padding:16px 0 26px}.dec .pick{background:var(--soft);padding:12px 16px;border-radius:10px;margin-top:10px}
+.dec ul{margin:8px 0;padding-left:1.2em}
+.tag{display:inline-block;font-size:13.5px;font-weight:600;background:var(--amber);color:#0c0d10;border-radius:99px;padding:2px 10px;vertical-align:3px}
+ol.log{list-style:none;margin:16px 0 0;padding:0;border-left:6px solid var(--blue)}ol.log li{padding:5px 0 5px 18px;max-width:none}ol.log code{display:inline-block;min-width:12.5em;font-weight:600}
+ol.log li.w{background:var(--soft)}
+.bars{display:grid;gap:14px;margin-top:20px}.bars>div>b{display:block;font-size:15px;margin-bottom:5px}.bar{display:flex;gap:3px;height:52px}.bar span{display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1.15;font-weight:600;border-radius:6px;padding:2px 6px;background:var(--soft);border:1.5px solid var(--line);overflow:hidden}.bar .bl{background:var(--blue);border-color:var(--blue);color:var(--bg)}.bar .am{background:var(--amber);border-color:var(--amber);color:#0c0d10}.bar .fr{border-style:dashed;background:none;color:var(--mute);font-weight:400}
+.lane{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:12px;align-items:center;margin-top:8px;font-size:15px}.lane .bar{height:40px;gap:0}.lane .bar i{flex:none}
+.rule{font-size:clamp(20px,2.4vw,26px);line-height:1.3;font-weight:600;max-width:36ch;margin:6px 0 18px}
+@media(max-width:600px){.lane{grid-template-columns:1fr;gap:3px}.lane .bar{height:34px}.lane .bar span{white-space:nowrap}table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex]?.textContent||''}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<header>
+<p class="meta">vian · running document · version 0.12, 31 Dec 2026 · anything not marked decided is still a proposal</p>
+<h1>The loop asks, checks, acts and writes it down</h1>
+<p>One small loop runs every kind of AI. It never does anything it hasn't first written to the journal, so a crash can't make it forget or blindly repeat an action. <a href="#decisions">All the main decisions</a> are made.</p>
+<figure><div class="ctl" id="scen" role="group" aria-label="Choose a run to watch"></div>
+<div class="scroll" id="view"><svg id="map" viewBox="0 0 1100 570" role="img" aria-label="Animated map of the loop. A run moves through Prepare, Decide, Check, Act and Record, with detours for unsure answers, approvals, blocked actions, unknown results and helpers. Each step adds an entry to the journal below. The text under the map describes the current step."><defs><marker id="mb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--blue);stroke:none"/></marker><marker id="ma" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--amber);stroke:none"/></marker><marker id="mr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--red);stroke:none"/></marker></defs>
+<path id="e-pd" class="e b" d="M185 170H252" marker-end="url(#mb)"/>
+<path id="e-dc" class="e b" d="M405 170H472" marker-end="url(#mb)"/>
+<path id="e-ca" class="e b" d="M625 170H692" marker-end="url(#mb)"/>
+<path id="e-ar" class="e b" d="M845 170H912" marker-end="url(#mb)"/>
+<path id="e-rp" class="e b" d="M990 139V70L960 40H140L110 70V136" marker-end="url(#mb)"/>
+<path id="e-dp" class="e a" d="M310 201V235L290 255H160L140 235V204" marker-end="url(#ma)"/>
+<path id="e-cp" class="e a" d="M530 139V110L510 90H160L140 110V136" marker-end="url(#ma)"/>
+<path id="e-cr" class="e a" d="M570 139V110L590 90H940L960 110V136" marker-end="url(#ma)"/>
+<path id="e-cw" class="e a" d="M540 201V320L562 342H692" marker-end="url(#ma)"/>
+<path id="e-wc" class="e a" d="M695 318H590L570 298V204" marker-end="url(#ma)"/>
+<path id="e-aw" class="e a" d="M770 201V296" marker-end="url(#ma)"/>
+<path id="e-wr" class="e a" d="M845 330H960L990 300V204" marker-end="url(#ma)"/>
+<path id="e-pe" class="e r" d="M90 201V390L120 420H252" marker-end="url(#mr)"/>
+<path id="e-ce" class="e r" d="M515 201V390L485 420H408" marker-end="url(#mr)"/>
+<path id="e-we" class="e r" d="M770 361V390L740 420H408" marker-end="url(#mr)"/>
+<text class="s" x="550" y="28" text-anchor="middle">next step</text>
+<text class="s" x="335" y="82" text-anchor="middle">finish rejected</text>
+<text class="s" x="765" y="82" text-anchor="middle">blocked</text>
+<text class="s" x="225" y="276" text-anchor="middle">unsure: use the fallback</text>
+<text class="s" x="628" y="364" text-anchor="middle">needs approval</text>
+<text class="s" x="582" y="298" text-anchor="start">approved</text>
+<text class="s" x="782" y="254" text-anchor="start">unknown, or helper</text>
+<text class="s" x="856" y="352" text-anchor="start">rejected, or helper done</text>
+<text class="s" x="186" y="410" text-anchor="middle">limit reached</text>
+<text class="s" x="503" y="376" text-anchor="end">finished</text>
+<text class="s" x="650" y="410" text-anchor="middle">expired</text>
+<g id="n-prepare" class="node"><rect x="35" y="139" width="150" height="62" rx="16"/><text class="n" x="110" y="168" text-anchor="middle">Prepare</text><text class="s" x="110" y="189" text-anchor="middle">check limits</text></g>
+<g id="n-decide" class="node"><rect x="255" y="139" width="150" height="62" rx="16"/><text class="n" x="330" y="168" text-anchor="middle">Decide</text><text class="s" x="330" y="189" text-anchor="middle">ask a decider</text></g>
+<g id="n-check" class="node"><rect x="475" y="139" width="150" height="62" rx="16"/><text class="n" x="550" y="168" text-anchor="middle">Check</text><text class="s" x="550" y="189" text-anchor="middle">is it allowed?</text></g>
+<g id="n-act" class="node"><rect x="695" y="139" width="150" height="62" rx="16"/><text class="n" x="770" y="168" text-anchor="middle">Act</text><text class="s" x="770" y="189" text-anchor="middle">do it once</text></g>
+<g id="n-record" class="node"><rect x="915" y="139" width="150" height="62" rx="16"/><text class="n" x="990" y="168" text-anchor="middle">Record</text><text class="s" x="990" y="189" text-anchor="middle">save the result</text></g>
+<g id="n-paused" class="node"><rect x="695" y="299" width="150" height="62" rx="16"/><text class="n" x="770" y="328" text-anchor="middle">Paused</text><text class="s" x="770" y="349" text-anchor="middle">wait safely</text></g>
+<g id="n-ended" class="node"><rect x="255" y="389" width="150" height="62" rx="16"/><text class="n" x="330" y="418" text-anchor="middle">Ended</text><text class="s" x="330" y="439" text-anchor="middle">with a reason</text></g>
+<circle id="dot" r="11" cx="110" cy="139"/>
+<g id="boom"><rect x="400" y="236" width="300" height="60" rx="14"/><text x="550" y="273" text-anchor="middle">Process crashed</text></g>
+<text class="n" x="20" y="474">Journal</text><text class="s" x="98" y="474">newest on the right, survives every crash</text>
+<g id="tape"></g></svg></div>
+<div class="now"><p id="cap">Choose a run to watch it move through the loop.</p><div class="ctl"><button id="prev" type="button">Back</button><button id="play" type="button">Play</button><button id="next" type="button">Next</button></div></div>
+<figcaption>Blue is the normal route, amber is a detour and red ends the run.</figcaption></figure>
+</header>
+<nav class="scroll" aria-label="Sections"><a href="#pages">Related pages</a><a href="#scope">Scope</a><a href="#states">States</a><a href="#journal">Journal</a><a href="#crash">Crashes</a><a href="#limits">Limits</a><a href="#history">Long history</a><a href="#parallel">Parallel actions</a><a href="#helpers">Helpers</a><a href="#example">Example</a><a href="#decisions">Decisions</a><a href="#proof">Proof</a><a href="#log">Change log</a></nav>
+
+<section id="pages"><h2>Related pages</h2>
+<div class="two"><div><h3><a href="https://claude.ai/artifact/QdcXm2PSBNwf6WmLxypr6D">vian implementation plan</a></h3><p>How to build all of this, in order. Change the step, money and helper limits and copy the config file.</p></div>
+<div><h3><a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">vian journal design</a></h3><p>The SQLite file that records every step: its tables, how saving works, crash recovery and old backups. Step through a refund and see what happens if the power dies.</p></div>
+<div><h3><a href="https://claude.ai/artifact/MSmj5b6Dvor2RLHawpiihU">vian loop comparison</a></h3><p>This loop next to Claude Code, Codex, LangGraph, OpenHands and goose, with where vian is behind and what to borrow.</p></div></div></section>
+
+<section id="scope"><h2>The loop owns order, not intelligence</h2>
+<p>The research found that production agents run nearly the same simple loop. What makes one robust is the checks around it. So this loop stays small, and anything clever lives in a part it calls.</p>
+<div class="two"><div><h3>The loop's job</h3><ul><li>Move a run from one state to the next</li><li>Call the guards at fixed points</li><li>Write to the journal before moving on</li><li>End every run with a stated reason</li></ul></div>
+<div><h3>Someone else's job</h3><ul><li>Choosing the next move: deciders</li><li>Shaping input for each AI: context builder</li><li>Setting limits and rules: guards</li><li>Running tools and tracking effects: action runner</li><li>Retrying a failed model request: model adapter</li></ul></div>
+<div><h3>Left out of version 1</h3><ul><li>One run making two changes at once</li><li>Helpers starting their own helpers</li><li>Agents run by other companies</li><li>Streaming partial text to a screen</li></ul></div></div>
+<h3 style="margin-top:26px">Build in this order</h3><p>Each step relies on the one before. The first must pass its crash tests before any other starts.</p><ol><li><b>The basic loop:</b> journal, limits, approvals and crash recovery.</li><li><b>Long history,</b> because long LLM runs fail without it.</li><li><b>Reads side by side,</b> mostly for speed.</li><li><b>Helpers,</b> which reuse everything above.</li></ol></section>
+
+<section id="states"><h2>Five working states, two resting states</h2>
+<table class="stack"><thead><tr><th>State</th><th>What happens</th><th>Goes to</th><th>Why it exists</th></tr></thead><tbody>
+<tr><td>Prepare</td><td>Reads new input from the inbox. Checks limits and sets aside budget for the next call. Builds the decider's view, and <a href="#history">shrinks it</a> if it is too long.</td><td>Decide, or Ended if a limit is hit (or Paused at the step limit, if a person is attached)</td><td>Every paid call passes through here, so nothing gets around the budget. That includes fallbacks.</td></tr>
+<tr><td>Decide</td><td>Asks one decider. It answers <b>act</b>, <b>finish</b> or <b>unsure</b>. The answer is saved only once it is complete.</td><td>Check, or Prepare if unsure</td><td>This is the only state where an AI chooses what happens next. The loop never knows which kind.</td></tr>
+<tr><td>Check</td><td>For an action: does it exist, are its inputs valid, is it a repeat, is it allowed, does it need approval? For a finish: does the result pass its checks?</td><td>Act, Record, Paused, Prepare or Ended</td><td>An AI shouldn't approve its own work. If a tool's effect can't be undone, a fixed rule or a person must allow it.</td></tr>
+<tr><td>Act</td><td>Saves "about to do this" (and a <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">receipt</a> if it changes something), then hands the action to the action runner. Reads can run <a href="#parallel">side by side</a>.</td><td>Record, or Paused if the result is unknown or a <a href="#helpers">helper</a> is working</td><td>That note is how a restarted run knows something may have happened.</td></tr>
+<tr><td>Record</td><td>Saves the result. Errors and blocked actions are results too, so the decider can react.</td><td>Prepare, or Check if this decision has more actions</td><td>Every action gets exactly one recorded outcome. Some model providers reject a history with gaps. If the decision has more actions, the next one goes to Check first.</td></tr>
+<tr><td>Paused</td><td>Waits for a person, a helper or an outside event, with an expiry time. Uses no running process.</td><td>Check, Record or Ended</td><td>An approval can take days and must survive a restart.</td></tr>
+<tr><td>Ended</td><td>Saves the outcome and reason. Final.</td><td></td><td>"It stopped" isn't enough to debug or measure.</td></tr>
+</tbody></table>
+<h3 style="margin-top:28px">How a run can stop</h3>
+<table class="stack"><thead><tr><th>Outcome</th><th>Meaning</th><th>Reasons</th></tr></thead><tbody>
+<tr><td>Finished</td><td>It reached a natural end</td><td>completed, no rule applies, environment ended</td></tr>
+<tr><td>Cut short</td><td>Something outside the task stopped it</td><td>steps, time, money, stuck, bad output, nobody could decide, history too long, approval expired</td></tr>
+<tr><td>Failed</td><td>It could not continue</td><td>model provider down, internal error</td></tr>
+<tr><td>Cancelled</td><td>A person or app stopped it</td><td>cancelled</td></tr>
+</tbody></table><p class="small" style="margin-top:12px">Paused isn't on this list because a paused run is still alive.</p></section>
+
+<section id="journal"><h2>The journal is the truth, memory is a copy</h2>
+<p>The loop works out where it is by reading the journal. If the process dies, another one reads the same entries and reaches the same state. Entries are added, never edited.</p>
+<p><b>Where it lives:</b> one SQLite file on the user's machine, <code>~/.vian/vian.db</code>. SQLite is a database that runs inside vian, so there is nothing else to install. The full design is on the <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">journal page</a>.</p>
+<table class="stack"><thead><tr><th>Table</th><th>Holds</th></tr></thead><tbody>
+<tr><td><code>journal</code></td><td>One row per entry: run ID, sequence number, time, type and data. Run ID and sequence number together must be unique, so two workers can't write the same step.</td></tr>
+<tr><td><code>runs</code></td><td>One row per run: status, which process has it, and when that claim expires</td></tr>
+<tr><td><code>blobs</code></td><td>Anything over 8,000 characters. The journal row points to it.</td></tr>
+<tr><td><code>inbox</code></td><td>Messages, approvals and helper results waiting for the run's worker</td></tr>
+</tbody></table>
+<p class="small" style="margin:12px 0 24px">SQLite must be set to <code>synchronous=FULL</code>. With the faster <code>NORMAL</code> setting in its usual write-ahead mode, a power cut can undo a saved entry (<a href="https://www.sqlite.org/pragma.html#pragma_synchronous">SQLite docs</a>). The file must be on a local disk, not a network drive. If that disk is lost, so is the journal.</p>
+<table class="stack"><thead><tr><th>Entry</th><th>Written when</th><th>Holds</th></tr></thead><tbody>
+<tr><td><code>run.started</code></td><td>A run begins</td><td>Task, limits, who asked, versions of deciders and tools. For a helper, its parent run.</td></tr>
+<tr><td><code>input.received</code></td><td>Prepare reads the inbox</td><td>The message and its sender</td></tr>
+<tr><td><code>decide.started</code></td><td>Just before asking a decider</td><td>Which decider and why it was chosen, budget set aside</td></tr>
+<tr><td><code>decide.finished</code></td><td>The full answer has arrived</td><td>The decision, cost, model version. Or the error.</td></tr>
+<tr><td><code>check.finished</code></td><td>The guards have ruled</td><td>Allowed, blocked or needs approval, and which guard said so</td></tr>
+<tr><td><code>wait.opened</code></td><td>The run pauses</td><td>What it waits for, the exact action or helper, expiry</td></tr>
+<tr><td><code>wait.closed</code></td><td>An answer or the expiry arrives</td><td>Approved, rejected, helper ended or expired, and by whom</td></tr>
+<tr><td><code>action.started</code></td><td>Just before acting</td><td>Action ID, fingerprint of the inputs, attempt number</td></tr>
+<tr><td><code>action.finished</code></td><td>The outcome is known, or known to be unknown</td><td>Result and effect: done, not done or unknown</td></tr>
+<tr><td><code>shrink.started</code></td><td>Just before writing a summary</td><td>Which entries it covers, budget set aside</td></tr>
+<tr><td><code>shrink.finished</code></td><td>The shorter view is ready</td><td>What was replaced, the summary, its cost and who wrote it</td></tr>
+<tr><td><code>run.restored</code></td><td>The database came from an old backup</td><td>Actions done since the backup, and what is still unknown</td></tr>
+<tr><td><code>run.ended</code></td><td>The run stops</td><td>Outcome, reason, total cost</td></tr>
+</tbody></table>
+<div class="two" style="margin-top:24px"><div><h3>Every entry also carries</h3><p>Run ID, a sequence number, step number, time and format version. Large content goes in the <code>blobs</code> table. Passwords and keys are never stored, only a reference to them.</p></div>
+<div><h3>One writer at a time</h3><p>A worker takes a short lease on a run. Each write states the sequence number it expects, so a worker that lost its lease can't add entries. Two workers can't both advance one run.</p></div>
+<div><h3>vian makes the action ID</h3><p>The ID is created when the decision is saved, not taken from the model provider. It stays the same across retries and restarts, so outside services can use it to spot duplicates.</p></div></div></section>
+
+<section id="crash"><h2>After a crash, finish whatever was left open</h2>
+<p>The loop looks for every entry that started but never finished. With actions running side by side there can be several, so the last entry alone isn't enough. Each one follows its own row.</p>
+<table class="stack"><thead><tr><th>Left open at</th><th>What it means</th><th>What the loop does</th></tr></thead><tbody>
+<tr><td><code>decide.started</code></td><td>The AI may have answered, but we lost it</td><td>Ask again. The first call still counts as spent.</td></tr>
+<tr><td><code>decide.finished</code></td><td>We have the answer</td><td>Go to Check. Never ask again, because the answer could change.</td></tr>
+<tr><td><code>check.finished</code></td><td>Allowed or blocked, but not acted on</td><td>Check again, since rules or limits may have changed, then continue.</td></tr>
+<tr><td><code>action.started</code></td><td><b>The action may or may not have happened</b></td><td>Follow the steps below.</td></tr>
+<tr><td><code>action.finished</code></td><td>The outcome is safe</td><td>Continue with the decision's next action, or go to Prepare. An "unknown" outcome still follows the steps below.</td></tr>
+<tr><td><code>wait.opened</code></td><td>Still waiting</td><td>Keep waiting. Nothing was lost.</td></tr>
+<tr><td><code>wait.closed</code></td><td>The answer arrived but wasn't used</td><td>Follow it: approved goes to Check, rejected or helper ended to Record, expired to Ended.</td></tr>
+<tr><td><code>shrink.started</code></td><td>The summary was lost</td><td>Write it again. Nothing outside changed, but the first try still counts as spent.</td></tr>
+</tbody></table>
+<h3 style="margin-top:28px">When we don't know if an action happened</h3>
+<ol><li>If it only reads data, run it again.</li><li>Otherwise, wait until its time limit has passed, because the request may still be on its way.</li><li>If the outside service can be asked, look the action up by its ID.</li><li>If the service ignores duplicate IDs, send it again with the same ID.</li><li>Otherwise, pause and ask a person. Never guess.</li></ol>
+<p>Each tool must declare which of these it supports. A tool that declares nothing is treated as the last case.</p>
+<p class="small">Evidence: in a crash-injection study, resuming without a conversation snapshot passed 78% of runs on one benchmark and 95% on another. A snapshot that included tool results recovered with nothing lost (<a href="https://arxiv.org/abs/2612.00477">arXiv 2612.00477</a>). No engine we surveyed guarantees that an outside action happens exactly once.</p></section>
+
+<section id="limits"><h2>Every run has limits, and they are checked first</h2>
+<table class="stack"><thead><tr><th>Limit</th><th>Starting value</th><th>When reached</th><th>Where it comes from</th></tr></thead><tbody>
+<tr><td>Steps</td><td>50</td><td>Pause if a person is attached, otherwise end</td><td>Pydantic AI's default</td></tr>
+<tr><td>Money</td><td>Must be set for each run</td><td>End</td><td>vian choice</td></tr>
+<tr><td>Total time</td><td>Must be set for each run. Waiting for a person doesn't count, because that wait has its own expiry. Waiting for a helper does count, unless that helper is itself waiting for a person.</td><td>End</td><td>vian choice</td></tr>
+<tr><td>Same action repeated</td><td>Note at 2, block at 3, stop at 6</td><td>End as stuck</td><td>OpenRouter's design</td></tr>
+<tr><td>Failures in a row</td><td>5</td><td>End as stuck</td><td>OpenRouter's design</td></tr>
+<tr><td>Unreadable answers in a row</td><td>3</td><td>End as bad output</td><td>goose</td></tr>
+<tr><td>Actions in one decision</td><td>10</td><td>Refuse the whole decision and ask again</td><td>vian choice</td></tr>
+<tr><td>Reads at once</td><td>5</td><td>The rest wait their turn</td><td>vian choice</td></tr>
+<tr><td>Helpers</td><td>3 at once, 10 per run, one level deep</td><td>Refuse to start another</td><td>vian choice</td></tr>
+<tr><td>Size of the decider's view</td><td>Shrink at 80% of its room, down to 50%</td><td>End if it still doesn't fit</td><td>vian choice</td></tr>
+<tr><td>Fallbacks per step</td><td>2</td><td>End: nobody could decide</td><td>vian choice</td></tr>
+</tbody></table><p class="small" style="margin-top:12px">These are starting points, not proven values. Real workloads should adjust them.</p></section>
+
+<section id="history"><h2>The journal never shrinks, only what the AI sees</h2>
+<p>An LLM can only read so much at once. When a run gets long, vian builds a shorter view. Every original stays in the journal, so nothing is lost and the view can always be rebuilt.</p>
+<div class="bars" role="img" aria-label="Before shrinking, the decider sees the task, old steps and recent steps, filling 80 percent of its room. After, it sees the task, a summary and recent steps, filling about 50 percent. The journal keeps everything.">
+<div><b>Before: 80% full</b><div class="bar"><span class="bl" style="flex:10">Task</span><span style="flex:50">Old steps and their results</span><span class="bl" style="flex:20">Recent steps</span><span class="fr" style="flex:20">free</span></div></div>
+<div><b>After: about 50% full</b><div class="bar"><span class="bl" style="flex:10">Task</span><span class="am" style="flex:20">Summary</span><span class="bl" style="flex:20">Recent steps</span><span class="fr" style="flex:50">free</span></div></div></div>
+<h3 style="margin-top:28px">Cheapest step first</h3>
+<ol><li><b>Keep big results out from the start.</b> A result over 8,000 characters is stored separately. The AI sees the first 500 and a link.</li><li><b>At 80% full, clear old results.</b> Each becomes one line, such as "read orders.csv, 412 rows, open step 14 to see it". This needs no AI.</li><li><b>Still above 50%? Summarise the old steps.</b> This is a paid call, so it needs budget set aside like any other.</li></ol>
+<p>Shrinking goes well below the trigger on purpose. Every shrink changes the start of the conversation, which loses the provider's cached copy and can lose the model's saved reasoning. A few big shrinks cost less than many small ones.</p>
+<div class="two" style="margin-top:22px"><div><h3>Always kept word for word</h3><ul><li>The task and the person's messages</li><li>The last 5 steps</li><li>Anything unfinished: open actions, waits and helpers</li><li>An action and its result, always together</li></ul></div>
+<div><h3>Rules that keep it safe</h3><ul><li>Limits, permissions and approvals are read from the journal, never from a summary.</li><li>A summary is treated as information, not instructions. It may contain text from an untrusted website.</li><li>Each new summary is written from the original entries, not from the last summary, so mistakes don't pile up.</li></ul></div>
+<div><h3>When it goes wrong</h3><ul><li>The AI needs a detail that was cleared: it opens that step again with a built-in read action.</li><li>The summary fails: try once more, then keep only the cleared version.</li><li>It still doesn't fit: end the run as "history too long". Never shrink twice without a decision in between.</li></ul></div></div>
+<p style="margin-top:20px"><b>This doesn't need a new state.</b> It is a job inside Prepare. If it crashes, doing it again is harmless. Each decider has its own view, so a rules engine that only needs today's facts never pays for a summary.</p>
+<p class="small">If the person's messages alone fill the space, they can't all be kept word for word. The run then pauses and says so, if someone is attached, or ends as "history too long". If the original old steps are too long for one summary call, they are summarised in parts. Evidence: some Claude models tie saved reasoning to everything before it, so editing an earlier message can get the request refused (<a href="https://platform.claude.com/docs/en/build-with-claude/preserved-thinking">Anthropic</a>). The 8,000 and 500 figures come from OpenDev (<a href="https://arxiv.org/abs/2603.05344">arXiv 2603.05344</a>). The 80%, 50% and 5 steps are our starting choices.</p></section>
+
+<section id="parallel"><h2>Many can read at once, only one can change things</h2>
+<p>One decision can ask for several actions. Reads next to each other run side by side. An action that changes something waits for those before it, then runs alone.</p>
+<div style="margin-top:20px" role="img" aria-label="Timeline: read orders and read customer run at the same time, then send refund runs alone, then read balance runs.">
+<div class="lane"><span>1. Read orders</span><div class="bar"><span class="bl" style="width:32%">read</span></div></div>
+<div class="lane"><span>2. Read customer</span><div class="bar"><span class="bl" style="width:22%">read</span></div></div>
+<div class="lane"><span>3. Send refund</span><div class="bar"><i style="width:34%"></i><span class="am" style="width:30%">change</span></div></div>
+<div class="lane"><span>4. Read balance</span><div class="bar"><i style="width:66%"></i><span class="bl" style="width:22%">read</span></div></div></div>
+<p style="margin-top:22px"><b>Why this rule:</b> after a crash, at most one change can be in doubt for a run. Interrupted reads are simply run again.</p>
+<table class="stack"><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>
+<tr><td>What counts as a read?</td><td>The person who installs a tool marks it as read-only. The AI can't. A tool with no mark runs alone. A mark sent by an outside tool server is only a hint until someone here approves it.</td></tr>
+<tr><td>When is each action checked?</td><td>Just before its turn, because an earlier change may affect it.</td></tr>
+<tr><td>What if a read fails?</td><td>The others carry on. The AI sees which one failed.</td></tr>
+<tr><td>What if a change fails, is blocked or is rejected?</td><td>Everything after it is skipped and saved as "not done". Then the AI is asked again, because its plan may no longer make sense.</td></tr>
+<tr><td>What if one needs approval?</td><td>Everything before it finishes first. The run then pauses at that action, and later ones wait.</td></tr>
+<tr><td>What order does the AI see?</td><td>The order it asked in. The journal saves results as they arrive.</td></tr>
+<tr><td>Can the reads overspend?</td><td>No. Any action that costs money sets its budget aside before it starts.</td></tr>
+<tr><td>What if the run is cancelled?</td><td>Nothing new starts. Reads are stopped. A change already running is allowed to finish, or is saved as unknown.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:14px">Evidence: Claude Code follows the same split (<a href="https://code.claude.com/docs/en/agent-sdk/agent-loop">docs</a>). The MCP tool standard says marks like "read-only" must be treated as untrusted unless the server is trusted (<a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">spec</a>).</p></section>
+
+<section id="helpers"><h2>A helper is just another run</h2>
+<p>A helper has its own journal, decider and limits, and uses this same loop. The main run starts it like any other action, pauses while it works, then reads its answer. The map needs no new state or arrow.</p>
+<div class="bars" role="img" aria-label="A 5 dollar budget: 3 dollars stays with the main run, 1 dollar is set aside for each of two helpers."><div><b>A $5 budget with two helpers</b><div class="bar"><span class="bl" style="flex:3">Main run: $3</span><span class="am" style="flex:1">Helper 1: $1</span><span class="am" style="flex:1">Helper 2: $1</span></div></div></div>
+<p style="margin-top:12px">A helper's money is taken out of the main run's budget before it starts. What it doesn't spend comes back when it ends, so the family can't spend more than $5.</p>
+<div class="two" style="margin-top:22px"><div><h3>What a helper gets</h3><ul><li>A short written task and only the facts it needs</li><li>The shape its answer must have</li><li>The main run's tools, or fewer, never extra ones</li><li>Its own share of money, steps and time</li></ul></div>
+<div><h3>What comes back</h3><ul><li>How it ended, its answer and its cost</li><li>A link to its journal, not its whole history</li><li>The answer is checked, and treated as information rather than instructions</li></ul></div>
+<div><h3>Helpers can change things</h3><ul><li>A helper has the same permissions as the main run, never more. You can give it fewer.</li><li>Up to 3 work side by side, even when they make changes.</li><li>Each helper still makes its own changes one at a time.</li><li>The same limits, checks and approvals apply to every helper.</li></ul></div></div>
+<p style="margin-top:22px"><b>Helpers can clash.</b> Two of them might edit the same file, or both send the same refund. Like Codex, vian tells the AI to use helpers mainly for reading, and to give each one separate work if they make changes. That is advice to the AI, and nothing enforces it. Actions that can't be undone still need a fixed rule or a person.</p>
+<h3 style="margin-top:28px">When something goes wrong</h3>
+<table class="stack"><thead><tr><th>Event</th><th>What happens</th></tr></thead><tbody>
+<tr><td>The main run crashes</td><td>The helper keeps going. Its run ID is made from the action that started it, so the restarted main run finds the same helper and never starts a second one.</td></tr>
+<tr><td>The helper crashes</td><td>It recovers from its own journal, like any run. If the whole computer stops, each helper may have one change in doubt, and each settles its own.</td></tr>
+<tr><td>The helper fails or hits a limit</td><td>That is a result, not a failure of the main run. The main run decides what to do next.</td></tr>
+<tr><td>The helper needs approval</td><td>The helper pauses. The person sees both the action and the main run it belongs to.</td></tr>
+<tr><td>The helper lacks information</td><td>It ends and says what is missing. It can't chat with the main run in version 1.</td></tr>
+<tr><td>The main run is cancelled or hits a limit</td><td>It cancels its helpers and waits for any changes in progress to settle. Only then does it end.</td></tr>
+<tr><td>A result arrives too late</td><td>It stays in the helper's own journal and is never acted on.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:14px">Evidence: this follows Codex, whose helpers get the main agent's permissions, and whose docs warn that several agents editing at once can conflict (<a href="https://developers.openai.com/codex/subagents">Codex docs</a>). One caution: Cognition, which builds the Devin agent, reports that what works is extra agents adding analysis while one thread keeps control of changes (<a href="https://cognition.com/blog/multi-agents-working">Cognition</a>). Agents run by other companies come later. We can't read their journals, so they would be treated as ordinary tools whose results may be unknown.</p></section>
+
+<section id="example"><h2>One signup, from request to approval</h2>
+<p>Rules look first, an LLM handles the unusual case, and a person approves the risky action. The process crashes twice.</p>
+<ol class="log">
+<li><code>run.started</code> Review signup 881</li>
+<li><code>decide.started</code> Ask the rules engine</li>
+<li><code>decide.finished</code> Unsure: unknown company, not on the blocklist</li>
+<li><code>decide.started</code> Ask the LLM, after a fresh budget check</li>
+<li><code>decide.finished</code> Act: create the account. Action ID A1.</li>
+<li><code>check.finished</code> Needs approval</li>
+<li><code>wait.opened</code> Approve A1 with these exact inputs, expires in 24 hours</li>
+<li class="w"><b>Crash.</b> Nothing is lost. A new process sees an open wait and keeps waiting.</li>
+<li><code>wait.closed</code> Approved</li>
+<li><code>check.finished</code> Same inputs, still allowed</li>
+<li><code>action.started</code> A1, attempt 1</li>
+<li class="w"><b>Crash.</b> Was the account created? The loop looks up A1 in the account service and finds it.</li>
+<li><code>action.finished</code> A1 done. No second account.</li>
+<li><code>decide.started</code> Ask the LLM what's next</li>
+<li><code>decide.finished</code> Finish: approved</li>
+<li><code>check.finished</code> The result is valid</li>
+<li><code>run.ended</code> Finished, completed</li>
+</ol></section>
+
+<section id="decisions"><h2>All seven decisions are made</h2>
+<p>You made these on 31 Dec 2026. Any of them can be reopened.</p>
+<div class="two">
+<div class="dec"><h3>L1. Who handles crash recovery? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><p>vian keeps its own journal in one SQLite file. Nobody has to install a database server.</p><p>Many other agents, including Claude Code and Codex, keep their main record in plain text files. vian needs saves that happen all together or not at all, which SQLite already provides.</p><p>You chose this on 31 Dec 2026. Details are in the <a href="https://claude.ai/artifact/ErHcbduwfkxWGwsPJ9ZYDm">journal design</a>.</p></div>
+<div class="dec"><h3>L2. What happens after a person approves? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>Run the exact action they approved.</b></li><li><b>Ask the AI again</b> with the approval in its history. It could choose something else.</li></ul><div class="pick"><b>Chosen: run the exact action</b>, after checking that it is still allowed. If any input changed, ask for a new approval.</div></div>
+<div class="dec"><h3>L3. What if we can't tell whether an action happened? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>Pause for a person.</b> Safe, but someone must be available.</li><li><b>Tell the AI and let it choose.</b> Hands-off, but it may repeat a payment.</li></ul><div class="pick"><b>Chosen: pause for a person</b>, after trying the three automatic options in <a href="#crash">Crashes</a>.</div></div>
+<div class="dec"><h3>L4. How do several actions run? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>In order.</b> Simplest recovery. Slower.</li><li><b>Reads side by side, changes alone.</b> Faster, and at most one change can be in doubt.</li><li><b>Everything at once.</b> Fastest, with many more crash cases.</li></ul><div class="pick"><b>Chosen: reads side by side, changes alone.</b> See <a href="#parallel">Parallel actions</a>.</div></div>
+<div class="dec"><h3>L5. What happens at the step limit? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>End the run.</b> Predictable, but may waste good progress.</li><li><b>Allow one last answer.</b> Useful, but needs budget kept aside.</li><li><b>Pause and ask to continue.</b> Needs a person.</li></ul><div class="pick"><b>Chosen: pause if a person is attached, otherwise end.</b> Money and time limits always end the run. An LLM run can turn on one last wrap-up call, paid from money set aside at the start. The outcome still says "cut short".</div></div>
+<div class="dec"><h3>L6. Who writes the summary of old steps? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>vian, using a model you choose.</b> Readable, and works when you switch AI providers.</li><li><b>The AI provider's own feature.</b> May keep more of the model's reasoning. Some are unreadable and tied to that provider.</li></ul><div class="pick"><b>Chosen: vian writes it,</b> using a model you choose. A provider's version can be an optional extra later, never the only copy.</div></div>
+<div class="dec"><h3>L7. Can helpers change things? <span class="tag" style="background:var(--blue);color:var(--bg)">Decided</span></h3><ul><li><b>Never.</b> Safest, but the main run must do every change itself.</li><li><b>One at a time, when allowed.</b> Safer, but slower.</li><li><b>Yes, like Codex.</b> Same permissions as the main run, side by side. Fast, but helpers can clash.</li></ul><div class="pick"><b>Chosen: like Codex.</b> See <a href="#helpers">Helpers</a>.</div></div>
+</div></section>
+
+<section id="proof"><h2>How we'll know the design works</h2>
+<ul><li>A rules engine and an LLM run through the same loop, with no special case for either.</li><li>We stop the process after every type of journal entry. Each run resumes, and the outside service shows no duplicate.</li><li>A fake decider returns broken output, unknown actions and endless repeats. Every run ends with the right reason.</li><li>Fallbacks and repeated crashes can't spend past the budget.</li><li>An approval used twice, changed or expired never runs an action.</li><li>A long run shrinks several times and still knows its task, limits and open actions. A question about a cleared result is answered by opening it again.</li><li>We crash a decision with several reads and a change in progress. Reads run again and the change happens once.</li><li>We crash a main run while two helpers work. The same two helpers report back, and the total cost stays in budget.</li></ul>
+<h3 style="margin-top:22px">Not settled yet</h3><ul><li>Two runs changing the same outside thing, including two helpers of one run. The one-change rule only covers a single run.</li><li>How to tell a good summary from a bad one, beyond the test above.</li><li>Changing a decider or tool while a run is paused.</li><li>The requirements document lists "delegate" and "ask a person" as separate kinds of decision (D-02). Here, both are ordinary actions. We should pick one.</li><li>How a stateful RL environment saves and restores its state.</li></ul></section>
+
+<section id="log"><h2>Change log</h2>
+<table class="stack"><thead><tr><th>Version</th><th>Date</th><th>Change</th></tr></thead><tbody><tr><td>0.12</td><td>31 Dec 2026</td><td>Added a link to the implementation plan. The design has not changed.</td></tr>
+<tr><td>0.11</td><td>31 Dec 2026</td><td>Added links to the related pages. The design has not changed.</td></tr>
+<tr><td>0.10</td><td>31 Dec 2026</td><td>L7 is decided: helpers work as in Codex. They have the main run's permissions and can make changes side by side. This replaces the earlier rule of one change at a time across a run and its helpers.</td></tr>
+<tr><td>0.9</td><td>31 Dec 2026</td><td>Decision models are removed from the design, along with handing over between deciders, silent trials and decision L8. The rule about actions that can't be undone stays, and is now part of Check.</td></tr>
+<tr><td>0.8</td><td>31 Dec 2026</td><td>L3 and L5 are decided, both as recommended.</td></tr>
+<tr><td>0.7</td><td>31 Dec 2026</td><td>L2, L4 and L6 are decided, all as recommended.</td></tr>
+<tr><td>0.6</td><td>31 Dec 2026</td><td>Added the <code>run.restored</code> entry and a receipt before every action that changes something, so an old backup can’t repeat one.</td></tr>
+<tr><td>0.5</td><td>31 Dec 2026</td><td>L1 is decided: our own journal in SQLite. The journal now has its own design page. Added the inbox table, and a wait before checking on an uncertain action. Fixed the Crashes section, which was hidden by mistake since 0.2.</td></tr>
+<tr><td>0.4</td><td>31 Dec 2026</td><td>The journal now lives in one SQLite file instead of Postgres, because people must be able to use vian without installing a database server. Added its three tables.</td></tr>
+<tr><td>0.3</td><td>31 Dec 2026</td><td>Added four designs: choosing and swapping deciders, shrinking long history, running reads side by side, and helpers. Added decisions L6 to L8 and changed the advice for L4 and L5. Crash recovery now looks at everything left open, because several actions can be in progress.</td></tr>
+<tr><td>0.2</td><td>30 Dec 2026</td><td>The loop map is now animated, with five runs to watch. It also draws the three detours that were missing. The design itself has not changed.</td></tr>
+<tr><td>0.1</td><td>30 Dec 2026</td><td>First draft: states, journal entries, crash handling, limits and decisions L1 to L5. Compared with the loop in the research report, fallbacks now pass the budget check, an approved action runs as approved, and an uncertain result has its own path.</td></tr></tbody></table>
+<p class="small" style="margin-top:14px">Builds on <code>TRD.md</code>, <code>RESEARCH_REVIEW.md</code> (findings 2, 3, 4 and 6) and <code>reports/Agent loop architecture.md</code>. Page source: <code>artifacts/loop-architecture/index.html</code>.</p></section>
+<script>{
+const $=i=>document.getElementById(i),map=$('map'),dot=$('dot'),view=$('view'),still=matchMedia('(prefers-reduced-motion:reduce)');
+// Each step: [edge travelled or '', state, caption, journal entry, journal detail, flag]
+const start=(id,by)=>[['','prepare','A run starts. Prepare checks the limits and builds what the decider will see.','run.started','Review signup '+id],['pd','decide','The loop asks a decider. It doesn\u2019t know or care which kind of AI this is.','decide.started','Ask the '+by]];
+const finish=[['rp','prepare','Back to Prepare. Limits are checked again before the next call.'],['pd','decide','What next?','decide.started','Ask what\u2019s next'],['','decide','The decider says the task is done.','decide.finished','Finish: approved'],['dc','check','The loop doesn\u2019t take its word for it. The result is checked too.','check.finished','Result is valid'],['ce','ended','The run ends with a reason, not just silence.','run.ended','Finished: completed']];
+const runs={
+'Simple run':[...start(880,'rules engine'),['','decide','The rules recognise a trusted company and choose an action. vian gives it an ID.','decide.finished','Act: create, ID A1'],['dc','check','Guards check the action: does it exist, is it valid, is it allowed?','check.finished','Allowed'],['ca','act','The loop writes down that it is about to act, then acts.','action.started','A1, attempt 1'],['ar','record','The result is saved.','action.finished','A1 done'],...finish],
+'Not sure':[...start(881,'rules engine'),['','decide','The rules have never seen this company, so they say so instead of guessing.','decide.finished','Unsure'],['dp','prepare','The fallback goes through Prepare as well, so it can\u2019t skip the budget check.'],['pd','decide','Now the same question goes to an LLM, through the same slot.','decide.started','Ask the LLM'],['','decide','The LLM chooses an action.','decide.finished','Act: create, ID A1'],['dc','check','Same checks, whichever AI decided.','check.finished','Allowed'],['ca','act','About to act.','action.started','A1, attempt 1'],['ar','record','The result is saved.','action.finished','A1 done'],...finish],
+'Approval, then crash':[...start(882,'LLM'),['','decide','The LLM wants to do something risky.','decide.finished','Act: create, ID A1'],['dc','check','The guards say a person must approve this one.','check.finished','Needs approval'],['cw','paused','The run pauses. The exact action is saved and nothing needs to stay running.','wait.opened','A1, expires in 24 h'],['','paused','The process dies while waiting.','','','crash'],['','paused','A new process reads the journal, finds the open wait, and carries on waiting.','','','read'],['','paused','A person approves A1.','wait.closed','Approved'],['wc','check','The approved action is checked again, but the AI isn\u2019t asked again.','check.finished','Still allowed'],['ca','act','Exactly what was approved is what runs.','action.started','A1, attempt 1'],['ar','record','The result is saved.','action.finished','A1 done'],...finish],
+'Crash mid-action':[...start(883,'LLM'),['','decide','The LLM chooses an action.','decide.finished','Act: create, ID A1'],['dc','check','Allowed.','check.finished','Allowed'],['ca','act','The loop writes down that it is about to act, then calls the account service.','action.started','A1, attempt 1'],['','act','The process dies. Was the account created or not?','','','crash'],['','act','A new process reads the journal. A1 started but never finished, so the result is unknown.','','','read'],['','act','It doesn\u2019t repeat the action. It asks the account service about A1, and finds it.'],['ar','record','The account exists once. The run carries on.','action.finished','A1 done'],...finish],
+'Limit reached':[['','prepare','This run is already a few steps in. The same action has failed twice.','action.finished','A2 failed'],['pd','decide','The loop asks the LLM again.','decide.started','Ask the LLM'],['','decide','The LLM repeats an action it has already tried twice, unchanged.','decide.finished','Act: same as before'],['dc','check','Third time in a row, so the guards block it.','check.finished','Blocked: repeat'],['cr','record','The block is saved as the result, so the decider can see why.','action.finished','A3 not done'],['rp','prepare','Before the next call, Prepare finds the money has run out.'],['pe','ended','The run stops here, with a clear reason and no extra call.','run.ended','Cut short: money']]};
+runs['Long history']=[['','prepare','This run is 60 steps in. Prepare sees the view is 80% full.','action.finished','A60 done'],['','prepare','First it clears old results, leaving one line for each. That needs no AI, but it isn\u2019t enough here.'],['','prepare','So it pays for a summary of the old steps, with budget set aside.','shrink.started','Entries 1 to 210'],['','prepare','The view drops to about half. The journal still holds every original entry.','shrink.finished','80% down to 48%'],['pd','decide','The decider carries on with the task, a summary and the latest steps.','decide.started','Ask the LLM'],['','decide','It needs one old detail, so it asks to open that step again.','decide.finished','Act: open step 14'],['dc','check','Reading its own history is allowed.','check.finished','Allowed'],['ca','act','The original is read from the journal.','action.started','A61, attempt 1'],['ar','record','Nothing was lost. The run carries on from here.','action.finished','A61 done']];
+runs['Reads together']=[...start(884,'LLM'),['','decide','One decision asks for three actions: two reads and a change.','decide.finished','A1, A2 read; A3 change'],['dc','check','The two reads are checked first.','check.finished','A1, A2 allowed'],['ca','act','Both reads start, so they finish sooner.','action.started','A1'],['','act','They run side by side. The change waits.','action.started','A2'],['','act','The second read finishes first, and is saved straight away.','action.finished','A2 done'],['ar','record','Now both reads are saved.','action.finished','A1 done'],['','check','The change has its own check, just before its turn.','check.finished','A3 allowed'],['ca','act','It runs alone. After a crash, only this one could be in doubt.','action.started','A3, attempt 1'],['ar','record','All three are saved. The decider will see them in the order it asked.','action.finished','A3 done'],...finish];
+runs['Uses a helper']=[...start(885,'LLM'),['','decide','The LLM wants someone to research the company.','decide.finished','Act: helper, ID A1'],['dc','check','Is a helper allowed, and is there budget for it?','check.finished','Allowed, $1 set aside'],['ca','act','The helper starts as its own run, with its own journal.','action.started','A1, helper run H1'],['aw','paused','The main run waits and uses nothing while the helper works.','wait.opened','Helper H1'],['','paused','The main process dies. The helper doesn\u2019t notice.','','','crash'],['','paused','A new process finds the same helper. It doesn\u2019t start a second one.','','','read'],['','paused','The helper finishes and sends back its answer.','wait.closed','H1 finished'],['wr','record','The answer is saved, and the unspent money comes back.','action.finished','A1 done, cost $0.40'],...finish];
+const NS='http://www.w3.org/2000/svg',el=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x)e.textContent=x;return e};
+let name='Simple run',i=0,on=false,timer=0,raf=0;
+$('scen').innerHTML=Object.keys(runs).map(k=>`<button type="button">${k}</button>`).join('');
+const tabs=[...$('scen').children];
+function draw(move){
+  clearTimeout(timer);cancelAnimationFrame(raf);
+  const steps=runs[name],[edge,node,cap,key,,flag]=steps[i],p=edge&&$('e-'+edge);
+  tabs.forEach(b=>b.setAttribute('aria-pressed',b.textContent===name));
+  $('prev').disabled=i===0;$('next').disabled=i===steps.length-1;$('play').textContent=on?'Pause':i===steps.length-1?'Replay':'Play';
+  document.querySelectorAll('.e').forEach(e=>e.classList.toggle('on',e===p));
+  document.querySelectorAll('.node').forEach(n=>n.classList.remove('on','wait','end'));
+  map.classList.remove('down','read');dot.classList.remove('go');
+  const land=()=>{
+    dot.classList.remove('go');
+    if(flag!=='crash')$('n-'+node).classList.add('on',...(node==='paused'?['wait']:node==='ended'?['end']:[]));
+    if(flag==='crash')map.classList.add('down');if(flag==='read')map.classList.add('read');
+    $('cap').textContent=cap;
+    const log=steps.slice(0,i+1).filter(s=>s[3]).slice(-5);
+    $('tape').replaceChildren(...log.map((s,j)=>{const g=el('g',{class:key&&j===log.length-1?'new':''}),x=20+j*214;g.append(el('rect',{x,y:488,width:204,height:62,rx:10}),el('text',{class:'k',x:x+13,y:514},s[3]),el('text',{class:'v',x:x+13,y:536},s[4]));return g}));
+    if(on)timer=setTimeout(()=>{i=i<runs[name].length-1?i+1:0;draw(i>0)},i===steps.length-1?4500:1500+cap.length*22);
+  };
+  const box=$('n-'+node).getBBox(),k=map.clientWidth/1100;
+  if(view.scrollWidth>view.clientWidth)view.scrollTo({left:(box.x+75)*k-view.clientWidth/2,behavior:still.matches?'auto':'smooth'});
+  if(!p||!move||still.matches)return land();
+  const len=p.getTotalLength(),ms=Math.min(1500,450+len*.9);let t0=0;
+  const go=t=>{t0=t0||t;const q=Math.min(1,(t-t0)/ms),pt=p.getPointAtLength(len*(q<.5?2*q*q:1-2*(1-q)**2));dot.setAttribute('cx',pt.x);dot.setAttribute('cy',pt.y);dot.classList.add('go');q<1?raf=requestAnimationFrame(go):land()};
+  raf=requestAnimationFrame(go);
+}
+$('scen').onclick=e=>{const b=e.target.closest('button');if(b){name=b.textContent;i=0;on=!still.matches;draw()}};
+$('play').onclick=()=>{on=!on;if(on&&i===runs[name].length-1)i=0;draw()};
+$('next').onclick=()=>{on=false;if(i<runs[name].length-1){i++;draw(true)}};
+$('prev').onclick=()=>{on=false;if(i>0){i--;draw()}};
+on=!still.matches;draw();
+}</script>
+</body></html>

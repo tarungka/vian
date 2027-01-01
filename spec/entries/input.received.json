@@ -1,0 +1,15 @@
+{
+ "seq": 16,
+ "step": 3,
+ "type": "input.received",
+ "version": 1,
+ "ref": null,
+ "time": 1001600,
+ "worker": "worker_1",
+ "data": {
+  "message": "m1",
+  "kind": "message",
+  "sender": "tester",
+  "text": "Thanks. Anything else?"
+ }
+}
